@@ -91,6 +91,7 @@ internal static partial class BrowserHostProgram
         builder.Services.AddScoped<RoleCatalogService>();
         builder.Services.AddScoped<NotificationDispatcher>();
         builder.Services.AddMemoryCache();
+        builder.Services.AddScoped<TrackedReleaseService>();
         builder.Services.AddHttpClient<GitHubReleaseNotesService>()
             .ConfigurePrimaryHttpMessageHandler(() => new FixtureGitHubReleasesHandler());
         builder.Services.AddSingleton<RuntimeLocalizationCache>();

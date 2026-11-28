@@ -13,6 +13,7 @@ public static class ApplicationAccessRoles
     public const string Limits = "limiti";
     public const string Administrator = "admin";
     public const string HumanResources = "HR";
+    public const string ItAdmin = "IT_ADMIN";
     public const string Guest = "gost";
 
     // Includes the tolerated historical Guest catalog row, never an assignment requirement.
@@ -24,6 +25,7 @@ public static class ApplicationAccessRoles
         Limits,
         Administrator,
         HumanResources,
+        ItAdmin,
         Guest
     ];
 
@@ -31,5 +33,5 @@ public static class ApplicationAccessRoles
     [PhysicalPersons, LegalPersons, Capital, Limits];
 
     public static readonly string[] Assignable =
-    [Administrator, Capital, LegalPersons, PhysicalPersons, Limits, HumanResources];
+    [Administrator, Capital, LegalPersons, PhysicalPersons, Limits, HumanResources, ItAdmin];
 }

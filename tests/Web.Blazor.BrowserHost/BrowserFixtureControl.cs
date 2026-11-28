@@ -408,6 +408,15 @@ internal static partial class BrowserHostProgram
                             }
                             break;
                         case "/__fixtures/forge-provider-admin": database.ForgeAdmin = true; break;
+                        case "/__fixtures/tracked-release":
+                        {
+                            await using var scope = backend.Services.CreateAsyncScope();
+                            var releases = scope.ServiceProvider.GetRequiredService<TrackedReleaseService>();
+                            var sha = new string('a', 40);
+                            await releases.RegisterAsync(new("uat", "v1.2.3", sha, null, DateTimeOffset.UtcNow,
+                                [new(sha, "Improve search\n\nFull explanation")]), context.RequestAborted);
+                            break;
+                        }
                         case "/__fixtures/audit-existing":
                             await using (var scope = backend.Services.CreateAsyncScope())
                                 await scope.ServiceProvider.GetRequiredService<IAuditService>().LogAsync(new AuditEntry

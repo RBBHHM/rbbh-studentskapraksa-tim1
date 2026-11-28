@@ -197,6 +197,9 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
 
         public static IServiceCollection AddApplicationAuthorization(this IServiceCollection services)
         {
+            services.AddAuthentication()
+                .AddScheme<AuthenticationSchemeOptions, ReleaseIngestAuthenticationHandler>(
+                    ReleaseIngestAuthenticationHandler.SchemeName, _ => { });
             services.AddAuthorization(options =>
             {
                 options.DefaultPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
@@ -235,6 +238,10 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
                 AddPermissionPolicy(options, ApplicationPolicies.PeriodLockWrite, ApplicationPermissions.PeriodLockManage);
                 AddPermissionPolicy(options, ApplicationPolicies.AdministrationRead, ApplicationPermissions.AdministrationView);
                 AddPermissionPolicy(options, ApplicationPolicies.AdministrationWrite, ApplicationPermissions.AdministrationManage);
+                AddPermissionPolicy(options, ApplicationPolicies.ReleaseNotesWrite, ApplicationPermissions.ReleaseNotesManage);
+                options.AddPolicy(ApplicationPolicies.ReleaseIngest, policy => policy
+                    .AddAuthenticationSchemes(ReleaseIngestAuthenticationHandler.SchemeName)
+                    .RequireAuthenticatedUser());
             });
 
             return services;

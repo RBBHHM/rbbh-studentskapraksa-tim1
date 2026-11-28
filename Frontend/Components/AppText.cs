@@ -25,7 +25,7 @@ public sealed class AppText
     /// <summary>Display name of an application role: the localized "users.role.{name}" entry when one exists, otherwise the role name the backend supplied.</summary>
     public string Role(string role, string? displayName = null)
     {
-        var roleKey = role.Equals("guest", StringComparison.OrdinalIgnoreCase) ? "gost" : role.ToLowerInvariant();
+        var roleKey = role.Equals("guest", StringComparison.OrdinalIgnoreCase) ? "gost" : role.ToLowerInvariant().Replace('_', '-');
         var key = "users.role." + roleKey;
         if (_runtime is not null && _runtime.TryGet(key, out var translated))
             return translated;

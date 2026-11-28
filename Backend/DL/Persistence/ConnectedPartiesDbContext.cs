@@ -35,6 +35,8 @@ public partial class ConnectedPartiesDbContext(
         modelBuilder.Entity<TEntity>().Property<long>("Id").UseHiLo(sequence);
     }
 
+    public DbSet<DL.Entities.Notifications.TrackedRelease> TrackedReleases => Set<DL.Entities.Notifications.TrackedRelease>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // These domains need permanent IDs before SaveChanges to build linked rows and audit entries.
@@ -72,6 +74,12 @@ public partial class ConnectedPartiesDbContext(
             entity.HasIndex(row => new { row.RequestId, row.RoleId }).IsUnique();
             entity.HasOne(row => row.Request).WithMany(row => row.RequestedRoles).HasForeignKey(row => row.RequestId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(row => row.Role).WithMany().HasForeignKey(row => row.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<DL.Entities.Notifications.TrackedRelease>(entity =>
+        {
+            entity.ToTable("TRACKED_RELEASES");
+            entity.HasIndex(row => new { row.Environment, row.Version }).IsUnique();
+            entity.HasIndex(row => new { row.Environment, row.CreatedAt, row.Id });
         });
         modelBuilder.Entity<DL.Entities.Notifications.ApplicationNotification>(entity =>
         {

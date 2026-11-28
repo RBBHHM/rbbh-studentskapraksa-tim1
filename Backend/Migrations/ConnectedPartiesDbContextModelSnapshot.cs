@@ -563,6 +563,77 @@ namespace RBBH.ConnectedParties.Migrations
                     b.ToTable("NOTIFICATION_DELIVERIES");
                 });
 
+            modelBuilder.Entity("RBBH.ConnectedParties.DL.Entities.Notifications.TrackedRelease", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("ID");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasMaxLength(12000)
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("COMMENT");
+
+                    b.Property<int>("CommitCount")
+                        .HasColumnType("int")
+                        .HasColumnName("COMMIT_COUNT");
+
+                    b.Property<string>("CommitsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("COMMITS_JSON");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("CREATED_AT");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)")
+                        .HasColumnName("ENVIRONMENT");
+
+                    b.Property<string>("Head")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("HEAD");
+
+                    b.Property<DateTimeOffset?>("ModifiedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("MODIFIED_AT");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasColumnName("MODIFIED_BY");
+
+                    b.Property<string>("PreviousHead")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("PREVIOUS_HEAD");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("VERSION");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Environment", "Version")
+                        .IsUnique();
+
+                    b.HasIndex("Environment", "CreatedAt", "Id");
+
+                    b.ToTable("TRACKED_RELEASES");
+                });
+
             modelBuilder.Entity("RBBH.ConnectedParties.DL.Entities.PeriodLock.PeriodLock", b =>
                 {
                     b.Property<long>("Id")

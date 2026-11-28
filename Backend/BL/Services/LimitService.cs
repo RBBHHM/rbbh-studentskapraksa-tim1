@@ -192,11 +192,7 @@ public class LimitService(ConnectedPartiesDbContext dbContext, IHttpContextAcces
         var columns = ImportHeaders.Take(count == 14 ? 14 : 18).Select(header => new ExcelImportSchema.Column(header, header)).ToArray();
         var errors = ExcelImportSchema.Validate(sheet, columns);
         if (errors.Count > 0) { result.Failed = Math.Max(1, lastRow - 1); result.Errors.AddRange(errors); return result; }
-        var parties = await _dbContext.LegalEntities.AsNoTracking().Select(row => new { row.Id, row.TaxNumber, row.FbaId, row.MaticniBroj, row.Matbroj }).ToListAsync(ct);
-        static string[] PartyKeys(string? tax, string? fba, string? registration, string? matbroj) => new[] { tax, fba, registration, matbroj }
-            .Select((value, index) => string.IsNullOrWhiteSpace(value) ? null : index + ":" + value.Trim().ToUpperInvariant()).OfType<string>().ToArray();
-        var identity = parties.SelectMany(row => PartyKeys(row.TaxNumber, row.FbaId, row.MaticniBroj, row.Matbroj).Select(key => (key, row.Id)))
-            .GroupBy(row => row.key).ToDictionary(group => group.Key, group => group.Select(row => row.Id).Distinct().ToArray());
+        var identity = await ImportPartyMatchesAsync(sheet, lastRow, ct);
         var types = (await _dbContext.CodeLists.Where(row => row.Definition!.Name == "VRSTE_LIMITA" && !_dbContext.CodeListDefinitions.Any(definition => definition.Name == row.Definition!.Name && !definition.IsActive)).Select(row => row.Kod).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var pending = new List<(int Row, Limit Value)>(); var fileKeys = new HashSet<RowKey>();
         void Failure(int row, string field, string code, string message)
@@ -207,8 +203,7 @@ public class LimitService(ConnectedPartiesDbContext dbContext, IHttpContextAcces
             if (sheet.Row(row).Cells(1, 11).All(cell => string.IsNullOrWhiteSpace(cell.GetString()))) continue;
             try
             {
-                var keys = PartyKeys(ExcelImportSchema.CellText(sheet.Cell(row, 4)), ExcelImportSchema.CellText(sheet.Cell(row, 3)),
-                    ExcelImportSchema.CellText(sheet.Cell(row, 5)), ExcelImportSchema.CellText(sheet.Cell(row, 6)));
+                var keys = PartyKeys(sheet, row);
                 var matches = keys.Where(identity.ContainsKey).SelectMany(key => identity[key]).Distinct().ToArray();
                 if (keys.Length == 0 || keys.Any(key => !identity.ContainsKey(key)) || matches.Length != 1)
                     throw new RBBH.ConnectedParties.Exceptions.ValidationException("legalEntityId", BackendMessages.Message("validation.limits.identity.ambiguous"));
@@ -244,6 +239,45 @@ public class LimitService(ConnectedPartiesDbContext dbContext, IHttpContextAcces
         if (accepted.Count > 0) { await PersistNew(accepted, korisnik, "IMPORT", ct); result.Imported = accepted.Count; }
         return result;
     }
+    private async Task<Dictionary<string, HashSet<long>>> ImportPartyMatchesAsync(ClosedXML.Excel.IXLWorksheet sheet,
+        int lastRow, CancellationToken ct)
+    {
+        var keys = Enumerable.Range(2, lastRow - 1).SelectMany(row => PartyKeys(sheet, row)).ToHashSet();
+        var matches = new Dictionary<string, HashSet<long>>();
+        foreach (var batch in keys.Chunk(350))
+        {
+            var tax = Values(0);
+            var fba = Values(1);
+            var registration = Values(2);
+            var matbroj = Values(3);
+
+            var parties = await _dbContext.LegalEntities.AsNoTracking()
+                .Where(row =>
+                    row.TaxNumber != null && tax.Contains(row.TaxNumber.Trim().ToUpper()) ||
+                    row.FbaId != null && fba.Contains(row.FbaId.Trim().ToUpper()) ||
+                    row.MaticniBroj != null && registration.Contains(row.MaticniBroj.Trim().ToUpper()) ||
+                    row.Matbroj != null && matbroj.Contains(row.Matbroj.Trim().ToUpper()))
+                .Select(row => new { row.Id, row.TaxNumber, row.FbaId, row.MaticniBroj, row.Matbroj }).ToListAsync(ct);
+
+            foreach (var party in parties)
+                foreach (var key in PartyKeys(party.TaxNumber, party.FbaId, party.MaticniBroj, party.Matbroj).Where(keys.Contains))
+                {
+                    if (!matches.TryGetValue(key, out var ids)) matches[key] = ids = [];
+                    ids.Add(party.Id);
+                }
+
+            string[] Values(int kind) => batch.Where(key => key[0] == '0' + kind).Select(key => key[2..]).ToArray();
+        }
+        return matches;
+    }
+
+    private static string[] PartyKeys(ClosedXML.Excel.IXLWorksheet sheet, int row) =>
+        PartyKeys(ExcelImportSchema.CellText(sheet.Cell(row, 4)), ExcelImportSchema.CellText(sheet.Cell(row, 3)),
+            ExcelImportSchema.CellText(sheet.Cell(row, 5)), ExcelImportSchema.CellText(sheet.Cell(row, 6)));
+
+    private static string[] PartyKeys(params string?[] values) =>
+        values.Select((value, index) => WorkbookRelationships.Key(index, value)).OfType<string>().ToArray();
+
     private static decimal? Amount(ClosedXML.Excel.IXLCell cell, string field)
     {
         if (string.IsNullOrWhiteSpace(cell.GetString())) return null;

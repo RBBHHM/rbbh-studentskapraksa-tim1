@@ -120,7 +120,10 @@ public sealed class LocalHostTests
         Assert.DoesNotContain("admin@localhost", html);
         Assert.DoesNotContain("/authentication/login", html);
         Assert.Contains("<option value=\"de\">Deutsch</option>", html);
-        Assert.Contains("RBI.DesignSystem/rbi-design-system.css", html);
+        var stylesheet = System.Text.RegularExpressions.Regex.Match(html, """href="(?<url>_content/RBI\.DesignSystem/rbi-design-system\.[a-z0-9]+\.css)""");
+        Assert.True(stylesheet.Success, "The shell should reference a fingerprinted stylesheet.");
+        using var css = await client.GetAsync("/" + stylesheet.Groups["url"].Value);
+        Assert.Equal(HttpStatusCode.OK, css.StatusCode);
         Assert.Contains("_framework/blazor.web.js", html);
     }
 

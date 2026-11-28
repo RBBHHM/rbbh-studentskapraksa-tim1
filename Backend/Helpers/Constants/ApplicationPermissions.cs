@@ -27,6 +27,8 @@ public static class ApplicationPermissions
     public const string PeriodLockView = "PERIOD_LOCK_VIEW";
     public const string PeriodLockManage = "PERIOD_LOCK_MANAGE";
 
+    public const string ReleaseNotesManage = "RELEASE_NOTES_MANAGE";
+
     public static readonly string[] All =
     [
         PhysicalPersonsView, PhysicalPersonsCreate, PhysicalPersonsEdit, PhysicalPersonsDelete,
@@ -35,6 +37,6 @@ public static class ApplicationPermissions
         LimitsView, LimitsCreate, LimitsEdit, LimitsDelete,
         RegulatoryReportingView, RegulatoryReportingExport,
         CodeListsView,
-        AdministrationView, AdministrationManage, PeriodLockView, PeriodLockManage
+        AdministrationView, AdministrationManage, PeriodLockView, PeriodLockManage, ReleaseNotesManage
     ];
 }

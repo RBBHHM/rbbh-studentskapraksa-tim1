@@ -259,9 +259,9 @@ public partial class LegalEntityService : ILegalEntityService
             var term = search.Trim().ToUpperInvariant();
             query = query.Where(row => row.Name.ToUpper().Contains(term) || row.MaticniBroj != null && row.MaticniBroj.Contains(term) || row.TaxNumber != null && row.TaxNumber.Contains(term));
         }
-        var total = await query.CountAsync(ct);
         var items = await query.OrderBy(row => row.Name).ThenBy(row => row.Id).Skip((page - 1) * pageSize).Take(pageSize)
             .Select(row => new LegalEntityLookupDTO { Id = row.Id, Name = row.Name, TaxNumber = row.TaxNumber, MaticniBroj = row.MaticniBroj }).ToListAsync(ct);
+        var total = page == 1 && items.Count < pageSize ? items.Count : await query.CountAsync(ct);
         return new(items, total, page, pageSize);
     }
 

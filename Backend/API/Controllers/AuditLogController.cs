@@ -55,7 +55,8 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
         [FromQuery] string?  username   = null,
         [FromQuery] string?  search     = null,
         [FromQuery] DateTime? dateFrom  = null,
-        [FromQuery] DateTime? dateTo    = null)
+        [FromQuery] DateTime? dateTo    = null,
+        [FromQuery] bool includeSummary = true)
     {
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 200);
@@ -114,7 +115,7 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
                 action        = l.Action,
                 actionDisplay = ActionDisplayName(l.Action, english),
                 areaDisplay   = AreaDisplayName(l.TableName, english),
-                changeSummary = BuildChangeSummary(oldValues, newValues, english),
+                changeSummary = includeSummary ? BuildChangeSummary(oldValues, newValues, english) : null,
                 oldValues,
                 newValues,
                 username      = l.Username,
@@ -141,10 +142,16 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
             .Select(item => new ReferenceName { Id = item.Id, Name = item.Name }));
         await LoadNames("DefinitionId", db.CodeListDefinitions.IgnoreQueryFilters()
             .Select(item => new ReferenceName { Id = item.Id, Name = item.Name }));
-        var persons = db.RelatedPersons.IgnoreQueryFilters()
-            .Select(item => new ReferenceName { Id = item.Id, Name = item.FirstName + " " + item.LastName });
-        await LoadNames("RelatedPersonId", persons);
-        await LoadNames("RelatedToPersonId", persons);
+        var relatedFields = new[] { "RelatedPersonId", "RelatedToPersonId" };
+        var personIds = relatedFields.Where(referenceIds.ContainsKey).SelectMany(field => referenceIds[field]).ToHashSet();
+        if (personIds.Count > 0)
+        {
+            var people = await db.RelatedPersons.IgnoreQueryFilters().AsNoTracking()
+                .Where(person => personIds.Contains(person.Id))
+                .ToDictionaryAsync(person => person.Id, person => person.FirstName + " " + person.LastName, ct);
+            foreach (var field in relatedFields.Where(referenceIds.ContainsKey))
+                referenceNames[field] = referenceIds[field].Where(people.ContainsKey).ToDictionary(id => id, id => people[id]);
+        }
         await LoadNames("ParentFamilyMemberId", db.FamilyMembers.IgnoreQueryFilters()
             .Select(item => new ReferenceName { Id = item.Id, Name = item.FirstName + " " + item.LastName }));
         if (referenceIds.TryGetValue("CapitalId", out var capitalIds))

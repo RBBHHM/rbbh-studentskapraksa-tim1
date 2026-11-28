@@ -22,6 +22,13 @@ internal static class RoleRequestMail
                 "DE" => ("HR-Mitteilung", "Register öffnen"),
                 _ => ("HR obavijest", "Otvori registar")
             };
+        if (status == "release")
+            (badge, action) = language switch
+            {
+                "EN" => ("Release", "Open release notes"),
+                "DE" => ("Version", "Versionshinweise öffnen"),
+                _ => ("Nova verzija", "Otvori bilješke")
+            };
         var badgeBackground = status switch { "approved" => "#e3f4e9", "rejected" => "#fce8e8", _ => "#fff2bd" };
         const string font = "Amalia, 'Segoe UI', Arial, sans-serif";
         var assets = origin is null ? null : WebUtility.HtmlEncode(origin + "/_content/RBI.DesignSystem/assets");

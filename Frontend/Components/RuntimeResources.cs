@@ -24,20 +24,34 @@ public sealed class RuntimeResources(ILocalizationApi api)
         var culture = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToUpperInvariant();
         var age = DateTime.UtcNow - _loadedAt;
         if (!force && culture == _culture && age < (_failed ? Retry : Fresh)) return;
+        await Task.WhenAll(RefreshLanguagesAsync(token), RefreshResourcesAsync(culture, token));
+        _culture = culture;
+        _loadedAt = DateTime.UtcNow;
+    }
+
+    private async Task RefreshLanguagesAsync(CancellationToken token)
+    {
         try
         {
             var languages = (await api.LanguagesAsync(token)).Items;
             Languages = languages.Count > 0 ? languages : null;
         }
         catch (RegistryApiException) { /* Keep the last successful language catalog. */ }
+    }
+
+    private async Task RefreshResourcesAsync(string culture, CancellationToken token)
+    {
         try
         {
             var pack = await api.ResourcesAsync(culture, token);
             _values = pack.Items.ToDictionary(item => item.ResourceKey, StringComparer.OrdinalIgnoreCase);
             _failed = false;
         }
-        catch (RegistryApiException) { _failed = true; if (culture != _culture) _values = new(StringComparer.OrdinalIgnoreCase); }
-        _culture = culture; _loadedAt = DateTime.UtcNow;
+        catch (RegistryApiException)
+        {
+            _failed = true;
+            if (culture != _culture) _values = new(StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     public bool TryGet(string key, out string text)

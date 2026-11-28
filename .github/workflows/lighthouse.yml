@@ -1,28 +1,35 @@
-name: Lighthouse UX and performance baseline
+name: Lighthouse UX and performance
 
-# Audits fixture data only. Production performance needs a deployed,
-# authenticated environment and is explicitly a separate acceptance gate.
 on:
   push:
-    branches: [main]
+    branches: [main, "release-v*"]
   pull_request:
   workflow_dispatch:
     inputs:
       route:
-        description: 'Optional additional fixture route, for example /app/admin/role-catalog'
+        description: Additional fixture route such as /app/admin/role-catalog
         type: string
         required: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: lighthouse-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lighthouse:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [mobile, desktop]
     env:
       BROWSER_FIXTURE_ROLE: admin
       ASPNETCORE_ENVIRONMENT: Development
+      LIGHTHOUSE_ROUTE: ${{ inputs.route }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -31,123 +38,42 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Restore and build the isolated test host
-        run: |
-          dotnet restore tests/Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj --configfile NuGet.config
-          dotnet build tests/Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj -c Release --no-restore
-      - name: Launch the test-only app
-        shell: bash
-        run: |
-          set -euo pipefail
-          dotnet run --project tests/Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj \
-            -c Release --no-build --no-restore --no-launch-profile \
-            --urls http://127.0.0.1:5273 > "$RUNNER_TEMP/lighthouse-host.log" 2>&1 &
-          echo "LIGHTHOUSE_HOST_PID=$!" >> "$GITHUB_ENV"
-          for attempt in {1..90}; do
-            if curl --fail --silent http://127.0.0.1:5273/app > /dev/null; then exit 0; fi
-            sleep 1
-          done
-          cat "$RUNNER_TEMP/lighthouse-host.log"
-          exit 1
-      - name: Find installed Chrome
-        shell: bash
-        run: |
-          set -euo pipefail
-          path="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
-          test -x "$path"
-          echo "CHROME_PATH=$path" >> "$GITHUB_ENV"
-      - name: Audit mobile dashboard and guide
-        shell: bash
+      - name: Build isolated fixture host
+        run: dotnet build tests/Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj -c Release -p:UseDistinctBrowserHostAssemblyName=true
+      - name: Run Lighthouse against fixture data
+        env:
+          DEVICE: ${{ matrix.device }}
         run: |
           set -euo pipefail
           mkdir -p artifacts/lighthouse
-          npx --yes lighthouse@13.6.0 http://127.0.0.1:5273/app \
-            --quiet --only-categories=performance,accessibility,best-practices \
-            --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" \
-            --output=json --output-path=artifacts/lighthouse/dashboard-mobile.json
-          npx --yes lighthouse@13.6.0 http://127.0.0.1:5273/app/guide \
-            --quiet --only-categories=performance,accessibility,best-practices \
-            --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" \
-            --output=json --output-path=artifacts/lighthouse/guide-mobile.json
-      - name: Audit desktop dashboard and guide
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx --yes lighthouse@13.6.0 http://127.0.0.1:5273/app \
-            --quiet --preset=desktop --only-categories=performance,accessibility,best-practices \
-            --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" \
-            --output=json --output-path=artifacts/lighthouse/dashboard-desktop.json
-          npx --yes lighthouse@13.6.0 http://127.0.0.1:5273/app/guide \
-            --quiet --preset=desktop --only-categories=performance,accessibility,best-practices \
-            --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage" \
-            --output=json --output-path=artifacts/lighthouse/guide-desktop.json
-      - name: Audit the requested fixture page
-        if: github.event_name == 'workflow_dispatch' && inputs.route != ''
-        env:
-          LIGHTHOUSE_ROUTE: ${{ inputs.route }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "$LIGHTHOUSE_ROUTE" =~ ^/app(/[a-z0-9-]+)*$ ]]; then
-            echo "Use an application route such as /app/admin/role-catalog."
-            exit 1
-          fi
-          for device in mobile desktop; do
-            preset=()
-            if [[ "$device" == desktop ]]; then preset+=(--preset=desktop); fi
-          npx --yes lighthouse@13.6.0 "http://127.0.0.1:5273${LIGHTHOUSE_ROUTE}"\
-            "${preset[@]}" --quiet --only-categories=performance,accessibility,best-practices\
-            --chrome-flags="--headless --no-sandbox --disable-dev-shm-usage"\
-            --output=json --output-path="artifacts/lighthouse/requested-$device.json"
+          dotnet run --project tests/Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj -c Release \
+            --no-build --no-restore --no-launch-profile -p:UseDistinctBrowserHostAssemblyName=true \
+            --urls http://127.0.0.1:5273 > artifacts/lighthouse/host.log 2>&1 &
+          host_pid=$!
+          trap 'kill "$host_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..90}; do
+            if curl --fail --silent http://127.0.0.1:5273/health/ready > /dev/null; then break; fi
+            if curl --fail --silent http://127.0.0.1:5273/app > /dev/null; then break; fi
+            if ! kill -0 "$host_pid" 2>/dev/null || [[ "$attempt" == 90 ]]; then
+              cat artifacts/lighthouse/host.log
+              exit 1
+            fi
+            sleep 1
           done
-      - name: Verify and summarize Lighthouse metrics
+          export CHROME_PATH
+          CHROME_PATH="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          bash scripts/performance/lighthouse.sh "$DEVICE" artifacts/lighthouse
+      - name: Attach metrics to workflow summary
+        if: always()
         env:
-          LIGHTHOUSE_ROUTE: ${{ inputs.route }}
-        shell: bash
+          DEVICE: ${{ matrix.device }}
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          audits = sorted(Path("artifacts/lighthouse").glob("*.json"))
-          requested_route = os.environ.get("LIGHTHOUSE_ROUTE", "")
-          assert len(audits) == (6 if requested_route else 4), "Expected mobile and desktop reports"
-          baseline_routes = {"dashboard": "/app", "guide": "/app/guide", "requested": requested_route}
-          with open(Path("artifacts/lighthouse") / "summary.md", "w") as out:
-              out.write("| Page | Performance | Accessibility | Best practices | LCP (ms) | CLS |\n")
-              out.write("|---|---:|---:|---:|---:|---:|\n")
-              for file in audits:
-                  report = json.loads(file.read_text())
-                  assert not report.get("runtimeError"), report.get("runtimeError")
-                  page_name, _ = file.stem.rsplit("-", 1)
-                  expected_url = "http://127.0.0.1:5273" + baseline_routes[page_name]
-                  assert report["finalDisplayedUrl"] == expected_url, report["finalDisplayedUrl"]
-                  score = lambda name: round(report["categories"][name]["score"] * 100)
-                  lcp = round(report["audits"]["largest-contentful-paint"]["numericValue"])
-                  cls = round(report["audits"]["cumulative-layout-shift"]["numericValue"], 3)
-                  # Guard proven fixture baselines while avoiding flaky score
-                  # assertions that overstate production performance.
-                  if page_name != "requested":
-                      min_performance = 70 if file.stem.endswith("-mobile") else 90
-                      assert score("performance") >= min_performance, (
-                          f"{file.name}: performance fell below fixture floor {min_performance}")
-                      assert score("accessibility") >= 95, f"{file.name}: WCAG accessibility regression"
-                      assert score("best-practices") >= 95, f"{file.name}: best-practices regression"
-                      assert cls <= 0.1, f"{file.name}: cumulative layout shift regression"
-                  line = f"| {file.stem} | {score('performance')} | {score('accessibility')} | {score('best-practices')} | {lcp} | {cls} |"
-                  print(line)
-                  out.write(line + "\n")
-          PY
-          cat artifacts/lighthouse/summary.md >> "$GITHUB_STEP_SUMMARY"
+          summary="artifacts/lighthouse/summary-$DEVICE.md"
+          if [[ -f "$summary" ]]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lighthouse-fixture-reports
+          name: lighthouse-${{ matrix.device }}
           path: artifacts/lighthouse
           if-no-files-found: warn
           retention-days: 30
-      - name: Stop fixture host
-        if: always()
-        shell: bash
-        run: |
-          if [ -n "${LIGHTHOUSE_HOST_PID:-}" ]; then kill "$LIGHTHOUSE_HOST_PID" 2>/dev/null || true; fi

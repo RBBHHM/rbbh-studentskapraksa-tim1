@@ -55,7 +55,7 @@ test("audit paging reaches records beyond the source first 200", async ({ page, 
   await request.post("/__fixtures/audit-pages", { headers }); await page.goto("/app/admin/audit"); await interactive(page);
   await expect(page.getByRole("row", { name: /audit-page-000/ })).toBeVisible(); await expect(page.getByRole("row", { name: /audit-page-200/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Sljedeća stranica", exact: true }).click();
-  await expect(page.getByRole("row", { name: /audit-page-050/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /audit-page-025/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /audit-page-000/ })).toHaveCount(0);
   await page.getByLabel("Pretraži zapise", { exact: true }).fill("audit-page-200");
   await expect(page.getByRole("row", { name: /audit-page-200/ })).toBeVisible();

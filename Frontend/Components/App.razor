@@ -8,15 +8,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href="/" />
     <link rel="icon" type="image/png" href="_content/RBI.DesignSystem/assets/logos/rbi-bank-squared-col.png" />
-    <script src="_content/RBI.DesignSystem/rbi-theme.js"></script>
-    <link rel="stylesheet" href="_content/RBI.DesignSystem/rbi-design-system.css" />
-    <link rel="stylesheet" href="app.css" />
+    <script src="@Assets["_content/RBI.DesignSystem/rbi-theme.js"]"></script>
+    <link rel="stylesheet" href="@Assets["_content/RBI.DesignSystem/rbi-design-system.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
     <HeadOutlet @rendermode="PageRenderMode" />
 </head>
 
 <body>
     <Routes @rendermode="PageRenderMode" />
-    <script src="app.js"></script>
+    <script src="@Assets["app.js"]"></script>
     @if (PageRenderMode is not null)
     {
         <script src="_framework/blazor.web.js"></script>

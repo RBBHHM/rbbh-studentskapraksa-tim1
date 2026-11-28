@@ -29,5 +29,7 @@ public static class ApplicationPolicies
     public const string PeriodLockRead = "period-lock.read";
     public const string PeriodLockWrite = "period-lock.write";
     public const string AdministrationRead = "administration.read";
+    public const string ReleaseIngest = "release-events.ingest";
+    public const string ReleaseNotesWrite = "release-notes.write";
     public const string AdministrationWrite = "administration.write";
 }

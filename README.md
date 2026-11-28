@@ -169,32 +169,53 @@ overwriting business-edited strings. Apply the approved migration **before**
 starting a new release on a persistent SQL database. Administrators may update
 these records at runtime; the version change invalidates cached translations.
 
-Release Notes require **no manual source-code editing**. Once an approved UAT
-deployment of a specific commit has been verified, publish a lightweight tag:
-```bash
-git tag uat-v1.2.3 <approved-commit>
-git push origin uat-v1.2.3
-```
-GitHub Actions publishes an actual **UAT prerelease** with generated notes.
-After promoting **the exact same commit** to production and verifying the
-deployment, publish its production tag:
-```bash
-git tag v1.2.3 <same-approved-commit>
-git push origin v1.2.3
-```
-The workflow requires a matching previously published UAT Release and rejects
-different underlying commits; it copies the UAT note body verbatim to PROD.
-The read-only app page auto-discovers both from GitHub through a cached backend.
-Tags are a publication signal **after** approved deployment, not proof of
-a successful OCP deployment. No releases = honest empty state.
+GitHub Actions registers one **PROD** release per push to `main`. Its version is
+the final commit SHA. The notes cover the push's full `before..after` range,
+including every commit subject and body.
 
-`lighthouse.yml` runs four isolated Lighthouse audits on the test-only
-BrowserHost (dashboard and guide; mobile/desktop), uploads JSON reports, and
-summarizes performance, accessibility, best practices, LCP and CLS. These scores
-do **not** measure real OCP/Keycloak performance. Baseline desktop performance:
-99/99; mobile: 79/82. Accessibility and best practices: 100 for both pages on
-both form factors. See `docs/FINAL-REQUIREMENTS-COVERAGE.md` for the complete
-20-page PDF review, requirements evidence and remaining acceptance gaps.
+A **UAT** release requires both `release-vX.Y.Z` and its `vX.Y.Z` tag, with the
+tagged commit on that branch. Either ref can be pushed first. Keep version
+branches and tags available so the workflow can find the highest previous
+eligible version in the new tag's ancestry. Existing approved `uat-vX.Y.Z`
+tags can serve as a baseline. The first release without a previous version
+includes the reachable history.
+
+The app shows the generated commit list and an editable comment in **Release
+Notes**. Assign the **IT Admin** role to active, confirmed users who should
+receive in-app and email reminders. IT Admin and the system administrator can
+edit notes. The IT Admin role adds only `RELEASE_NOTES_MANAGE` to the normal
+application baseline. Older GitHub Releases remain accessible on the same page.
+These events establish the application notes version. Deployment status is
+tracked by the separate OpenShift workflow.
+
+Apply migration `20261128170000_TrackReleaseNotes` to the app database before
+enabling ingestion. Configure the GitHub Actions environment `release-notes`
+for the trusted main, version branch and version tag refs with:
+
+- `RELEASE_NOTES_API_URL` variable with the registry API's HTTPS
+  `/api/release-events` endpoint. Use the same endpoint for both release types so
+  both tabs are populated in that registry.
+- `RELEASE_NOTES_INGEST_TOKEN` secret matching backend
+  `ReleaseNotes__IngestToken`. Use a randomly generated secret of at least 32
+  characters and restrict ref creation and updates to release maintainers.
+- A runner that can reach the endpoint over HTTPS. The workflow uses
+  `ubuntu-latest` by default. For an internal-only API, set the repository
+  variable `RELEASE_NOTES_RUNNER` to an approved network-connected runner label.
+- The existing application mail configuration and `Application__PublicUrl`
+  for links in email.
+
+Each run attaches the complete commit payload and an overview to GitHub
+Actions. If API settings are absent, the overview is still generated and the
+run identifies that delivery is pending configuration. Re-run the workflow
+after setup. The API deduplicates retried events and simultaneous branch/tag
+events without repeating notifications.
+
+`lighthouse.yml` audits seven fixture routes on mobile and desktop on pull
+requests and pushes to main and release branches. Download HTML and JSON reports
+from Actions. The step summary includes performance, accessibility, best
+practices, LCP, TBT, CLS, network request count and transferred bytes. The fixture
+checks browser performance on disposable data. Production SQL, DataHub and
+Keycloak latency require measurements in the deployed environment.
 
 ## Release blockers
 | Severity | Item |

@@ -41,6 +41,7 @@ public static class RolePermissionMatrix
                 ApplicationPermissions.LimitsEdit,
                 ApplicationPermissions.LimitsDelete
             ],
+            [ApplicationAccessRoles.ItAdmin] = [ApplicationPermissions.ReleaseNotesManage],
             [ApplicationAccessRoles.Administrator] = ApplicationPermissions.All
         };
 

@@ -12,7 +12,8 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
 
         public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
         {
-            if (principal.Identity?.IsAuthenticated != true)
+            if (principal.Identity?.IsAuthenticated != true ||
+                principal.Identity.AuthenticationType == ReleaseIngestAuthenticationHandler.SchemeName)
                 return principal;
 
             // Identity-provider claims authenticate the user, never grant application
@@ -41,23 +42,19 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
 
             identity.AddClaim(new Claim(ClaimTypes.Role, ApplicationAccessRoles.Guest));
             if (user is not null) identity.AddClaim(new Claim(RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUserIdClaim, user.Id.ToString()));
-            var roles = user is null ? new List<string>() : await db.UserRoles.Where(userRole => userRole.IsActive && userRole.UserId == user.Id)
-                .Join(db.Roles.Where(role => role.IsActive), userRole => userRole.RoleId, role => role.Id, (userRole, role) => role.Name)
-                .Where(role => role != ApplicationAccessRoles.Guest)
-                .Distinct()
-                .ToListAsync();
-            foreach (var role in roles)
+            var grants = user is null ? [] : await (
+                from assignment in db.UserRoles.AsNoTracking()
+                where assignment.IsActive && assignment.UserId == user.Id && assignment.Role.IsActive &&
+                    assignment.Role.Name != ApplicationAccessRoles.Guest
+                from mapping in assignment.Role.RolePermissions.Where(row => row.Permission.IsActive).DefaultIfEmpty()
+                select new { Role = assignment.Role.Name, Permission = mapping == null ? null : mapping.Permission.Code })
+                .Distinct().ToListAsync();
+            foreach (var role in grants.Select(grant => grant.Role).Distinct(StringComparer.Ordinal))
                 identity.AddClaim(new Claim(ClaimTypes.Role, role));
 
-            var permissions = await db.RolePermissions
-                .Where(mapping => mapping.Role.IsActive
-                    && mapping.Permission.IsActive
-                    && roles.Contains(mapping.Role.Name))
-                .Select(mapping => mapping.Permission.Code)
-                .Distinct()
-                .ToListAsync();
-
-            foreach (var permission in permissions.Concat(RolePermissionMatrix.PermissionsByRole[ApplicationAccessRoles.Guest]).Distinct(StringComparer.Ordinal))
+            var permissions = grants.Select(grant => grant.Permission).OfType<string>()
+                .Concat(RolePermissionMatrix.PermissionsByRole[ApplicationAccessRoles.Guest]);
+            foreach (var permission in permissions.Distinct(StringComparer.Ordinal))
                 identity.AddClaim(new Claim("permission", permission));
 
             if (addIdentity)

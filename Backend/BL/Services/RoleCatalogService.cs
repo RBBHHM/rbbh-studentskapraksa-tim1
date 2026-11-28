@@ -17,7 +17,8 @@ public sealed partial class RoleCatalogService(ConnectedPartiesDbContext db, IHt
 
     private static bool Protected(string name) => name.Equals(ApplicationAccessRoles.Administrator, StringComparison.OrdinalIgnoreCase) ||
         name.Equals(ApplicationAccessRoles.Guest, StringComparison.OrdinalIgnoreCase) ||
-        name.Equals(ApplicationAccessRoles.HumanResources, StringComparison.OrdinalIgnoreCase);
+        name.Equals(ApplicationAccessRoles.HumanResources, StringComparison.OrdinalIgnoreCase) ||
+        name.Equals(ApplicationAccessRoles.ItAdmin, StringComparison.OrdinalIgnoreCase);
 
     public async Task<object> List(int page, int pageSize, string? search, CancellationToken ct)
     {
@@ -32,7 +33,7 @@ public sealed partial class RoleCatalogService(ConnectedPartiesDbContext db, IHt
             var labels = pack?.Items.Where(item => item.ResourceKey.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
                     && item.Label.Contains(term, StringComparison.OrdinalIgnoreCase))
                 .Select(item => item.ResourceKey[prefix.Length..].ToUpperInvariant()).ToArray() ?? [];
-            query = query.Where(row => row.Name.ToUpper().Contains(term) || labels.Contains(row.Name.ToUpper()));
+            query = query.Where(row => row.Name.ToUpper().Contains(term) || labels.Contains(row.Name.ToUpper().Replace("_", "-")));
         }
         var rows = await query.Include(row => row.RolePermissions).OrderBy(row => row.Name).ThenBy(row => row.Id)
             .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue)).Take(pageSize).ToListAsync(ct);

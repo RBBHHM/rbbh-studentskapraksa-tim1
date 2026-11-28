@@ -11,7 +11,7 @@
     <header class="app-header">
         <div class="app-header__bar">
             <a class="app-brand" href="/app" aria-label="@T["shell.home"]">
-                <RbiLogo Class="app-brand__logo" Decorative="true" />
+                <span class="app-brand__logo" aria-hidden="true"></span>
                 <span class="app-brand__product">@T["shell.product"]</span>
             </a>
             <div class="app-header__actions">
@@ -52,7 +52,11 @@
     {
         Navigation.LocationChanged += RouteChanged;
         if ((await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated != true) return;
-        await Runtime.EnsureAsync();
+        await Task.WhenAll(Runtime.EnsureAsync(), LoadDisplayNameAsync());
+    }
+
+    private async Task LoadDisplayNameAsync()
+    {
         try
         {
             var profile = await Profile.GetAsync();

@@ -18,3 +18,19 @@ test("release notes are available to every authenticated role with UAT and PROD 
   await expect(page.getByText("UAT test", { exact: true })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
+
+test("a release link opens the selected version and allows administrators to save a comment", async ({ page, request }) => {
+  test.skip(process.env.BROWSER_FIXTURE_ROLE !== "admin", "Requires a release notes editor");
+  expect((await request.post("/__fixtures/tracked-release", { headers })).status()).toBe(204);
+  await page.goto("/app/release-notes?environment=uat&version=v1.2.3");
+  await interactive(page);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("summary")).toBeVisible();
+  await dialog.locator("summary").click();
+  await expect(dialog.getByText(/Full explanation/)).toBeVisible();
+  await dialog.getByLabel("Uredi komentar").fill("Provjerena promjena pretrage.");
+  await dialog.getByRole("button", { name: "Sačuvaj" }).click();
+  await expect(dialog.getByText("Komentar sačuvan.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Uredi komentar")).toHaveValue("Provjerena promjena pretrage.");
+});

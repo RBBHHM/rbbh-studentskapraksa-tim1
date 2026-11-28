@@ -1,15 +1,16 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RBBH.ConnectedParties.BL.Services;
+using RBBH.ConnectedParties.Helpers;
 using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.API.Controllers;
 
-/// <summary>Authenticated, read-only release notes from the project's public GitHub releases.</summary>
+/// <summary>Tracked releases and historical GitHub release notes.</summary>
 [ApiController]
 [Route("api/release-notes")]
 [Authorize(Policy = ApplicationPolicies.ApplicationAccess)]
-public sealed class ReleaseNotesController(GitHubReleaseNotesService releases) : ControllerBase
+public sealed class ReleaseNotesController(GitHubReleaseNotesService releases, TrackedReleaseService tracked) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(ReleaseNotesResult), StatusCodes.Status200OK)]
@@ -22,5 +23,36 @@ public sealed class ReleaseNotesController(GitHubReleaseNotesService releases) :
             return BadRequest(new { code = "release_notes.invalid_environment" });
 
         return Ok(await releases.GetAsync(normalized, ct));
+    }
+
+    [HttpGet("tracked")]
+    public async Task<IActionResult> ListTracked([FromQuery] string environment = "uat", [FromQuery] int page = 1,
+        CancellationToken ct = default)
+    {
+        if (!TrackedReleaseService.IsEnvironment(environment) || page is < 1 or > 1000000) return BadRequest();
+        return Ok(await tracked.ListAsync(environment, page, ct));
+    }
+
+    [HttpGet("tracked/{id:long}")]
+    public async Task<IActionResult> Details(long id, CancellationToken ct)
+    {
+        var result = await tracked.DetailsAsync(id, ct);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    [HttpGet("tracked/{environment}/{version}")]
+    public async Task<IActionResult> Find(string environment, string version, CancellationToken ct)
+    {
+        if (!TrackedReleaseService.IsEnvironment(environment) || version.Length > 50) return BadRequest();
+        var result = await tracked.FindAsync(environment, version, ct);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    [HttpPut("tracked/{id:long}")]
+    [Authorize(Policy = ApplicationPolicies.ReleaseNotesWrite)]
+    public async Task<IActionResult> Edit(long id, EditReleaseNotes input, CancellationToken ct)
+    {
+        var result = await tracked.UpdateAsync(id, input, AuthenticatedActor.Username(User), ct);
+        return result is null ? NotFound() : Ok(result);
     }
 }

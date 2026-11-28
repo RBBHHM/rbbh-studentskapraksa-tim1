@@ -59,6 +59,8 @@
   "errors.registry.invalid.search": "Pretraga smije imati najviše 200 znakova.",
   "errors.registry.unknown.gcc": "Odabrani GCC nije pronađen u bankovnom izvoru.",
   "errors.release.notes.unavailable": "Podaci o GitHub izdanjima trenutno nisu dostupni. Pokušajte ponovo.",
+  "errors.release.notes.invalid.release": "Podaci o verziji nisu ispravni.",
+  "errors.release.notes.moved.tag": "Ova oznaka verzije već je vezana za drugi commit.",
   "errors.release.notes.invalid.environment": "Odabrano okruženje za prikaz izdanja nije ispravno.",
   "errors.report.amount.out.of.range": "Iznosi izvještaja zahtijevaju usklađivanje prije snimanja.",
   "errors.report.invalid.period": "Odabrani period nije ispravan.",

@@ -6,8 +6,16 @@ body { background: var(--surface-default); color: var(--text-primary); }
 .app-header { position: sticky; top: 0; z-index: 40; border-bottom: 1px solid var(--border-subtle); background: var(--surface-raised); box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / .06)); }
 .app-header__bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 1rem; height: 4rem; padding: 0 1rem; }
 .app-brand { display: flex; min-width: 0; align-items: center; gap: .75rem; color: inherit; text-decoration: none; }
-.app-brand .rbi-logo { display: flex; min-width: 0; }
-.app-brand .rbi-logo img { display: block; height: 2.25rem; width: auto; max-width: 100%; min-width: 0; object-fit: contain; }
+.app-brand__logo {
+    display: block;
+    width: min(8.94rem, 100%);
+    height: 2.25rem;
+    flex: 0 1 8.94rem;
+    background: url("_content/RBI.DesignSystem/assets/logos/rbi-bank-mono-pos.png") left center / contain no-repeat;
+}
+[data-theme="dark"] .app-brand__logo {
+    background-image: url("_content/RBI.DesignSystem/assets/logos/rbi-bank-yellow-neg.png");
+}
 .app-header .rbi-theme-picker__button:nth-child(3) { display: none; }
 .app-header .rbi-theme-picker__button { width: 2rem; height: 2rem; }
 .app-brand__product { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-inline-start: 1px solid var(--border-subtle); padding-inline-start: var(--space-3); font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); }
