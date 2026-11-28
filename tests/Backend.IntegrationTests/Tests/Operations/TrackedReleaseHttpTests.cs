@@ -72,6 +72,82 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
         Assert.Equal("Title\n\nFull body", Assert.Single(details.Commits).Message);
     }
 
+    [Theory]
+    [InlineData("staging", "v1.2.3", "a", false, false)]
+    [InlineData("uat", "1.2.3", "a", false, false)]
+    [InlineData("prod", "v1.2.3", "a", false, false)]
+    [InlineData("uat", "v1.2.3", "z", false, false)]
+    [InlineData("uat", "v1.2.3", "a", true, false)]
+    [InlineData("uat", "v1.2.3", "a", false, true)]
+    public async Task InvalidReleaseDoesNotCreateNotesOrSendNotices(string environment, string version,
+        string shaCharacter, bool duplicateCommits, bool future)
+    {
+        App.Configuration["ReleaseNotes:IngestToken"] = Token;
+        using var automation = NewClient("anonymous");
+        var head = new string(shaCharacter[0], 40);
+        var commit = new TrackedReleaseCommit(head, "Commit");
+        using var response = await Register(automation, new RegisterTrackedRelease(environment, version, head, null,
+            DateTimeOffset.UtcNow.AddHours(future ? 1 : 0), duplicateCommits ? [commit, commit] : [commit]), Token);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await InDatabase(async db =>
+        {
+            Assert.False(await db.TrackedReleases.AnyAsync());
+            Assert.False(await db.Notifications.AnyAsync());
+        });
+    }
+
+    [Fact]
+    public async Task ARepeatedUatTagCannotSwitchToADifferentCommit()
+    {
+        App.Configuration["ReleaseNotes:IngestToken"] = Token;
+        using var automation = NewClient("anonymous");
+        var head = new string('a', 40);
+        var moved = new string('b', 40);
+        var input = new RegisterTrackedRelease("uat", "v1.2.3", head, null, DateTimeOffset.UtcNow, [new(head, "Original")]);
+        using var created = await Register(automation, input, Token);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        using var conflict = await Register(automation, input with { Head = moved, Commits = [new(moved, "Moved")] }, Token);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        var release = await Client.GetFromJsonAsync<TrackedReleaseDetails>("api/release-notes/tracked/uat/v1.2.3");
+        Assert.Equal(head, release!.Head);
+        Assert.Equal("Original", Assert.Single(release.Commits).Message);
+    }
+
+    [Theory]
+    [InlineData("staging", 1)]
+    [InlineData("uat", 0)]
+    [InlineData("prod", 1000001)]
+    public async Task InvalidReleasePageIsRejected(string environment, int page)
+    {
+        using var response = await Client.GetAsync($"api/release-notes/tracked?environment={environment}&page={page}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PaginationIsStableForEqualTimestampsAndDoesNotMixEnvironments()
+    {
+        var created = DateTimeOffset.UtcNow;
+        var head = new string('a', 40);
+        await InDatabase(async db =>
+        {
+            db.TrackedReleases.AddRange(Enumerable.Range(1, 21).Select(number => new RBBH.ConnectedParties.DL.Entities.Notifications.TrackedRelease
+            { Environment = "uat", Version = $"v1.2.{number}", Head = head, CreatedAt = created }));
+            db.TrackedReleases.Add(new() { Environment = "prod", Version = head, Head = head, CreatedAt = created });
+            await db.SaveChangesAsync();
+        });
+
+        var first = await Client.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=uat&page=1");
+        var second = await Client.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=uat&page=2");
+        var prod = await Client.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=prod");
+        Assert.Equal(20, first!.Items.Count);
+        Assert.True(first.HasNext);
+        Assert.Equal(first.Items.OrderByDescending(row => row.Id), first.Items);
+        Assert.True(Assert.Single(second!.Items).Id < first.Items[^1].Id);
+        Assert.False(second.HasNext);
+        Assert.Equal(head, Assert.Single(prod!.Items).Version);
+    }
+
     [Fact]
     public void MigrationSnapshotMatchesSqlServerModel()
     {
@@ -100,10 +176,15 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
     private static async Task<HttpResponseMessage> Register(HttpClient client, string character, string token)
     {
         var sha = new string(character[0], 40);
+        return await Register(client, new RegisterTrackedRelease("prod", sha, sha, new string('0', 40),
+            DateTimeOffset.UtcNow, [new(sha, "Title\n\nFull body")]), token);
+    }
+
+    private static async Task<HttpResponseMessage> Register(HttpClient client, RegisterTrackedRelease input, string token)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/release-events")
         {
-            Content = JsonContent.Create(new RegisterTrackedRelease("prod", sha, sha, new string('0', 40),
-                DateTimeOffset.UtcNow, [new(sha, "Title\n\nFull body")]))
+            Content = JsonContent.Create(input)
         };
         request.Headers.Add("X-Release-Token", token);
         return await client.SendAsync(request);

@@ -1,0 +1,18 @@
+{
+  "dashboard": { "path": "/app", "gated": true },
+  "guide": { "path": "/app/guide", "gated": true },
+  "legal": { "path": "/app/legal-persons", "gated": true, "fixtures": ["legal-pages"] },
+  "individuals": { "path": "/app/physical-persons", "gated": true, "fixtures": ["paged-people"] },
+  "audit": { "path": "/app/admin/audit", "gated": true, "fixtures": ["audit-pages"] },
+  "users": { "path": "/app/admin/users", "gated": true, "fixtures": ["users-pages"] },
+  "release-notes": { "path": "/app/release-notes", "gated": true, "fixtures": ["tracked-release"] },
+  "profile": { "path": "/app/profile" },
+  "reports": { "path": "/app/reports", "fixtures": ["reports-pages"] },
+  "notifications": { "path": "/app/notifications", "fixtures": ["notifications-seed"] },
+  "capital": { "path": "/app/capital", "fixtures": ["limit-reference"] },
+  "period": { "path": "/app/admin/period", "fixtures": ["period-pages"] },
+  "role-requests": { "path": "/app/admin/role-requests", "fixtures": ["role-requests-seed"] },
+  "role-catalog": { "path": "/app/admin/role-catalog" },
+  "limits": { "path": "/app/limits", "fixtures": ["legal-existing", "limit-reference", "limit-pages"] },
+  "code-lists": { "path": "/app/admin/code-lists", "fixtures": ["paged-codebooks"] }
+}

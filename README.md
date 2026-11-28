@@ -210,12 +210,20 @@ run identifies that delivery is pending configuration. Re-run the workflow
 after setup. The API deduplicates retried events and simultaneous branch/tag
 events without repeating notifications.
 
-`lighthouse.yml` audits seven fixture routes on mobile and desktop on pull
-requests and pushes to main and release branches. Download HTML and JSON reports
-from Actions. The step summary includes performance, accessibility, best
-practices, LCP, TBT, CLS, network request count and transferred bytes. The fixture
-checks browser performance on disposable data. Production SQL, DataHub and
-Keycloak latency require measurements in the deployed environment.
+`lighthouse.yml` audits all 16 application routes on mobile and desktop.
+Artifacts contain Lighthouse HTML/JSON, per-route diagnostic reports and a CSV
+for comparison. Reports include TTFB, FCP, LCP, Speed Index, TBT, CLS, request
+count, transfer size, the five largest downloads and scored findings. Existing
+default-fixture budgets remain enforced. The manual `populated` dataset measures
+representative lists without mixing them into the default thresholds. Run it
+through Actions or pass `LIGHTHOUSE_DATASET=populated` to
+`scripts/performance/lighthouse.sh` with the loopback fixture host running.
+Production SQL, DataHub and Keycloak latency require deployed measurements.
+
+The admin Playwright matrix includes the same route inventory at desktop and
+375 px mobile widths, with populated list fixtures. The build workflow exports
+per-suite TRX, Cobertura line/branch coverage and browser JSON, plus summary
+tables in Actions. These checks complement the feature-specific tests.
 
 ## Release blockers
 | Severity | Item |

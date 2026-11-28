@@ -59,6 +59,42 @@ class ReleaseHistoryTest(unittest.TestCase):
         self.assertIsNone(prepare(dict(ref="refs/heads/release-v1.2.11", before=ZERO_SHA, after=self.head)))
         self.assertIsNone(prepare(dict(ref="refs/tags/v1.2.11", before=self.head, after=ZERO_SHA, deleted=True)))
 
+    def test_first_prod_push_preserves_unicode_and_initial_history(self):
+        head = self.commit("Šifrarnici i fizička lica", "Izmjena pretrage")
+        event = dict(ref="refs/heads/main", before=ZERO_SHA, after=head,
+                     repository={"pushed_at": "2026-11-28T21:00:00+01:00"})
+        payload = prepare(event)
+        self.assertIsNone(payload["previousHead"])
+        self.assertEqual("2026-11-28T21:00:00+01:00", payload["createdAt"])
+        self.assertEqual([head, self.head, self.middle, self.base], [row["sha"] for row in payload["commits"]])
+        self.assertEqual("Šifrarnici i fizička lica\n\nIzmjena pretrage", payload["commits"][0]["message"])
+
+    def test_normal_branch_and_malformed_version_never_publish(self):
+        for ref in ("refs/heads/feature/report", "refs/heads/release-v1.2", "refs/tags/v1.02.3"):
+            with self.subTest(ref=ref):
+                self.assertIsNone(prepare(dict(ref=ref, before=self.base, after=self.head)))
+
+    def test_legacy_tag_can_be_used_as_a_previous_uat_version(self):
+        self.git("tag", "uat-v1.2.0", self.middle)
+        self.tag_release("v1.2.1", self.head)
+        payload = prepare(dict(ref="refs/tags/v1.2.1", before=ZERO_SHA, after=self.head))
+        self.assertEqual(self.middle, payload["previousHead"])
+        self.assertEqual([self.head], [row["sha"] for row in payload["commits"]])
+
+    def test_uat_rejects_a_tag_outside_the_matching_release_branch(self):
+        self.git("tag", "v1.2.0", self.head)
+        self.git("update-ref", "refs/remotes/origin/release-v1.2.0", self.middle)
+        self.assertIsNone(prepare(dict(ref="refs/tags/v1.2.0", before=ZERO_SHA, after=self.head)))
+
+    def test_prod_range_includes_the_merge_commit_and_its_branch(self):
+        self.git("switch", "-qc", "feature", self.base)
+        feature = self.commit("Feature branch change")
+        self.git("switch", "-q", "main")
+        self.git("merge", "--no-ff", "-qm", "Merge feature", feature)
+        merge = self.git("rev-parse", "HEAD")
+        payload = prepare(dict(ref="refs/heads/main", before=self.head, after=merge))
+        self.assertEqual({merge, feature}, {row["sha"] for row in payload["commits"]})
+
 
 if __name__ == "__main__":
     unittest.main()

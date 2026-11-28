@@ -93,6 +93,38 @@ public sealed class LimitImportHttpTests : LimitImportFixture
     }
 
     [Theory]
+    [InlineData(350)]
+    [InlineData(351)]
+    public async Task WorkbookMatchesTheLastIdentifierAtAndBeyondTheLookupBatchBoundary(int identifierCount)
+    {
+        await Seed();
+        await Create();
+        using var original = new MemoryStream(await File(200));
+        using var workbook = new XLWorkbook(original);
+        var sheet = workbook.Worksheet(1);
+        sheet.Cell(2, 6).Clear(XLClearOptions.Contents);
+
+        for (var index = 0; index < identifierCount; index++)
+        {
+            if (index > 0) sheet.Row(2).CopyTo(sheet.Row(index + 2));
+            sheet.Cell(index + 2, 3).Value = index == identifierCount - 1 ? "12345" : $"9{index:D5}";
+        }
+
+        using var edited = new MemoryStream();
+        workbook.SaveAs(edited);
+        using var response = await Import(edited.ToArray());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, result.GetProperty("imported").GetInt32());
+        Assert.Equal(identifierCount - 1, result.GetProperty("failed").GetInt32());
+        await InDatabase(async db =>
+        {
+            var saved = await db.Limiti.SingleAsync(row => row.OdobreniLimit == 200);
+            Assert.Equal(Party, saved.LegalEntityId);
+        });
+    }
+
+    [Theory]
     [InlineData(-1, "Valid")]
     [InlineData(1.111, "Valid")]
     public async Task InvalidAmountsNeverPersist(decimal amount, string comment)

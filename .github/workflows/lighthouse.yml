@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      dataset:
+        description: Default fixture or representative populated lists
+        type: choice
+        default: default
+        options: [default, populated]
       route:
         description: Additional fixture route such as /app/admin/role-catalog
         type: string
@@ -38,11 +43,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Test Lighthouse reporting
+        run: python3 -B -m unittest discover -s scripts/performance
       - name: Build isolated fixture host
         run: dotnet build tests/Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj -c Release -p:UseDistinctBrowserHostAssemblyName=true
       - name: Run Lighthouse against fixture data
         env:
           DEVICE: ${{ matrix.device }}
+          LIGHTHOUSE_DATASET: ${{ inputs.dataset || 'default' }}
         run: |
           set -euo pipefail
           mkdir -p artifacts/lighthouse

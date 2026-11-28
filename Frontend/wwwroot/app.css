@@ -450,6 +450,7 @@ h1[tabindex="-1"]:focus, h1:focus-visible { outline: none; }
 .codes-card__meta, .codes-meta { margin: .25rem .25rem 0; display: block; color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 400; }
 
 .role-catalog-search {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: .625rem;
