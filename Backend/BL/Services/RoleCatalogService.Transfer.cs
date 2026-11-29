@@ -44,6 +44,14 @@ public sealed partial class RoleCatalogService
         var to = existing.SingleOrDefault(assignment => assignment.RoleId == target.Id);
         if (from is null) return to?.IsActive == true;
 
+        var user = await db.AppUsers.SingleOrDefaultAsync(item => item.Id == input.UserId, ct);
+        if (user is null) return false;
+        var previousRoles = await db.UserRoles.Where(item => item.UserId == user.Id && item.IsActive && item.Role.IsActive)
+            .Select(item => item.Role.Name).ToListAsync(ct);
+        var currentRoles = previousRoles.Where(name => name != source.Name).Append(target.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        UserAccountNotices.RolesChanged(db, user, previousRoles, currentRoles);
+
         var username = AuthenticatedActor.Username(Actor);
         db.UserRoles.Remove(from);
         if (to is null)

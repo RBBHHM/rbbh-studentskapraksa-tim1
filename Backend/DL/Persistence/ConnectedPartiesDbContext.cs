@@ -85,6 +85,9 @@ public partial class ConnectedPartiesDbContext(
         {
             entity.HasIndex(row => new { row.RecipientSubject, row.EventKey }).IsUnique();
             entity.HasIndex(row => new { row.RecipientSubject, row.CreatedAt });
+            entity.Property(row => row.RecipientApplicationUserId).HasColumnName("RECIPIENT_APP_USER_ID");
+            entity.HasIndex(row => new { row.RecipientApplicationUserId, row.CreatedAt })
+                .HasDatabaseName("IX_NOTIFICATIONS_APP_USER_CREATED_AT");
         });
         modelBuilder.Entity<DL.Entities.Notifications.NotificationDelivery>(entity =>
         {

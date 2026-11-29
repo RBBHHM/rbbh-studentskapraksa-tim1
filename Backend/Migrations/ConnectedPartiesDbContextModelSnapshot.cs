@@ -480,6 +480,10 @@ namespace RBBH.ConnectedParties.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("READ_AT");
 
+                    b.Property<long?>("RecipientApplicationUserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("RECIPIENT_APP_USER_ID");
+
                     b.Property<string>("RecipientEmail")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -506,6 +510,9 @@ namespace RBBH.ConnectedParties.Migrations
                         .HasColumnName("TITLE_KEY");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("RecipientApplicationUserId", "CreatedAt")
+                        .HasDatabaseName("IX_NOTIFICATIONS_APP_USER_CREATED_AT");
 
                     b.HasIndex("RecipientSubject", "CreatedAt");
 

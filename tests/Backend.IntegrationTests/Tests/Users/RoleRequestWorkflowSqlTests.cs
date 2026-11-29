@@ -76,8 +76,8 @@ public sealed class RoleRequestWorkflowSqlTests : RoleRequestFixture
         await InDatabase(async db =>
         {
             Assert.Equal(1, await db.AuditLogs.CountAsync(item => item.Action == "ROLE_REQUEST_APPROVED" || item.Action == "ROLE_REQUEST_REJECTED"));
-            Assert.Equal(4, await db.Notifications.CountAsync());
             var request = await db.RoleRequests.SingleAsync();
+            Assert.Equal(request.Status == "approved" ? 5 : 4, await db.Notifications.CountAsync());
             var user = await db.AppUsers.SingleOrDefaultAsync(user => user.KeycloakId == "new-user");
             if (request.Status == "approved") Assert.Equal(1, await db.UserRoles.CountAsync(item => item.UserId == user!.Id && item.IsActive));
             else Assert.Null(user);
@@ -112,8 +112,8 @@ public sealed class RoleRequestWorkflowSqlTests : RoleRequestFixture
         await using var first = App.Services.CreateAsyncScope(); await using var second = App.Services.CreateAsyncScope();
         var results = await Task.WhenAll(first.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default),
             second.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
-        Assert.Equal(4, results.Sum());
-        _mail.Verify(mail => mail.SendApplicationNotificationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(4));
+        Assert.Equal(5, results.Sum());
+        _mail.Verify(mail => mail.SendApplicationNotificationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
     }
 
     [SqlServerFact]

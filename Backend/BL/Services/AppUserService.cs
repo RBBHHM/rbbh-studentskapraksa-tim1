@@ -164,6 +164,8 @@ public partial class AppUserService(ConnectedPartiesDbContext dbContext, Keycloa
             });
         }
 
+        UserAccountNotices.Welcome(_db, user);
+        UserAccountNotices.RolesChanged(_db, user, [], roleNames);
         await _db.SaveChangesAsync(ct);
 
         // Audit log — CREATE

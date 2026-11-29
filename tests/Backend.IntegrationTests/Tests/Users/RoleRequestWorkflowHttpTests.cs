@@ -18,6 +18,8 @@ public abstract class RoleRequestFixture : AuthenticatedApiFixture
     protected readonly Mock<IEmailService> _mail = new();
     protected override void ConfigureServices(IServiceCollection services)
     {
+        services.AddScoped<IAppUserService, AppUserService>();
+        services.AddHttpClient<KeycloakAdminService>();
         services.AddScoped<RoleRequestService>(); services.AddScoped<NotificationDispatcher>();
         services.AddSingleton<RuntimeLocalizationCache>(); services.AddOptions<RuntimeLocalizationOptions>();
         services.AddScoped<RuntimeLocalizationCatalog>();
@@ -44,6 +46,15 @@ public abstract class RoleRequestFixture : AuthenticatedApiFixture
                     db.CodeLists.Add(new() { Kategorija = "LANGUAGE_PACKS", Kod = Guid.NewGuid().ToString("N"), Naziv = key,
                         Localization = new() { ResourceKey = key, LanguageCode = "BS", ResourceLabel = part == "detail" ? "Role: {roles}\nNapomena: {" + (outcome == "submitted" ? "note" : "decisionNote") + "}" : "Fixture notification " + outcome }, KreiraoKorisnik = "fixture" });
                 }
+                var directory = new DirectoryInfo(AppContext.BaseDirectory);
+                while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "RelatedPartiesRegister.slnx")))
+                    directory = directory.Parent;
+                using var catalog = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory!.FullName, "Frontend", "Localization", "bs.json")));
+                foreach (var entry in catalog.RootElement.GetProperty("translations").EnumerateObject().Where(entry =>
+                    entry.Name.StartsWith("notifications.account.") || entry.Name.StartsWith("mail.account.")))
+                    db.CodeLists.Add(new() { Kategorija = "LANGUAGE_PACKS", Naziv = entry.Name,
+                        Localization = new() { ResourceKey = entry.Name, LanguageCode = "BS", ResourceLabel = entry.Value.GetString() },
+                        KreiraoKorisnik = "fixture" });
                 await db.SaveChangesAsync();
             }
             id = (await db.Roles.SingleAsync(role => role.Name == name)).Id;
@@ -66,6 +77,54 @@ public abstract class RoleRequestFixture : AuthenticatedApiFixture
 
 public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
 {
+    [Fact]
+    public async Task AccountLifecycleDeliversSeparateNoticesAndEmailsAfterDeletion()
+    {
+        var initial = await Role(ApplicationAccessRoles.LegalPersons);
+        var next = await Role(ApplicationAccessRoles.Limits);
+        var response = await Client.PostAsJsonAsync("/api/users", new
+        {
+            username = "onboarded", firstName = "Test", lastName = "User",
+            email = "onboarded@example.test", roleIds = new[] { initial }, isActive = true
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        using var recipient = NewClient("onboarded");
+        using var unrelated = NewClient("unrelated");
+        Assert.Equal(0, (await recipient.GetFromJsonAsync<JsonElement>("/api/notifications")).GetProperty("total").GetInt32());
+        App.Configuration["IdentityBinding:AllowVerifiedEmailFirstLink"] = "true";
+        var inbox = await recipient.GetFromJsonAsync<JsonElement>("/api/notifications");
+        Assert.Equal(2, inbox.GetProperty("total").GetInt32());
+        var items = inbox.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(items, row => row.GetProperty("titleKey").GetString() == "notifications.account.welcome.title");
+        var assigned = Assert.Single(items, row => row.GetProperty("titleKey").GetString() == "notifications.account.roles.assigned.title");
+        Assert.Equal(ApplicationAccessRoles.LegalPersons, assigned.GetProperty("parameters").GetProperty("roles").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await unrelated.PostAsync(
+            $"/api/notifications/{assigned.GetProperty("id").GetInt64()}/read", null)).StatusCode);
+
+        foreach (var roleId in new[] { next, next })
+            Assert.Equal(HttpStatusCode.OK, (await Client.PostAsJsonAsync($"/api/users/{id}/roles", new { roleIds = new[] { roleId } })).StatusCode);
+        var changedInbox = await recipient.GetFromJsonAsync<JsonElement>("/api/notifications");
+        var changed = Assert.Single(changedInbox.GetProperty("items").EnumerateArray(), row =>
+            row.GetProperty("titleKey").GetString() == "notifications.account.roles.changed.title");
+        Assert.Equal(ApplicationAccessRoles.Limits, changed.GetProperty("parameters").GetProperty("roles").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await Client.DeleteAsync($"/api/users/{id}/permanent")).StatusCode);
+        Assert.Equal(0, (await recipient.GetFromJsonAsync<JsonElement>("/api/notifications")).GetProperty("total").GetInt32());
+
+        var messages = new List<(string To, string Title, string Html)>();
+        _mail.Setup(mail => mail.SendApplicationNotificationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, string, CancellationToken>((to, title, html, _) => messages.Add((to, title, html))).Returns(Task.CompletedTask);
+        await using var scope = App.Services.CreateAsyncScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<NotificationDispatcher>();
+        Assert.Equal(4, await dispatcher.DeliverBatchAsync(default));
+        Assert.Equal(0, await dispatcher.DeliverBatchAsync(default));
+        Assert.All(messages, message => Assert.Equal("onboarded@example.test", message.To));
+        var removal = Assert.Single(messages, message => message.Title.Contains("uklanjanju", StringComparison.Ordinal));
+        Assert.Contains("Hvala vam na vremenu", removal.Html);
+        Assert.DoesNotContain("/app/profile", removal.Html);
+    }
+
     [Fact]
     public async Task ChangeRequestCanRemoveExplicitRolesWithoutRemovingGuestBaseline()
     {
@@ -119,7 +178,7 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
             Assert.True(user.KeycloakSubjectConfirmed); Assert.Equal("new-user@example.test", user.Email);
             Assert.Equal(2, await db.UserRoles.CountAsync(item => item.UserId == user.Id && item.IsActive));
             Assert.Equal(1, await db.AuditLogs.CountAsync(item => item.Action == "ROLE_REQUEST_APPROVED"));
-            Assert.Equal(4, await db.Notifications.CountAsync()); Assert.Equal(4, await db.NotificationDeliveries.CountAsync());
+            Assert.Equal(5, await db.Notifications.CountAsync()); Assert.Equal(5, await db.NotificationDeliveries.CountAsync());
         });
     }
 
@@ -198,7 +257,7 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
         _mail.Setup(mail => mail.SendApplicationNotificationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, string, CancellationToken>((to, _, html, _) => messages.Add((to, html))).Returns(Task.CompletedTask);
         await using var scope = App.Services.CreateAsyncScope();
-        Assert.Equal(4, await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
+        Assert.Equal(action == "approve" ? 5 : 4, await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
         var reviewEmail = Assert.Single(messages, item => item.To == "creator@example.test").Html;
         Assert.Contains($"https://app.example.test/app/admin/role-requests?requestId={id:D}", reviewEmail);
         Assert.Contains("rbi-bank-mono-pos.png", reviewEmail);
@@ -207,7 +266,7 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
         Assert.Contains("align=\"center\"", reviewEmail);
         Assert.Contains("Raiffeisen Bank BiH", reviewEmail);
 
-        var decisionEmail = Assert.Single(messages, item => item.To == "mail-applicant@example.test").Html;
+        var decisionEmail = Assert.Single(messages, item => item.To == "mail-applicant@example.test" && item.Html.Contains($"requestId={id:D}")).Html;
         Assert.Contains($"https://app.example.test/app/profile?requestId={id:D}", decisionEmail);
         Assert.Contains(badge, decisionEmail);
         Assert.Contains("&lt;b&gt;Napomena administratora&lt;/b&gt;", decisionEmail);
@@ -223,14 +282,14 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
         await using (var scope = App.Services.CreateAsyncScope()) Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
         await InDatabase(async db => { foreach (var delivery in await db.NotificationDeliveries.ToListAsync()) delivery.NextAttemptAt = DateTime.UtcNow.AddMinutes(-1); await db.SaveChangesAsync(); });
         _mail.Setup(mail => mail.SendApplicationNotificationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-        await using (var scope = App.Services.CreateAsyncScope()) Assert.Equal(4, await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
+        await using (var scope = App.Services.CreateAsyncScope()) Assert.Equal(5, await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
         await using (var scope = App.Services.CreateAsyncScope()) Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
         await InDatabase(async db =>
         {
             var user = await db.AppUsers.SingleAsync(user => user.KeycloakId == "guest");
             Assert.Equal(1, await db.UserRoles.CountAsync(item => item.UserId == user.Id && item.IsActive));
             Assert.Equal(1, await db.AuditLogs.CountAsync(item => item.Action == "ROLE_REQUEST_APPROVED"));
-            Assert.Equal(4, await db.NotificationDeliveries.CountAsync(item => item.DeliveredAt != null));
+            Assert.Equal(5, await db.NotificationDeliveries.CountAsync(item => item.DeliveredAt != null));
         });
     }
 

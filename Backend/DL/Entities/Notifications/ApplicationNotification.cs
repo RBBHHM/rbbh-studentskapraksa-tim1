@@ -5,6 +5,7 @@ namespace RBBH.ConnectedParties.DL.Entities.Notifications;
 public sealed class ApplicationNotification
 {
     public long Id { get; set; }
+    public long? RecipientApplicationUserId { get; set; }
     [MaxLength(100)] public string RecipientSubject { get; set; } = "";
     [MaxLength(200)] public string RecipientEmail { get; set; } = "";
     [MaxLength(200)] public string EventKey { get; set; } = "";

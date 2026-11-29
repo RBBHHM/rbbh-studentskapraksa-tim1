@@ -55,18 +55,28 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
         finally { await target.DisposeAsync(); }
     }
     [Fact]
-    public async Task PhysicalV3RoundtripResolvesChildBeforeParentAndPreservesDescriptionsWithoutHrMail()
+    public async Task PhysicalRoundtripExportsLinkedNameAndLegalDescriptionWithoutHrMail()
     {
         var parent = await Client.PostAsJsonAsync("/api/related-persons", RegistryVerificationHttpTests.Physical());
         var id = (await parent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
         Assert.Equal(HttpStatusCode.Created, (await Client.PostAsJsonAsync("/api/related-persons", new
         { firstName = "Child", lastName = "Fixture", residency = 2, passportNumber = "CHILD01", fbaId = "12345", relationBasis = "VL",
             specialRelationBasis = "UZA_PORODICA", relatedToPersonId = id, dateFrom = "2026-01-01", dateTo = "2027-12-31" })).StatusCode);
+        await InDatabase(async db =>
+        {
+            db.CodeLists.Add(new() { Kategorija = "OSNOV_POVEZANOSTI", Kod = "VL", Naziv = "Fixture basis",
+                Opis = "Approved legal description", KreiraoKorisnik = "fixture" });
+            await db.SaveChangesAsync();
+        });
         using var original = new MemoryStream(await Export(false)); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);
-        Assert.Equal(25, sheet.LastColumnUsed()!.ColumnNumber());
+        Assert.Equal(27, sheet.LastColumnUsed()!.ColumnNumber());
+        Assert.Equal("Ime i prezime povezanog lica", sheet.Cell(1, 26).GetString());
+        Assert.Equal("Opis zakona za osnov povezanosti", sheet.Cell(1, 27).GetString());
         var child = sheet.Cell(2, 1).GetString() == "Child" ? 2 : 3; Assert.Equal("2801984175000", sheet.Cell(child, 17).GetString());
+        Assert.Equal("Fixture Person", sheet.Cell(child, 26).GetString());
+        Assert.Equal("Approved legal description", sheet.Cell(child, 27).GetString());
         // Order is intentionally reversed; import must resolve the graph, not rely on export sort.
-        if (child == 3) for (var column = 1; column <= 25; column++) { var value = sheet.Cell(2, column).Value; sheet.Cell(2, column).Value = sheet.Cell(3, column).Value; sheet.Cell(3, column).Value = value; }
+        if (child == 3) for (var column = 1; column <= 27; column++) { var value = sheet.Cell(2, column).Value; sheet.Cell(2, column).Value = sheet.Cell(3, column).Value; sheet.Cell(3, column).Value = value; }
         using var edited = new MemoryStream(); workbook.SaveAs(edited);
         var target = new RegistryWorkbookHttpTests(); await target.InitializeAsync();
         try
@@ -94,6 +104,8 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
         using var workbook = new XLWorkbook(stream);
         var sheet = workbook.Worksheet(1);
         Assert.Equal("Opis osnova posebnog odnosa", sheet.Cell(1, 25).GetString());
+        sheet.Column(27).Delete();
+        sheet.Column(26).Delete();
         sheet.Column(25).Delete();
         if (legacyDescription)
         {

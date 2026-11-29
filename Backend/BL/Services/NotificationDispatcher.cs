@@ -44,6 +44,7 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
                 };
                 var isHr = titleKey.StartsWith(HrRelationshipNotices.KeyPrefix, StringComparison.Ordinal);
                 var isRelease = titleKey == TrackedReleaseService.TitleKey;
+                var isAccount = titleKey.StartsWith(UserAccountNotices.KeyPrefix, StringComparison.Ordinal);
                 var parametersJson = row.Notification.ParametersJson;
                 if (parametersJson.Length > 32000) throw new InvalidOperationException("Notification parameters too large.");
                 using var parameters = JsonDocument.Parse(parametersJson, new JsonDocumentOptions { MaxDepth = 8 });
@@ -64,8 +65,8 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
                 var encodedText = WebUtility.HtmlEncode(text).Replace("\r\n", "\n").Replace("\n", "<br>");
                 var origin = ApplicationOrigin();
                 var link = origin is not null && route.StartsWith("/app/", StringComparison.Ordinal) ? origin + route : null;
-                var html = roleStatus is not null || isHr || isRelease
-                    ? RoleRequestMail.Build(roleStatus ?? (isHr ? "hr" : "release"), title, encodedText, link,
+                var html = roleStatus is not null || isHr || isRelease || isAccount
+                    ? RoleRequestMail.Build(roleStatus ?? (isAccount ? "account" : isHr ? "hr" : "release"), title, encodedText, link,
                         origin, key => localization.Display(key, pack), MailLogoUrl())
                     : $"<p>{encodedText}</p>" + (link is null ? "" : $"<a href=\"{WebUtility.HtmlEncode(link)}\">{WebUtility.HtmlEncode(title)}</a>");
                 var eligibleRecipients = isHr ? HrRelationshipNotices.Recipients(db)

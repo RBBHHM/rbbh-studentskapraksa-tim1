@@ -52,7 +52,7 @@ public partial class AppUserService
                 return new(UserMutationStatus.FinalAdmin);
             if (IsSelf(localUser, actor)) return new(UserMutationStatus.SelfRoles);
 
-            var previousRoles = await _db.UserRoles.Where(item => item.UserId == localUser.Id && item.IsActive)
+            var previousRoles = await _db.UserRoles.Where(item => item.UserId == localUser.Id && item.IsActive && item.Role.IsActive)
                 .OrderBy(item => item.Role.Name).Select(item => item.Role.Name).ToListAsync(cancellationToken);
             var isRemoval = roleIds.Count == 0;
             if (isRemoval)
@@ -62,9 +62,10 @@ public partial class AppUserService
             }
             else
                 await ReplaceLocalRoles(localUser.Id, roleIds, actor.DisplayName, cancellationToken);
+            var roles = localRoles.Select(role => role.Name).ToList();
+            UserAccountNotices.RolesChanged(_db, localUser, previousRoles, roles);
             await _db.SaveChangesAsync(cancellationToken);
 
-            var roles = localRoles.Select(role => role.Name).ToList();
             await _audit.LogAsync(AuditEntry.ForActor("AppUser", isRemoval ? "ROLE_REMOVE" : "ROLE_ASSIGN", actor,
                 oldValues: JsonSerializer.Serialize(new { Roles = previousRoles }),
                 newValues: JsonSerializer.Serialize(new { Roles = roles.Order() })));
@@ -77,7 +78,9 @@ public partial class AppUserService
             if (localUser is null) return new(UserMutationStatus.NotFound);
             if (IsSelf(localUser, actor)) return new(UserMutationStatus.SelfDeactivate);
             if (await IsFinalActiveAdmin(localUser, cancellationToken)) return new(UserMutationStatus.FinalAdmin);
+            if (!localUser.IsActive) return new(UserMutationStatus.Success);
             localUser.IsActive = false;
+            UserAccountNotices.Deactivated(_db, localUser);
             localUser.ModifiedAt = DateTime.UtcNow;
             localUser.ModifiedBy = actor.DisplayName;
             await _db.SaveChangesAsync(cancellationToken);
@@ -97,6 +100,7 @@ public partial class AppUserService
                 : await _db.AppUsers.IgnoreQueryFilters().FirstOrDefaultAsync(user => user.KeycloakId == userId, cancellationToken);
         if (localUser is null) return new(UserMutationStatus.NotFound);
         if (localUser.IsActive) return new(UserMutationStatus.Success);
+        UserAccountNotices.Reactivated(_db, localUser);
         localUser.IsActive = true; localUser.ModifiedAt = DateTime.UtcNow; localUser.ModifiedBy = actor.DisplayName;
         await _db.SaveChangesAsync(cancellationToken);
         await _audit.LogAsync(AuditEntry.ForActor("AppUser", "REACTIVATE", actor,
@@ -114,6 +118,7 @@ public partial class AppUserService
             var assignments = await _db.UserRoles.Where(role => role.UserId == localUser.Id).ToListAsync(cancellationToken);
             var before = new { localUser.Username, localUser.FirstName, localUser.LastName, localUser.Email, localUser.IsActive };
             _db.UserRoles.RemoveRange(assignments);
+            UserAccountNotices.Deleted(_db, localUser);
             _db.AppUsers.Remove(localUser);
             await _db.SaveChangesAsync(cancellationToken);
             await _audit.LogAsync(AuditEntry.ForActor("AppUser", "DELETE", actor, oldValues: JsonSerializer.Serialize(before)));

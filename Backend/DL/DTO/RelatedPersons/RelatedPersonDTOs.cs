@@ -137,6 +137,7 @@ public class RelatedPersonResponseDTO
     public string? SpecialRelationBasis { get; set; }
     /// <summary>Export-only read-only label derived from the OsnovPosebnogOdnosa codebook.</summary>
     public string? SpecialRelationBasisDescription { get; set; }
+    public string? RelationBasisDescription { get; set; }
 
     public DateTime? DateFrom { get; set; }
     public DateTime? DateTo { get; set; }

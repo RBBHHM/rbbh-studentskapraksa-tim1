@@ -148,7 +148,11 @@ public sealed class RoleRequestService(ConnectedPartiesDbContext db, IHttpContex
                 var removesAdmin = existing.Any(item => item.IsActive && item.Role.Name == ApplicationAccessRoles.Administrator && !targets.Contains(item.RoleId));
                 if (removesAdmin && await ActiveAdmins().Select(user => user.Id).Distinct().Take(2).CountAsync(ct) <= 1)
                     return Conflict("users.final_admin");
-                if (createUser) db.AppUsers.Add(user);
+                if (createUser)
+                {
+                    db.AppUsers.Add(user);
+                    UserAccountNotices.Welcome(db, user);
+                }
                 var actor = AuthenticatedActor.Username(Principal);
                 var modifiedAt = DateTime.UtcNow;
                 foreach (var assignment in existing)

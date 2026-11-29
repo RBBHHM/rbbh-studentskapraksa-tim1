@@ -56,6 +56,12 @@ public class RelatedPersonService(
         .. V2Columns,
         new("Opis osnova posebnog odnosa", "Opis osnova posebnog odnosa", "Special relationship basis description")
     ];
+    private static readonly ExcelImportSchema.Column[] V4Columns =
+    [
+        .. V3Columns,
+        new("Ime i prezime povezanog lica", "Ime i prezime povezanog lica", "Related person's full name"),
+        new("Opis zakona za osnov povezanosti", "Opis zakona za osnov povezanosti", "Relationship basis legal description")
+    ];
     private readonly ConnectedPartiesDbContext _dbContext = dbContext;
     private readonly IEmailService _emailService = emailService;
     private readonly EmailSettings _emailSettings = emailSettings.Value;
@@ -120,26 +126,38 @@ public class RelatedPersonService(
         if (items.Count > 5000)
             return Result<List<RelatedPersonResponseDTO>>.ValidationError(BackendMessages.Message("errors.workbook.export.limit"));
 
-        // Read the description from the authoritative codebook, not a
-        // hardcoded legal paragraph. Do not fabricate a label for missing codes.
-        var basisCodes = items.Select(item => item.SpecialRelationBasis)
-            .Where(code => !string.IsNullOrWhiteSpace(code)).Distinct().ToArray();
-        if (basisCodes.Length > 0)
+        var basis = await ExportDescriptions("OSNOV_POVEZANOSTI", items.Select(item => item.RelationBasis), false, ct);
+        var special = await ExportDescriptions("OSNOV_POSEBNOG_ODNOSA", items.Select(item => item.SpecialRelationBasis), true, ct);
+        foreach (var item in items)
         {
-            var descriptions = await _dbContext.CodeLists.AsNoTracking()
-                .Where(row => row.Definition!.Name == "OSNOV_POSEBNOG_ODNOSA" &&
-                    basisCodes.Contains(row.Kod))
-                .Select(row => new { row.Kod, row.Naziv, row.Opis }).ToListAsync(ct);
-            var lookup = descriptions.GroupBy(row => row.Kod, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(group => group.Key, group => group
-                    .Select(row => !string.IsNullOrWhiteSpace(row.Opis) ? row.Opis : row.Naziv)
-                    .FirstOrDefault(), StringComparer.OrdinalIgnoreCase);
-            foreach (var item in items)
-                if (item.SpecialRelationBasis is { } code &&
-                    lookup.TryGetValue(code, out var description))
-                    item.SpecialRelationBasisDescription = description;
+            if (item.RelationBasis is { } code)
+                item.RelationBasisDescription = basis.GetValueOrDefault(code.Trim());
+            if (item.SpecialRelationBasis is { } specialCode)
+                item.SpecialRelationBasisDescription = special.GetValueOrDefault(specialCode.Trim());
         }
         return Result<List<RelatedPersonResponseDTO>>.Success(items);
+    }
+
+    private async Task<Dictionary<string, string?>> ExportDescriptions(string category, IEnumerable<string?> keys,
+        bool useNameIfMissing, CancellationToken ct)
+    {
+        var codes = keys.Where(code => !string.IsNullOrWhiteSpace(code)).Select(code => code!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (codes.Length == 0) return result;
+
+        var rows = await _dbContext.CodeLists.IgnoreQueryFilters().AsNoTracking()
+            .Where(row => row.Definition!.Name == category && (codes.Contains(row.Kod) || codes.Contains(row.Naziv)))
+            .OrderByDescending(row => row.Aktivan).ThenBy(row => row.ID)
+            .Select(row => new { row.Kod, row.Naziv, row.Opis }).ToListAsync(ct);
+        foreach (var row in rows)
+            if (!string.IsNullOrWhiteSpace(row.Kod)) result.TryAdd(row.Kod, Description(row.Opis, row.Naziv));
+        foreach (var row in rows)
+            if (!string.IsNullOrWhiteSpace(row.Naziv)) result.TryAdd(row.Naziv, Description(row.Opis, row.Naziv));
+        return result;
+
+        string? Description(string? description, string name) =>
+            !string.IsNullOrWhiteSpace(description) ? description : useNameIfMissing ? name : null;
     }
 
     /// <inheritdoc/>
@@ -651,15 +669,16 @@ public class RelatedPersonService(
 
         var result = new ImportResultDTO();
         var columnCount = ws.LastColumnUsed()?.ColumnNumber();
-        var hasLegacyDescription = columnCount is 25 or 26 &&
+        var hasLegacyDescription = columnCount is 25 or 26 or 27 or 28 &&
             !ExcelImportSchema.CellText(ws.Cell(1, 16)).Contains("zaposlenik", StringComparison.OrdinalIgnoreCase) &&
             !ExcelImportSchema.CellText(ws.Cell(1, 16)).Contains("staff", StringComparison.OrdinalIgnoreCase);
         var staffColumn = hasLegacyDescription ? 17 : 16;
         var isV3 = columnCount == V3Columns.Length - (hasLegacyDescription ? 0 : 1);
-        var isV2 = isV3 || columnCount == V2Columns.Length - (hasLegacyDescription ? 0 : 1);
-        // Prior 15/25-column files remain supported. Export v3 appends only a
-        // derived informational description; imports use the authoritative code.
-        var columns = isV3 ? V3Columns : isV2 ? V2Columns : ImportColumns;
+        var isV4 = columnCount == V4Columns.Length - (hasLegacyDescription ? 0 : 1);
+        var isV2 = isV4 || isV3 || columnCount == V2Columns.Length - (hasLegacyDescription ? 0 : 1);
+        // Keep earlier exports importable. The appended fields are informational;
+        // imports identify linked people and legal bases using the existing identifiers.
+        var columns = isV4 ? V4Columns : isV3 ? V3Columns : isV2 ? V2Columns : ImportColumns;
         if (isV2 && !hasLegacyDescription) columns = columns.Where((_, index) => index != 15).ToArray();
         var schemaErrors = ExcelImportSchema.Validate(ws, columns);
         if (schemaErrors.Count > 0)
