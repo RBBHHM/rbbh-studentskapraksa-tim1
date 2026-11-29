@@ -62,7 +62,7 @@ test("business guide is permission-aware, keyboard accessible and documents appr
   await expect(page.locator("summary").filter({ hasText: "Administracija" })).toHaveCount(admin ? 1 : 0);
   const first = page.locator("details").first(); await expect(first).toHaveAttribute("open", ""); await first.locator("summary").focus(); await page.keyboard.press("Space"); await expect(first).not.toHaveAttribute("open", ""); await page.keyboard.press("Enter"); await expect(first).toHaveAttribute("open", "");
   const reporting = page.locator("details").filter({ hasText: "Generisanje, preuzimanje i kontrola izvještajnog perioda." }); await reporting.locator("summary").click();
-  await expect(reporting.getByText("Autentificirani korisnici koji nisu deaktivirani mogu pregledati i preuzimati postojeće izvještaje. Bez eksplicitne aplikacijske role efektivni pristup je Guest.", { exact: true })).toBeVisible(); await expect(reporting.getByText(/Nije read-only radnja/)).toBeVisible();
+  await expect(reporting.getByText("Autentificirani korisnici koji nisu deaktivirani mogu pregledati i preuzimati postojeće izvještaje. Bez eksplicitne aplikacijske role korisnik ima pristup kao Gost.", { exact: true })).toBeVisible(); await expect(reporting.getByText(/Nije read-only radnja/)).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
 test("guide explains four-eyes, live validation and keyboard use; Tab leaves an open section and Enter/Space only toggle it", async ({ page, request }) => {
