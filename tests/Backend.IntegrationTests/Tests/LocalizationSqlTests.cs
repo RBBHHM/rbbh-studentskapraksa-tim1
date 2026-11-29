@@ -15,6 +15,29 @@ public sealed class LocalizationSqlTests : LocalizationFixture
     protected override bool UseSql => true;
 
     [SqlServerFact]
+    public async Task LanguageCatalogAcceptsLegacyValuesWithMixedColumnCollations()
+    {
+        await InDatabase(db => db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE dbo.CODELIST_VALUES ALTER COLUMN ID17 nvarchar(4000) COLLATE SQL_Latin1_General_CP1_CI_AS NULL;
+            UPDATE item SET ID12 = NULL, ID13 = NULL, ID17 = N'English (legacy)'
+            FROM dbo.CODELIST_VALUES AS item
+            INNER JOIN dbo.CODELIST_DEFINITIONS AS definition ON definition.ID = item.DEFINITION_ID
+            WHERE definition.NAME = 'LANGUAGES' AND item.ID15 = 'EN';
+            """));
+
+        var catalog = await Client.GetFromJsonAsync<JsonElement>("/api/localization/languages");
+        Assert.Contains(catalog.GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("code").GetString() == "EN" && item.GetProperty("name").GetString() == "English (legacy)");
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.PutAsJsonAsync(
+            "/api/localization/resources/EN/mixed.collation.label", new { label = "Works" })).StatusCode);
+        var pack = await Pack("EN");
+        Assert.Contains(pack.GetProperty("items").EnumerateArray(), item =>
+            item.GetProperty("resourceKey").GetString() == "mixed.collation.label");
+        using var template = await Client.GetAsync("/api/code-lists/LANGUAGE_PACKS/csv-template");
+        Assert.Equal(HttpStatusCode.OK, template.StatusCode);
+    }
+
+    [SqlServerFact]
     public async Task MigratedCatalogHasThreeLanguagesAndRuntimeVersionsInvalidateAcrossScopes()
     {
         var languages = await Client.GetFromJsonAsync<JsonElement>("/api/localization/languages");

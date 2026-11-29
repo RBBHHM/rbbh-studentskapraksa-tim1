@@ -115,8 +115,8 @@ internal sealed class CodebookCsv(ConnectedPartiesDbContext db)
     {
         var values = await db.CodeLists.Where(row => row.Definition!.Name == LanguageBooks.Languages &&
             db.CodeListDefinitions.Any(definition => definition.Name == LanguageBooks.Languages && definition.IsActive))
-            .Select(row => row.Localization!.LanguageCode ?? row.Kod).ToListAsync(ct);
-        return values.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(row => new { row.Localization!.LanguageCode, row.Kod }).ToListAsync(ct);
+        return values.Select(row => row.LanguageCode ?? row.Kod).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     internal async Task<CsvPreview> Import(CodeListDefinition definition, Stream file, bool dryRun, string actor, CancellationToken ct, bool allowPartial = false)

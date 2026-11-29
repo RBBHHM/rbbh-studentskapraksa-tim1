@@ -45,12 +45,22 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         var rows = await db.CodeLists.AsNoTracking().Where(row => row.Definition!.Name == Settings.LanguagesCodebook &&
                 row.Definition!.IsActive)
             .OrderBy(row => row.Kod)
-            .Select(row => new RuntimeLanguage(row.Localization!.LanguageCode ?? row.Kod, row.Localization!.ResourceKey ?? row.Naziv)).ToListAsync(ct);
-        return new RuntimeLanguageList(rows);
+            .Select(row => new { row.Localization!.LanguageCode, row.Localization!.ResourceKey, row.Kod, row.Naziv })
+            .ToListAsync(ct);
+
+        // Legacy and localization columns can have different SQL Server collations.
+        return new RuntimeLanguageList(rows.Select(row =>
+            new RuntimeLanguage(row.LanguageCode ?? row.Kod, row.ResourceKey ?? row.Naziv)).ToArray());
     }
 
-    private Task<bool> Supported(string language, CancellationToken ct) => db.CodeLists.AsNoTracking().AnyAsync(row =>
-        row.Definition!.Name == Settings.LanguagesCodebook && (row.Localization!.LanguageCode ?? row.Kod).ToUpper() == language && row.Definition!.IsActive, ct);
+    private IQueryable<CodeList> MatchingLanguageRows(string language) =>
+        db.CodeLists.Where(row =>
+            (row.Localization!.LanguageCode != null && row.Localization.LanguageCode.ToUpper() == language) ||
+            (row.Localization.LanguageCode == null && row.Kod.ToUpper() == language));
+
+    private Task<bool> Supported(string language, CancellationToken ct) =>
+        MatchingLanguageRows(language).AnyAsync(row =>
+            row.Definition!.Name == Settings.LanguagesCodebook && row.Definition.IsActive, ct);
 
     public async Task<RuntimeResourcePack> Resources(string language, CancellationToken ct)
     {
@@ -60,13 +70,14 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
 
         var languages = Settings.LanguagesCodebook;
         var packs = Settings.LanguagePacksCodebook;
+        var matchingLanguages = MatchingLanguageRows(language);
         var versions = await db.CodeListDefinitions.AsNoTracking()
             .Where(row => row.Name == languages || row.Name == packs).OrderBy(row => row.Name)
             .Select(row => new
             {
                 row.Id, row.ModifiedAt, row.IsActive,
-                SupportsLanguage = row.Name == languages && row.IsActive && db.CodeLists.Any(value =>
-                    value.DefinitionId == row.Id && (value.Localization!.LanguageCode ?? value.Kod).ToUpper() == language)
+                SupportsLanguage = row.Name == languages && row.IsActive && matchingLanguages.Any(value =>
+                    value.DefinitionId == row.Id)
             }).ToListAsync(ct);
         if (!versions.Any(row => row.SupportsLanguage))
             throw new BusinessRuleException(404, "localization.language_unavailable");
