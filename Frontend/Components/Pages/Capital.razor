@@ -141,10 +141,13 @@ else
             var profile = await Profile.GetAsync(_token);
             _canRead = profile.Permissions.Contains("KAPITAL_VIEW"); _canEdit = profile.Permissions.Contains("KAPITAL_EDIT");
             if (!_canRead) return;
-            try { _periodLocked = (await Period.CurrentAsync(_token)).IsLocked; _periodError = null; }
-            catch (RegistryApiException) { _periodLocked = true; _periodError = "period.state-unavailable"; }
-            _record = await Api.GetAsync(_token); await LoadHistoryAsync(); _loaded = true;
-            await AsOfAsync();
+            _periodLocked = true;
+            var period = InitialPeriod.ReadAsync(Period, _token);
+            var record = Api.GetAsync(_token);
+            await Task.WhenAll(period, record, LoadHistoryAsync(), AsOfAsync());
+            (_periodLocked, _periodError) = await period;
+            _record = await record;
+            _loaded = true;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (RegistryApiException exception) { _error = exception.MessageKey; }

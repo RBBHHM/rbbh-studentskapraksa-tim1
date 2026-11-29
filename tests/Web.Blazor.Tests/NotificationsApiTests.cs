@@ -35,6 +35,25 @@ public sealed class NotificationsApiTests
         Assert.Equal(1, page.UnreadCount); var item = Assert.Single(page.Items);
         Assert.True(item.IsUnread); Assert.Equal("/app/profile", item.Route); Assert.Equal("FL", item.Parameters.GetProperty("roles").GetString());
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BellReadsOnlyCountAndFallsBackForAnOlderApi(bool oldApi)
+    {
+        var calls = new List<string>();
+        await using var provider = Client(request =>
+        {
+            calls.Add(request.RequestUri!.PathAndQuery);
+            if (calls.Count == 1)
+                return oldApi ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                    : Json(HttpStatusCode.OK, """{"unreadCount":2}""");
+            return Json(HttpStatusCode.OK, """{"items":[],"unreadCount":2}""");
+        });
+        Assert.Equal(2, await provider.GetRequiredService<INotificationsApi>().UnreadCountAsync());
+        Assert.Equal(oldApi ? ["/api/notifications/unread-count", "/api/notifications?page=1&pageSize=1&unreadOnly=true"]
+            : new[] { "/api/notifications/unread-count" }, calls);
+    }
+
     [Fact]
     public async Task MarkReadPostsToTheItemAndAcceptsNoContent()
     {

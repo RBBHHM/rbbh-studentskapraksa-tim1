@@ -62,8 +62,9 @@ else
         {
             _authenticated = (await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true;
             if (!_authenticated) return;
-            await Runtime.EnsureAsync(_token);
-            _page = await Api.InboxAsync(_pageNumber, 20, _unreadOnly, _token);
+            var inbox = Api.InboxAsync(_pageNumber, 20, _unreadOnly, _token);
+            await Task.WhenAll(Runtime.EnsureAsync(_token), inbox);
+            _page = await inbox;
             if (_pageNumber > TotalPages) { _pageNumber = TotalPages; _page = await Api.InboxAsync(_pageNumber, 20, _unreadOnly, _token); }
             State.Set(_page.UnreadCount);
         }

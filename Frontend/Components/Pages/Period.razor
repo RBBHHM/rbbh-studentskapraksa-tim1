@@ -97,8 +97,9 @@ else if (_current is { } current)
             _canRead = ApplicationAccess.CanViewPeriodLock(profile);
             _canWrite = ApplicationAccess.CanManagePeriodLock(profile);
             if (!_canRead) return;
-            _current = await Api.CurrentAsync(_token);
-            await LoadRequestsAsync();
+            var current = Api.CurrentAsync(_token);
+            await Task.WhenAll(current, LoadRequestsAsync());
+            _current = await current;
             _loaded = true;
         }
         catch (RegistryApiException exception) { _error = exception.MessageKey; }

@@ -109,8 +109,14 @@ else
             _canRead = ApplicationAccess.CanViewAdministration(_profile);
             _canWrite = ApplicationAccess.CanManageAdministration(_profile);
             if (!_canRead) return;
-            if (!_loaded) _roles = await Api.RolesAsync(token);
-            _result = await Api.ListAsync(_page, token, _search, _roleFilter);
+            var users = Api.ListAsync(_page, token, _search, _roleFilter);
+            if (!_loaded)
+            {
+                var roles = Api.RolesAsync(token);
+                await Task.WhenAll(users, roles);
+                _roles = await roles;
+            }
+            _result = await users;
             if (_page > TotalPages) { _page = TotalPages; _result = await Api.ListAsync(_page, token, _search, _roleFilter); }
             _loaded = true;
         }

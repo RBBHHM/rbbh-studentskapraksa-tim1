@@ -179,9 +179,10 @@ else
             _canRead = profile.Permissions.Contains("FL_VIEW"); _canCreate = profile.Permissions.Contains("FL_CREATE");
             _canEdit = profile.Permissions.Contains("FL_EDIT"); _canDelete = profile.Permissions.Contains("FL_DELETE");
             if (!_canRead) return;
-            try { _periodLocked = (await Period.CurrentAsync(_token)).IsLocked; _periodError = null; }
-            catch (RegistryApiException) { _periodLocked = true; _periodError = "period.state-unavailable"; }
-            await LoadPageAsync(_peoplePage.Page);
+            _periodLocked = true;
+            var period = InitialPeriod.ReadAsync(Period, _token);
+            await Task.WhenAll(period, LoadPageAsync(_peoplePage.Page));
+            (_periodLocked, _periodError) = await period;
             var previousSelection = _people.FirstOrDefault(person => person.Id == _treePerson);
             _people = [];
             _peopleOptionPage = 0;

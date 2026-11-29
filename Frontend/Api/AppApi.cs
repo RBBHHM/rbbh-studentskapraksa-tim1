@@ -10,6 +10,7 @@ public static class AppApi
         IHostEnvironment environment, IdentityConfiguration identity)
     {
         services.AddTransient<ApplicationCultureHandler>();
+        services.AddScoped<ProfileRequest>();
         var value = configuration["Apis:BaseUrl"];
         if (string.IsNullOrWhiteSpace(value))
         {

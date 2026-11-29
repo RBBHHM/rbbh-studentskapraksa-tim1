@@ -20,11 +20,19 @@ public sealed class NotificationsController(ConnectedPartiesDbContext db) : Cont
         var query = db.Notifications.AsNoTracking().Where(row => row.RecipientSubject == subject);
         var unreadCount = await query.CountAsync(row => row.ReadAt == null, ct);
         if (unreadOnly) query = query.Where(row => row.ReadAt == null);
-        var total = await query.CountAsync(ct);
+        var total = unreadOnly ? unreadCount : await query.CountAsync(ct);
         var rows = await query.OrderByDescending(row => row.CreatedAt).ThenBy(row => row.Id)
             .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue)).Take(pageSize).ToListAsync(ct);
         return new { items = rows.Select(row => new { row.Id, row.TitleKey, row.BodyKey,
             parameters = JsonSerializer.Deserialize<JsonElement>(row.ParametersJson), row.Route, row.CreatedAt, row.ReadAt }), total, page, pageSize, unreadCount };
+    }
+
+    [HttpGet("unread-count")]
+    public async Task<object> UnreadCount(CancellationToken ct)
+    {
+        var subject = AuthenticatedActor.RequireSubject(User);
+        var unreadCount = await db.Notifications.CountAsync(row => row.RecipientSubject == subject && row.ReadAt == null, ct);
+        return new { unreadCount };
     }
 
     [HttpPost("{id:long}/read")]

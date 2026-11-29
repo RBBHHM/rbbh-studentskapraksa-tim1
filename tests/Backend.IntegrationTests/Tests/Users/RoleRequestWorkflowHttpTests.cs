@@ -148,10 +148,16 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
         Assert.Equal(0, mine.GetProperty("total").GetInt32());
         Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/api/role-requests")).StatusCode);
         var inbox = await Client.GetFromJsonAsync<JsonElement>("/api/notifications");
+        const string countUrl = "/api/notifications/unread-count";
+        Assert.Equal(inbox.GetProperty("unreadCount").GetInt32(),
+            (await Client.GetFromJsonAsync<JsonElement>(countUrl)).GetProperty("unreadCount").GetInt32());
+        Assert.Equal(0, (await guest.GetFromJsonAsync<JsonElement>(countUrl)).GetProperty("unreadCount").GetInt32());
         var id = inbox.GetProperty("items")[0].GetProperty("id").GetInt64();
         Assert.Equal(HttpStatusCode.NotFound, (await guest.PostAsync($"/api/notifications/{id}/read", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await Client.PostAsync($"/api/notifications/{id}/read", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await Client.PostAsync($"/api/notifications/{id}/read", null)).StatusCode);
+        Assert.Equal(inbox.GetProperty("unreadCount").GetInt32() - 1,
+            (await Client.GetFromJsonAsync<JsonElement>(countUrl)).GetProperty("unreadCount").GetInt32());
     }
 
     [Fact]

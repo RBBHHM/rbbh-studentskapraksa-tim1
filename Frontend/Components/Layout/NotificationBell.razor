@@ -20,7 +20,7 @@
     private void OnLocation(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args) => _ = InvokeAsync(RefreshAsync);
     private async Task RefreshAsync()
     {
-        try { State.Set((await Api.InboxAsync(1, 1, true, _lifetime.Token)).UnreadCount); }
+        try { State.Set(await Api.UnreadCountAsync(_lifetime.Token)); }
         catch (RegistryApiException) { /* the bell is advisory; the inbox page reports failures */ }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
     }

@@ -18,6 +18,14 @@ body { background: var(--surface-default); color: var(--text-primary); }
 }
 .app-header .rbi-theme-picker__button:nth-child(3) { display: none; }
 .app-header .rbi-theme-picker__button { width: 2rem; height: 2rem; }
+/* Use the regular and bold brand faces for the mobile shell and pages. */
+@media (max-width: 639px) {
+    .app-shell {
+        --font-weight-light: 400;
+        --font-weight-medium: 400;
+        --font-weight-black: 700;
+    }
+}
 .app-brand__product { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-inline-start: 1px solid var(--border-subtle); padding-inline-start: var(--space-3); font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); }
 .app-header__actions { margin-inline-start: auto; display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: .5rem; }
 .app-user { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; padding-inline: 1rem; border-radius: var(--radii-sm, .25rem); color: var(--text-primary); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); text-decoration: none; }

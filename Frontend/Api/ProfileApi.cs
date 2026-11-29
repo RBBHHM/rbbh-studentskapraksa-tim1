@@ -10,9 +10,14 @@ public interface IProfileApi
     Task<ApplicationProfile> GetAsync(CancellationToken cancellationToken = default);
 }
 
-public sealed class ProfileApi(IRbiApiTransport transport) : IProfileApi
+public sealed class ProfileApi(IRbiApiTransport transport, ProfileRequest? sharedRequest = null) : IProfileApi
 {
-    public async Task<ApplicationProfile> GetAsync(CancellationToken cancellationToken = default)
+    public Task<ApplicationProfile> GetAsync(CancellationToken cancellationToken = default) =>
+        sharedRequest is null
+            ? ReadAsync(cancellationToken)
+            : sharedRequest.GetAsync(() => ReadAsync(CancellationToken.None), cancellationToken);
+
+    private async Task<ApplicationProfile> ReadAsync(CancellationToken cancellationToken)
     {
         var result = await transport.GetAsync<ApplicationProfile>("api/auth/profile", cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
