@@ -37,6 +37,12 @@
                         @foreach (var option in SpecialBases) { <option value="@option.Kod">@option.Naziv</option> }
                     </RbiSelect>
                 </RbiField>
+                @if (RelationshipDescription is not null)
+                {
+                    <RbiField TValue="string" Label="@T["person.description"]" For="@(() => RelationshipDescription)">
+                        <RbiTextArea Value="@RelationshipDescription" ValueExpression="@(() => RelationshipDescription)" ReadOnly />
+                    </RbiField>
+                }
                 @if (Model.IsFamily)
                 {
                     <RbiField TValue="long?" Label="@T["person.related-to"]" Required For="@(() => Model.RelatedToPersonId)">
@@ -90,6 +96,8 @@
     [Parameter] public string? PeopleError { get; set; }
     [Parameter] public EventCallback LoadMorePeople { get; set; }
     [Parameter] public IReadOnlyList<RelatedPerson> People { get; set; } = [];
+    private string? RelationshipDescription => Bases.FirstOrDefault(option => option.Kod == Model.RelationBasis)?.Opis;
+
     [Parameter] public IReadOnlyList<ReferenceOption> Bases { get; set; } = [];
     [Parameter] public IReadOnlyList<ReferenceOption> SpecialBases { get; set; } = [];
     [Parameter] public EventCallback<PersonRequest> Save { get; set; }

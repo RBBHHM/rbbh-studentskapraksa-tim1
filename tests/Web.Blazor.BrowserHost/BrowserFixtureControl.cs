@@ -423,7 +423,7 @@ internal static partial class BrowserHostProgram
                             await using var scope = backend.Services.CreateAsyncScope();
                             var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
                             foreach (var (name, days) in new (string, int?)[] {
-                                ("Latest", 14), ("First", 0), ("Next", 2), ("Expired", -1), ("Outside", 15), ("OpenEnded", null) })
+                                ("Latest", 14), ("First", 0), ("Next", 2), ("Expired", -1), ("Older", -7), ("Outside", 15), ("OpenEnded", null) })
                             {
                                 db.RelatedPersons.Add(new RBBH.ConnectedParties.DL.Entities.RelatedPersons.RelatedPerson
                                 {

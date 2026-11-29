@@ -75,7 +75,7 @@ public class RelatedPersonService(
         return Result<List<RelatedPersonSummaryDTO>>.Success(items);
     }
 
-    public async Task<ReferencePage<RelatedPersonSummaryDTO>> Page(string? search, int page, int pageSize, CancellationToken ct, bool expiringSoon = false)
+    public async Task<ReferencePage<RelatedPersonSummaryDTO>> Page(string? search, int page, int pageSize, CancellationToken ct, bool expiringSoon = false, bool expired = false)
     {
         if (search?.Length > 200) throw new RBBH.ConnectedParties.Exceptions.BusinessRuleException(400, "registry.invalid_search");
         page = Math.Clamp(page, 1, 1_000_000); pageSize = Math.Clamp(pageSize, 1, 100);
@@ -93,15 +93,20 @@ public class RelatedPersonService(
                 (row.ModifiedBy != null && row.ModifiedBy.ToUpper().Contains(term)) ||
                 (row.VerifiedBy != null && row.VerifiedBy.ToUpper().Contains(term)));
         }
-        if (expiringSoon)
+        var today = DateTime.UtcNow.Date;
+        if (expired)
+            query = query.Where(row => row.DateTo < today);
+        else if (expiringSoon)
         {
-            var today = DateTime.UtcNow.Date;
             var endExclusive = today.AddDays(15);
             query = query.Where(row => row.DateTo >= today && row.DateTo < endExclusive);
         }
-        var ordered = expiringSoon
-            ? query.OrderBy(row => row.DateTo).ThenBy(row => row.LastName)
-            : query.OrderBy(row => row.LastName);
+
+        var ordered = expired
+            ? query.OrderByDescending(row => row.DateTo).ThenBy(row => row.LastName)
+            : expiringSoon
+                ? query.OrderBy(row => row.DateTo).ThenBy(row => row.LastName)
+                : query.OrderBy(row => row.LastName);
         var items = await ordered.ThenBy(row => row.FirstName).ThenBy(row => row.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ProjectToType<RelatedPersonSummaryDTO>().ToListAsync(ct);
         var total = page == 1 && items.Count < pageSize ? items.Count : await query.CountAsync(ct);

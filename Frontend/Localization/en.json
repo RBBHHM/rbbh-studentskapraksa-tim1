@@ -65,6 +65,8 @@
     "person.malus": "Malus & Clawback",
     "person.no-family": "No family members",
     "person.from": "Date from",
+    "person.expired": "Expired",
+    "person.special-bases-unavailable": "The special relationship basis codebook is currently unavailable.",
     "person.expiring-soon": "Expires within 14 days",
     "person.to": "Date to",
     "person.employee": "Employee",

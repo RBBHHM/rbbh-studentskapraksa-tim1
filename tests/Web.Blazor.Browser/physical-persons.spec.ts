@@ -31,10 +31,11 @@ test("native two-step form keeps explicit choices and saves through real backend
   await dialog.getByLabel("Datum do", { exact: false }).fill("2026-12-31");
   await dialog.getByRole("button", { name: "Sačuvaj", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole("row", { name: /Native Fixture/ })).toBeVisible();
+  const saved = page.getByRole("row", { name: /Native Fixture/ });
+  await expect(saved.locator("time")).toHaveAttribute("datetime", "2026-12-31");
   await page.reload();
   await interactive(page);
-  await expect(page.getByRole("row", { name: /Native Fixture/ })).toBeVisible();
+  await expect(saved.locator("time")).toHaveAttribute("datetime", "2026-12-31");
 });
 
 test("375px route retains usable form and data table without page overflow", async ({ page }, info) => {
@@ -211,14 +212,15 @@ test("backend unavailable fails safely and recovers, without internal response t
   await expect(page.getByRole("button", { name: "Novi zapis", exact: true })).toBeVisible();
 });
 
-test("existing business codebook fallback remains available during reference outage", async ({ page, request }) => {
+test("reference outage reports unavailable catalogs without offering fabricated choices", async ({ page, request }) => {
   expect((await request.post("/__fixtures/codebooks-unavailable", { headers: { "X-Fixture-Control": "true" } })).status()).toBe(204);
   await openPhysical(page);
   const dialog = await beginNonresident(page, "Fallback", "FAL12345", "888999");
-  await expect(dialog.getByText("Privremeno se koriste postojeće rezervne vrijednosti šifrarnika.")).toBeVisible();
+  await expect(dialog.getByText("Šifrarnik osnova povezanosti trenutno nije dostupan.")).toBeVisible();
+  await expect(dialog.getByText("Šifrarnik osnova posebnog odnosa trenutno nije dostupan.")).toBeVisible();
   await dialog.getByRole("button", { name: "Nastavi", exact: true }).click();
-  await dialog.getByLabel("Osnov povezanosti", { exact: false }).selectOption("ZOB-2-V-5");
-  await expect(dialog.getByLabel("Opis povezanosti", { exact: false })).toHaveValue(/Član nadzornog odbora/);
+  await expect(dialog.getByLabel("Osnov povezanosti", { exact: false }).locator("option")).toHaveCount(1);
+  await expect(dialog.getByLabel("Osnov posebnog odnosa", { exact: false }).locator("option")).toHaveCount(1);
 });
 
 test("BS/EN cookie selection persists and reaches the actual backend", async ({ page, request }) => {
@@ -313,6 +315,14 @@ test("expiry filter shows today's and the next 14 days' records in urgency order
   await expect(page.getByRole("columnheader", { name: "Datum do" })).toBeVisible();
   const names = page.locator(".registry-persons-table tbody tr td:nth-child(2)");
   await expect(names).toHaveText(["First", "Next", "Latest"]);
-  await filter.click();
-  await expect(names).toContainText(["Expired"]);
+  await expect(page.locator(".registry-persons-table tbody time")).toHaveCount(3);
+  const expired = page.getByRole("button", { name: "Isteklo", exact: true });
+  await expired.click();
+  await expect(expired).toHaveAttribute("aria-pressed", "true");
+  await expect(filter).toHaveAttribute("aria-pressed", "false");
+  await expect(names).toHaveText(["Expired", "Older"]);
+  await expect(page.locator(".registry-persons-table tbody time")).toHaveCount(2);
+  await expired.click();
+  await expect(names).toContainText(["Outside"]);
+  await expect(page.getByRole("columnheader", { name: "Datum do" })).toBeVisible();
 });

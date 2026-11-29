@@ -183,6 +183,7 @@ public class RelatedPersonSummaryDTO
     public string? JMBG { get; set; }
     public string? PassportNumber { get; set; }
     public string? RelationBasis { get; set; }
+    public DateTime? DateTo { get; set; }
     public string? CreatedBy { get; set; }
     public RelatedPersonStatus Status { get; set; }
     public string StatusLabel => Status.ToString();

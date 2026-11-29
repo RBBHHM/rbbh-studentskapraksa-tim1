@@ -65,6 +65,8 @@
     "person.malus": "Malus & Clawback",
     "person.no-family": "Nema članova porodice",
     "person.from": "Datum od",
+    "person.expired": "Isteklo",
+    "person.special-bases-unavailable": "Šifrarnik osnova posebnog odnosa trenutno nije dostupan.",
     "person.expiring-soon": "Ističe u narednih 14 dana",
     "person.to": "Datum do",
     "person.employee": "Zaposlenik",

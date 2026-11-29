@@ -6,6 +6,7 @@
 @inject AuthenticationStateProvider AuthenticationState
 @inject IProfileApi Profile
 @inject IRelatedPersonsApi Api
+@inject RuntimeResources Runtime
 @inject IPeriodApi Period
 @inject FileDelivery Files
 
@@ -35,17 +36,21 @@ else
     @if (_notice is not null) { <div role="status" class="app-toast"><RbiAlert Tone="RbiAlertTone.Success" Title="@T.Format(_notice, _noticeCount)" /></div> }
     <div class="registry-controls">
         <RegistrySearch Id="physical-search" @bind-Value="_search" @bind-Value:after="SearchAsync" />
-        <RbiButton Variant="@(_expiringSoon ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)"
-                   aria-pressed="@(_expiringSoon ? "true" : "false")" OnClick="ToggleExpiringAsync">
+        <RbiButton Variant="@(_expiry == ExpiryFilter.Upcoming ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)"
+                   aria-pressed="@(_expiry == ExpiryFilter.Upcoming ? "true" : "false")" OnClick="() => ToggleExpiryAsync(ExpiryFilter.Upcoming)">
             @T["person.expiring-soon"]
+        </RbiButton>
+        <RbiButton Variant="@(_expiry == ExpiryFilter.Expired ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)"
+                   aria-pressed="@(_expiry == ExpiryFilter.Expired ? "true" : "false")" OnClick="() => ToggleExpiryAsync(ExpiryFilter.Expired)">
+            @T["person.expired"]
         </RbiButton>
     </div>
     <div class="registry-surface">
-    @if (_peoplePage.Items.Count == 0) { <RegistryEmpty Body="@T[!_expiringSoon && string.IsNullOrWhiteSpace(_search) ? "state.empty-body" : "state.no-match"]" /> }
+    @if (_peoplePage.Items.Count == 0) { <RegistryEmpty Body="@T[_expiry == ExpiryFilter.All && string.IsNullOrWhiteSpace(_search) ? "state.empty-body" : "state.no-match"]" /> }
     else
     {
         <RbiTable AccessibleLabel="@T["person.title"]" Class="registry-table registry-persons-table">
-            <thead><tr><th scope="col" class="registry-center">@T["person.type"]</th><th scope="col">@T["person.first-name"]</th><th scope="col">@T["person.last-name"]</th><th scope="col" class="registry-center">@T["person.residency"]</th><th scope="col">@T["person.jmbg"]</th><th scope="col">@T["person.passport"]</th><th scope="col">@T["person.basis"]</th>@if (_expiringSoon) { <th scope="col">@T["person.to"]</th> }<th scope="col" class="registry-center">@T["common.status"]</th>@if (_canEdit || _canDelete) { <th scope="col" class="registry-center registry-actions-cell">@T["common.actions"]</th> }</tr></thead>
+            <thead><tr><th scope="col" class="registry-center">@T["person.type"]</th><th scope="col">@T["person.first-name"]</th><th scope="col">@T["person.last-name"]</th><th scope="col" class="registry-center">@T["person.residency"]</th><th scope="col">@T["person.jmbg"]</th><th scope="col">@T["person.passport"]</th><th scope="col">@T["person.basis"]</th><th scope="col">@T["person.to"]</th><th scope="col" class="registry-center">@T["common.status"]</th>@if (_canEdit || _canDelete) { <th scope="col" class="registry-center registry-actions-cell">@T["common.actions"]</th> }</tr></thead>
             <tbody>
                 @foreach (var person in _peoplePage.Items)
                 {
@@ -54,7 +59,13 @@ else
                         <td>@person.FirstName</td><td>@person.LastName</td>
                         <td class="registry-center"><Indicator Kind="@(person.Residency == 1 ? "resident" : "nonresident")" Label="@T[person.Residency == 1 ? "person.resident" : "person.nonresident"]" /></td>
                         <td>@Dash(person.Jmbg)</td><td>@Dash(person.PassportNumber)</td><td>@Dash(person.RelationBasis)</td>
-                        @if (_expiringSoon) { <td>@(person.DateTo?.ToString("d", System.Globalization.CultureInfo.CurrentCulture))</td> }
+                        <td>
+                            @if (person.DateTo is { } end)
+                            {
+                                <time datetime="@end.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)">@end.ToString("d", System.Globalization.CultureInfo.CurrentCulture)</time>
+                            }
+                            else { <span>—</span> }
+                        </td>
                         <td class="registry-center"><Indicator Kind="@person.StatusLabel.ToLowerInvariant()" Label="@T[$"status.{person.StatusLabel.ToLowerInvariant()}"]" /></td>
                         @if (_canEdit || _canDelete)
                         {
@@ -116,7 +127,8 @@ else
 {
     <RbiDialog Open Class="app-form-dialog" Title="@T[_editingId.HasValue ? "common.edit" : "common.new"]" CloseLabel="@T["common.close"]" Dismissible="@(!_busy)" OpenChanged="CloseEditor">
         <DialogBody>
-            @if (_fallback) { <RbiAlert Title="@T["person.fallback"]" /> }
+            @if (_basisUnavailable) { <RbiAlert Title="@T["legal.bases-unavailable"]" /> }
+            @if (_specialBasisUnavailable) { <RbiAlert Title="@T["person.special-bases-unavailable"]" /> }
             <PhysicalPersonForm MutationBlocked="_periodLocked" @key="draft" Model="draft" Id="_editingId" People="_people" HasMorePeople="HasMorePeople" PeopleLoading="_peopleLoading" PeopleError="@_peopleError" LoadMorePeople="LoadMorePeopleAsync" Bases="_bases" SpecialBases="_special" Save="SaveAsync" Cancel="() => CloseEditor(false)" />
         </DialogBody>
     </RbiDialog>
@@ -161,11 +173,12 @@ else
     private Guid _fileKey = Guid.NewGuid();
     private ImportResult? _importResult;
     private int _noticeCount;
-    private bool _expiringSoon;
+    private enum ExpiryFilter { All, Upcoming, Expired }
+    private ExpiryFilter _expiry;
     private string? _search, _error, _notice, _actionError, _importError;
     private string? _periodError;
     private bool _periodLocked = true;
-    private bool _authenticated, _loading = true, _busy, _canRead, _canCreate, _canEdit, _canDelete, _treeLoading, _treeError, _delete, _importOpen, _fallback;
+    private bool _authenticated, _loading = true, _busy, _canRead, _canCreate, _canEdit, _canDelete, _treeLoading, _treeError, _delete, _importOpen, _basisUnavailable, _specialBasisUnavailable;
     private bool _loaded, _refreshing, _openingEditor;
     private static string Dash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
     private PeoplePage _peoplePage = new([], 0, 1, 30);
@@ -195,7 +208,7 @@ else
             _people = [];
             _peopleOptionPage = 0;
             _peopleOptionTotal = 0;
-            if (_peoplePage.Page == 1 && !_expiringSoon && string.IsNullOrWhiteSpace(_search))
+            if (_peoplePage.Page == 1 && _expiry == ExpiryFilter.All && string.IsNullOrWhiteSpace(_search))
                 ApplyPeopleOptions(_peoplePage);
             else
                 await LoadMorePeopleAsync();
@@ -235,9 +248,9 @@ else
         catch (RegistryApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound) { }
     }
 
-    private Task ToggleExpiringAsync()
+    private Task ToggleExpiryAsync(ExpiryFilter filter)
     {
-        _expiringSoon = !_expiringSoon;
+        _expiry = _expiry == filter ? ExpiryFilter.All : filter;
         return LoadPageAsync(1);
     }
 
@@ -248,13 +261,13 @@ else
     {
         if (_disposed) return;
         var search = _search;
-        var expiringSoon = _expiringSoon;
+        var expiry = _expiry;
         _refreshing = true;
         await _pageRequest.RunAsync(_token, debounce, async token =>
         {
-            var result = await Api.PageAsync(page, search, token, expiringSoon);
+            var result = await Api.PageAsync(page, search, token, expiry == ExpiryFilter.Upcoming, expiry == ExpiryFilter.Expired);
             var lastPage = Math.Max(1, (int)Math.Ceiling(result.Total / (double)result.PageSize));
-            if (page > lastPage) result = await Api.PageAsync(lastPage, search, token, expiringSoon);
+            if (page > lastPage) result = await Api.PageAsync(lastPage, search, token, expiry == ExpiryFilter.Upcoming, expiry == ExpiryFilter.Expired);
             token.ThrowIfCancellationRequested();
             _peoplePage = result;
             _error = null;
@@ -272,24 +285,30 @@ else
             if (person is not null) person = await Api.GetAsync(person.Id, _token);
             if (person?.RelatedToPersonId is { } parentId) await IncludeSelectedPersonAsync(parentId);
             _editingId = person?.Id;
-            _bases = PhysicalPersonOptions.Bases(T); _special = PhysicalPersonOptions.Special(T); _fallback = false;
-            try
-            {
-                var bases = await Api.OptionsAsync("OSNOV_POVEZANOSTI", _token);
-                var special = await Api.OptionsAsync("OSNOV_POSEBNOG_ODNOSA", _token);
-                if (bases.Count > 0) _bases = bases.Select(item => item with { Opis = item.Opis ?? _bases.FirstOrDefault(fallback => fallback.Kod == item.Kod)?.Opis }).ToArray(); else _fallback = true;
-                if (special.Count > 0) _special = special; else _fallback = true;
-            }
-            catch (RegistryApiException) { _fallback = true; }
-            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
-            if (person?.RelationBasis is { } basis && !_bases.Any(option => option.Kod == basis)) _bases = [.. _bases, new(basis, basis, null)];
-            if (person?.SpecialRelationBasis is { } specialBasis && !_special.Any(option => option.Kod == specialBasis)) _special = [.. _special, new(specialBasis, specialBasis, null)];
+            var bases = LoadOptionsAsync("OSNOV_POVEZANOSTI");
+            var special = LoadOptionsAsync("OSNOV_POSEBNOG_ODNOSA");
+            await Task.WhenAll(bases, special);
+            _basisUnavailable = bases.Result.Count == 0;
+            _specialBasisUnavailable = special.Result.Count == 0;
+            _bases = IncludeSavedOption(bases.Result.Select(Runtime.LocalizeRelationshipBasis).ToArray(), person?.RelationBasis);
+            _special = IncludeSavedOption(special.Result, person?.SpecialRelationBasis);
             _draft = person is null ? new() : PhysicalPersonDraft.From(person);
         }
         catch (RegistryApiException exception) { _error = exception.MessageKey; }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _openingEditor = false; }
     }
+    private async Task<IReadOnlyList<ReferenceOption>> LoadOptionsAsync(string category)
+    {
+        try { return await Api.OptionsAsync(category, _token); }
+        catch (RegistryApiException) { return []; }
+    }
+
+    private static IReadOnlyList<ReferenceOption> IncludeSavedOption(IReadOnlyList<ReferenceOption> options, string? saved) =>
+        string.IsNullOrWhiteSpace(saved) || options.Any(option => option.Kod == saved)
+            ? options
+            : [.. options, new(saved, saved, null)];
+
     private void CloseEditor(bool open) { if (!open && !_busy) _draft = null; }
     private async Task SaveAsync(PersonRequest request)
     {
