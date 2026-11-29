@@ -202,9 +202,43 @@ else
         <DialogBody><CodeListForm @key="draft" Model="draft" Save="SaveAsync" Cancel="() => CloseEditor(false)" /></DialogBody>
     </RbiDialog>
 }
-@if (_deleteValue is not null || _deleteCategory is not null)
+@if (_deleteValue is { } selectedValue)
 {
-    <RbiAlertDialog Open Class="registry-codes-dialog" Title="@T[_deleteValue is null ? "codes.delete-category" : "codes.delete-value"]" Description="@T[_deleteValue is null ? "codes.delete-category-permanently" : "codes.delete-help"]" CancelLabel="@T["common.cancel"]" ConfirmLabel="@T["codes.delete-label"]" OnCancel="CancelDelete" OnConfirm="DeleteAsync" Confirming="_busy" ConfirmLoadingLabel="@T["state.loading"]" OpenChanged="CloseDelete" />
+    <RbiAlertDialog Open Class="registry-codes-dialog codebook-delete-dialog" Title="@T["codes.delete-value"]"
+                    Description="@T[selectedValue.IsActive ? "codes.delete.active" : "codes.delete.inactive"]"
+                    CancelLabel="@T["common.cancel"]" ConfirmLabel="@T[selectedValue.IsActive ? "codes.delete.deactivate" : "codes.delete-label"]"
+                    OnCancel="CancelDelete" OnConfirm="DeleteAsync" Confirming="_busy"
+                    ConfirmDisabled="@(_deleteChecking || _deleteBlockers is not { Count: 0 })"
+                    ConfirmLoadingLabel="@T["codes.delete.progress"]" OpenChanged="CloseDelete">
+        <div class="codebook-delete-target">
+            <div><strong>@DeleteValueName(selectedValue)</strong>@if (!string.IsNullOrWhiteSpace(selectedValue.Code)) { <small>@selectedValue.Code</small> }</div>
+            <Indicator Kind="@(selectedValue.IsActive ? "active" : "inactive")" Label="@T[selectedValue.IsActive ? "codes.active" : "codes.inactive"]" />
+        </div>
+        @if (_deleteChecking) { <p role="status">@T["codes.delete.checking"]</p> }
+        @if (_deleteError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_deleteError]" /> }
+        @if (_deleteBlockers is { Count: > 0 })
+        {
+            <div class="codebook-delete-reasons" role="status">
+                <strong>@T["codes.delete.blocked"]</strong>
+                <ul>
+                    @foreach (var blocker in _deleteBlockers) { <li>@T[blocker]</li> }
+                </ul>
+                @if (_deleteBlockers.Contains("codes.delete.translations"))
+                {
+                    <RbiButton Variant="RbiButtonVariant.Secondary" OnClick="() => OpenBlockingTranslationsAsync(selectedValue)">@T["codes.delete.open.translations"]</RbiButton>
+                }
+            </div>
+        }
+    </RbiAlertDialog>
+}
+else if (_deleteCategory is not null)
+{
+    <RbiAlertDialog Open Class="registry-codes-dialog codebook-delete-dialog" Title="@T["codes.delete-category"]"
+                    Description="@T["codes.delete-category-permanently"]" CancelLabel="@T["common.cancel"]"
+                    ConfirmLabel="@T["codes.delete-label"]" OnCancel="CancelDelete" OnConfirm="DeleteAsync"
+                    Confirming="_busy" ConfirmLoadingLabel="@T["codes.delete.progress"]" OpenChanged="CloseDelete">
+        @if (_deleteError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_deleteError]" /> }
+    </RbiAlertDialog>
 }
 @if (_preview is { } preview)
 {
@@ -234,7 +268,7 @@ else
     </RbiDialog>
 }
 @code {
-    private RenderFragment ValueActions(CodeValue value) => @<div class="registry-row-actions"><RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => Edit(value)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.edit"]" title="@T["codes.edit"]"><RbiIcon Name="RbiIconName.Pencil" /></RbiButton><RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => _deleteValue = value" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.delete-value"]" title="@T["codes.delete-value"]" Class="registry-danger-icon"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton></div>;
+    private RenderFragment ValueActions(CodeValue value) => @<div class="registry-row-actions"><RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => Edit(value)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.edit"]" title="@T["codes.edit"]"><RbiIcon Name="RbiIconName.Pencil" /></RbiButton><RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => BeginDeleteAsync(value)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.delete-value"]" title="@T["codes.delete-value"]" Class="registry-danger-icon"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton></div>;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
     public CodeLists() => _token = _lifetime.Token;
@@ -262,6 +296,9 @@ else
     private string _category = "", _pendingCategory = "", _fileName = "";
     private string? _error, _notice, _toastError, _deleteCategory;
     private CodeValue? _deleteValue;
+    private bool _deleteChecking;
+    private string? _deleteError;
+    private IReadOnlyList<string>? _deleteBlockers;
     private CodeListDraft? _draft;
     private bool _customColumns, _schemaOpen, _customEditorOpen;
     private DateTime? _valueModifiedAt;
@@ -322,11 +359,13 @@ else
     }
 
     private string _valueSearch = "";
+    private bool _exactValueLanguage;
     private readonly LatestPageRequest _valueRequest = new();
 
     private async Task SearchValuesAsync()
     {
         if (_disposed || _busy || !IsLanguagePack) return;
+        _exactValueLanguage = false;
         _refreshing = true;
         await _valueRequest.RunAsync(_token, debounce: true, async token =>
         {
@@ -340,10 +379,11 @@ else
         var token = cancellation ?? _token;
         var search = IsLanguagePack ? _valueSearch : null;
         var requestedPage = page ?? _valuePage;
-        var values = _category.Length == 0 ? null : await Api.ValuesAsync(_category, token, requestedPage, search);
+        var exactLanguage = _exactValueLanguage;
+        var values = _category.Length == 0 ? null : await Api.ValuesAsync(_category, token, requestedPage, search, exactLanguage);
         var lastPage = PageCount(values?.Total ?? 0, values?.PageSize ?? 50);
         if (values is not null && requestedPage > lastPage)
-            values = await Api.ValuesAsync(_category, token, lastPage, search);
+            values = await Api.ValuesAsync(_category, token, lastPage, search, exactLanguage);
 
         token.ThrowIfCancellationRequested();
         _valuePage = values?.Page ?? 1;
@@ -410,8 +450,8 @@ else
     }
     private string _search = "";
     // Values are loaded only for the list the user opens, never for an automatically chosen first one.
-    private Task OpenCategoryAsync(string category) { _category = category; _valuePage = 1; _valueSearch = ""; _values = []; _notice = null; return LoadAsync(); }
-    private Task BackToOverviewAsync() { _category = ""; _valueSearch = ""; _values = []; _notice = null; return LoadAsync(); }
+    private Task OpenCategoryAsync(string category) { _category = category; _valuePage = 1; _valueSearch = ""; _exactValueLanguage = false; _values = []; _notice = null; return LoadAsync(); }
+    private Task BackToOverviewAsync() { _category = ""; _valueSearch = ""; _exactValueLanguage = false; _values = []; _notice = null; return LoadAsync(); }
     private void NewDefinition() => OpenSchema(null);
     private void OpenSchema(CodeListMeta? definition)
     {
@@ -515,11 +555,66 @@ else
         finally { _busy = false; }
     }
     private static string? OptionalText(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    private void CancelDelete() { if (!_busy) { _deleteValue = null; _deleteCategory = null; } }
+    private string DeleteValueName(CodeValue value)
+    {
+        if (!string.IsNullOrWhiteSpace(value.Localization?.ResourceKey)) return value.Localization.ResourceKey;
+        if (!string.IsNullOrWhiteSpace(value.Value)) return value.Value;
+        return _valueColumns.Select(column => SlotText(value, column.Slot)).FirstOrDefault(text => text != "—")
+            ?? T.Format("codes.delete.record", value.Id);
+    }
+
+    private async Task BeginDeleteAsync(CodeValue value)
+    {
+        _deleteValue = value;
+        _deleteBlockers = null;
+        _deleteError = null;
+        await CheckDeletionAsync(value);
+    }
+
+    private async Task CheckDeletionAsync(CodeValue value)
+    {
+        _deleteChecking = true;
+        try
+        {
+            var blockers = await Api.DeletionBlockersAsync(value.Id, _token);
+            if (_deleteValue == value) _deleteBlockers = blockers.Items;
+        }
+        catch (RegistryApiException exception)
+        {
+            if (_deleteValue == value) _deleteError = MutationError(exception);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { if (_deleteValue == value) _deleteChecking = false; }
+    }
+
+    private async Task OpenBlockingTranslationsAsync(CodeValue value)
+    {
+        CancelDelete();
+        _category = "LANGUAGE_PACKS";
+        _valueSearch = value.Localization?.LanguageCode ?? value.Code;
+        _exactValueLanguage = true;
+        _valuePage = 1;
+        _values = [];
+        _notice = null;
+        await LoadAsync();
+    }
+
+    private void ClearDelete()
+    {
+        _deleteValue = null;
+        _deleteCategory = null;
+        _deleteBlockers = null;
+        _deleteError = null;
+        _deleteChecking = false;
+    }
+
+    private void CancelDelete() { if (!_busy) ClearDelete(); }
     private void CloseDelete(bool open) { if (!open) CancelDelete(); }
     private async Task DeleteAsync()
     {
-        if (!_canWrite || _busy) return; _busy = true;
+        if (!_canWrite || _busy || (_deleteValue is not null && (_deleteChecking || _deleteBlockers is not { Count: 0 }))) return;
+        _busy = true;
+        _deleteError = null;
         try
         {
             if (_deleteValue is { } value) await Api.DeleteAsync(value.Id, _token);
@@ -529,11 +624,22 @@ else
                 _category = "";
                 _valuePage = 1;
             }
-            _notice = T[_deleteValue is not null ? "toast.code-value-deleted" : "toast.code-deleted"]; _deleteValue = null; _deleteCategory = null; await LoadAsync();
+            _notice = T[_deleteValue is not null ? "toast.code-value-deleted" : "toast.code-deleted"];
+            ClearDelete();
+            await LoadAsync();
         }
-        catch (RegistryApiException exception) { _error = (int?)exception.StatusCode == 400 ? "codes.delete-rejected" : MutationError(exception); }
+        catch (RegistryApiException exception)
+        {
+            if (_deleteValue is { } value && exception.Code == "codes.value_in_use")
+            {
+                _deleteBlockers = null;
+                await CheckDeletionAsync(value);
+                if (_deleteBlockers is { Count: 0 }) _deleteError = "codes.delete-rejected";
+            }
+            else _deleteError = (int?)exception.StatusCode == 400 ? "codes.delete-rejected" : MutationError(exception);
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        finally { _deleteValue = null; _deleteCategory = null; _busy = false; }
+        finally { _busy = false; }
     }
     private async Task PreviewAsync(InputFileChangeEventArgs args)
     {

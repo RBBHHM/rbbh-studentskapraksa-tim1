@@ -33,11 +33,12 @@ public interface ICodeListService
 
     /// <summary>
     /// PL-37: Brisanje — ako je vrijednost u upotrebi, vraća grešku s upozorenjem.
-    /// Inače radi soft-delete (Aktivan = false).
+    /// Inače trajno briše vrijednost.
     /// </summary>
     /// <param name="id">ID zapisa koji se briše.</param>
     /// <param name="korisnik">Prijavljeni korisnik.</param>
     Task<Result<bool>> Delete(int id, string korisnik);
+    Task<string[]?> GetDeletionBlockers(int id, CancellationToken ct);
 
     /// <summary>
     /// Briše cijelu definiciju šifrarnika i sve njene vrijednosti metodom soft-delete.

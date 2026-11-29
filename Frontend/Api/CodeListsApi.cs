@@ -3,6 +3,7 @@ using RBI.ApiCore;
 
 namespace RBBH.RelatedPartiesRegister.Web.Api;
 
+public sealed record CodeDeletionBlockers(IReadOnlyList<string> Items);
 public sealed record CodeCategories(IReadOnlyList<string> Categories);
 public sealed record CodeValue(int Id, string Category, string Code, string Value, string? Description,
     bool IsActive, string? ModifiedBy, DateTime? ModifiedAt, CodeListResource? Localization = null, IReadOnlyDictionary<int, JsonElement>? SlotValues = null);
@@ -32,7 +33,7 @@ public interface ICodeListsApi
     Task<CodebookColumns> ColumnsAsync(string category, CancellationToken token = default);
     Task<CodeListMetas> DefinitionsAsync(CancellationToken token = default, int? page = null, string? search = null);
     Task<CodeCategories> CategoriesAsync(CancellationToken token = default);
-    Task<CodeValues> ValuesAsync(string category, CancellationToken token = default, int? page = null, string? search = null);
+    Task<CodeValues> ValuesAsync(string category, CancellationToken token = default, int? page = null, string? search = null, bool exactLanguage = false);
     Task<CodebookCreation> CreateCategoryAsync(string name, string? description, CancellationToken token = default, IReadOnlyList<CodebookColumnInput>? columns = null);
     Task<string?> SetDefinitionStatusAsync(string name, bool isActive, DateTime? modifiedAt, CancellationToken token);
     Task<string?> SaveDefinitionAsync(string name, string? description, DateTime? modifiedAt, IReadOnlyList<CodebookColumnInput> columns, CancellationToken token);
@@ -41,6 +42,7 @@ public interface ICodeListsApi
     Task DeleteCategoryAsync(string category, CancellationToken token = default);
     Task CreateAsync(CreateCodeValue request, CancellationToken token = default);
     Task UpdateAsync(int id, UpdateCodeValue request, CancellationToken token = default);
+    Task<CodeDeletionBlockers> DeletionBlockersAsync(int id, CancellationToken token = default);
     Task DeleteAsync(int id, CancellationToken token = default);
     Task<RbiApiFile> CsvTemplateAsync(string category, CancellationToken token = default);
     Task<CodeCsvPreview> ImportCsvAsync(string category, Stream file, string fileName, bool dryRun, CancellationToken token = default, bool allowPartial = false);
@@ -64,11 +66,12 @@ public sealed class CodeListsApi(IRbiApiFileTransport transport) : ICodeListsApi
         var value = Value(await transport.GetAsync<CodeListMetas>("api/code-lists/categories/definitions" + query, token), token);
         return value.Items is null ? throw new RegistryApiException() : value;
     }
-    public async Task<CodeValues> ValuesAsync(string category, CancellationToken token = default, int? page = null, string? search = null)
+    public async Task<CodeValues> ValuesAsync(string category, CancellationToken token = default, int? page = null, string? search = null, bool exactLanguage = false)
     {
         var query = page.HasValue ? $"?page={page.Value}&pageSize=50" : "";
         if (!string.IsNullOrWhiteSpace(search))
             query += (query.Length == 0 ? "?" : "&") + $"search={Uri.EscapeDataString(search.Trim())}";
+        if (exactLanguage && !string.IsNullOrWhiteSpace(search)) query += "&exactLanguage=true";
         var value = Value(await transport.GetAsync<CodeValues>($"api/code-lists/{Uri.EscapeDataString(category)}" + query, token), token);
         return value.Items is null ? throw new RegistryApiException() : value;
     }
@@ -123,6 +126,7 @@ public sealed class CodeListsApi(IRbiApiFileTransport transport) : ICodeListsApi
             "codes.concurrent" => "codes.concurrent",
             "codes.value_duplicate" => "codes.value-code-used",
             "codes.value_inactive_category" => "codes.value-inactive-category",
+            string code when code.StartsWith("codes.delete.", StringComparison.Ordinal) => code,
             "codes.value_in_use" => "codes.value-in-use",
             _ when error?.StatusCode is null || (int)error.StatusCode >= 500 => "codes.value-uncertain",
             _ => new RegistryApiException(error.StatusCode).MessageKey
@@ -133,6 +137,8 @@ public sealed class CodeListsApi(IRbiApiFileTransport transport) : ICodeListsApi
         SendAsync(HttpMethod.Delete, $"api/code-lists/categories/{Uri.EscapeDataString(category)}", null, token);
     public Task CreateAsync(CreateCodeValue request, CancellationToken token = default) => SendAsync(HttpMethod.Post, "api/code-lists", request, token);
     public Task UpdateAsync(int id, UpdateCodeValue request, CancellationToken token = default) => SendAsync(HttpMethod.Put, $"api/code-lists/{id}", request, token);
+    public async Task<CodeDeletionBlockers> DeletionBlockersAsync(int id, CancellationToken token = default) =>
+        Value(await transport.GetAsync<CodeDeletionBlockers>($"api/code-lists/{id}/deletion-blockers", token), token);
     public Task DeleteAsync(int id, CancellationToken token = default) => SendAsync(HttpMethod.Delete, $"api/code-lists/{id}", null, token);
     private async Task SendAsync(HttpMethod method, string path, object? body, CancellationToken token) =>
         Value(await transport.SendAsync<JsonElement>(method, path, body, token), token);
@@ -158,7 +164,7 @@ public sealed class CodeListsApi(IRbiApiFileTransport transport) : ICodeListsApi
     private static T Value<T>(RbiApiResult<T> result, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode);
+        if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode, result.Error?.Code);
         return result.Value;
     }
 }
@@ -170,7 +176,7 @@ internal sealed class UnconfiguredCodeListsApi : ICodeListsApi
     public Task<CodeCategories> CategoriesAsync(CancellationToken token = default) => Task.FromException<CodeCategories>(new RegistryApiException());
     public Task<CodebookColumns> ColumnsAsync(string category, CancellationToken token = default) => Task.FromException<CodebookColumns>(new RegistryApiException());
     public Task<CodeListMetas> DefinitionsAsync(CancellationToken token = default, int? page = null, string? search = null) => Task.FromException<CodeListMetas>(new RegistryApiException());
-    public Task<CodeValues> ValuesAsync(string category, CancellationToken token = default, int? page = null, string? search = null) => Task.FromException<CodeValues>(new RegistryApiException());
+    public Task<CodeValues> ValuesAsync(string category, CancellationToken token = default, int? page = null, string? search = null, bool exactLanguage = false) => Task.FromException<CodeValues>(new RegistryApiException());
     public Task<CodebookCreation> CreateCategoryAsync(string name, string? description, CancellationToken token = default, IReadOnlyList<CodebookColumnInput>? columns = null) =>
         Task.FromResult(new CodebookCreation(null, "errors.unavailable"));
     public Task<string?> SaveDefinitionAsync(string name, string? description, DateTime? modifiedAt, IReadOnlyList<CodebookColumnInput> columns, CancellationToken token) =>
@@ -182,6 +188,7 @@ internal sealed class UnconfiguredCodeListsApi : ICodeListsApi
     public Task DeleteCategoryAsync(string category, CancellationToken token = default) => Unavailable();
     public Task CreateAsync(CreateCodeValue request, CancellationToken token = default) => Unavailable();
     public Task UpdateAsync(int id, UpdateCodeValue request, CancellationToken token = default) => Unavailable();
+    public Task<CodeDeletionBlockers> DeletionBlockersAsync(int id, CancellationToken token = default) => Task.FromException<CodeDeletionBlockers>(new RegistryApiException());
     public Task DeleteAsync(int id, CancellationToken token = default) => Unavailable();
     public Task<RbiApiFile> CsvTemplateAsync(string category, CancellationToken token = default) => Task.FromException<RbiApiFile>(new RegistryApiException());
     public Task<CodeCsvPreview> ImportCsvAsync(string category, Stream file, string fileName, bool dryRun, CancellationToken token = default, bool allowPartial = false) => Task.FromException<CodeCsvPreview>(new RegistryApiException());

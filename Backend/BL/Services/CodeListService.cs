@@ -11,7 +11,7 @@ namespace RBBH.ConnectedParties.BL.Services;
 /// <summary>
 /// PL-36 + PL-37: Implementacija CRUD operacija nad šifarnikom s provjerom upotrebe pri brisanju.
 /// </summary>
-public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAccessor? accessor = null) : ICodeListService
+public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAccessor? accessor = null, Microsoft.Extensions.Options.IOptions<RuntimeLocalizationOptions>? localization = null) : ICodeListService
 {
     private readonly ConnectedPartiesDbContext _dbContext = dbContext;
 
@@ -154,9 +154,8 @@ public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAc
         if (entitet.Definition is { } definition && !CodebookDefinitions.UsesReferenceFields(definition))
             return Result<CodeListResponseDTO>.ValidationError(BackendMessages.Message("validation.codelist.inactive"));
 
-        // Updating Aktivan must enforce the same reference guard as Delete.
-        if (entitet.Aktivan && !dto.Aktivan && (await IsSystemRequiredAsync(entitet.Kategorija) || await JeVrijednostUUpotrebi(entitet.Kategorija, entitet.Kod)))
-            return Result<CodeListResponseDTO>.ValidationError(BackendMessages.Message("validation.codelist.value.in.use"), code: "codes.value_in_use");
+        if (entitet.Aktivan && !dto.Aktivan && (await DeletionBlockers(entitet)).FirstOrDefault() is { } blocker)
+            return Result<CodeListResponseDTO>.ValidationError(BackendMessages.Message("validation.codelist.value.in.use"), code: blocker);
 
         // Ažuriramo dopuštena polja (Kategorija i Kod se ne mijenjaju)
         var before = Snapshot(entitet);
@@ -174,41 +173,33 @@ public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAc
 
     // ─── DELETE (PL-37) ───────────────────────────────────────────────────────
 
-    /// <inheritdoc/>
-    /// <remarks>
-    /// PL-37: Provjera da li je vrijednost u upotrebi se radi PRIJE brisanja.
-    /// Ako jeste → vraća ValidationError s upozorenjem (ne briše).
-    /// Ako nije  → soft-delete: Aktivan = false, bilježi korisnika i datum.
-    /// </remarks>
+    public async Task<string[]?> GetDeletionBlockers(int id, CancellationToken ct)
+    {
+        var value = await _dbContext.CodeLists.IgnoreQueryFilters().AsNoTracking()
+            .SingleOrDefaultAsync(item => item.ID == id, ct);
+        return value is null ? null : await DeletionBlockers(value, ct);
+    }
+
     public async Task<Result<bool>> Delete(int id, string korisnik)
     {
         if (id < 1)
             return Result<bool>.ValidationError(BackendMessages.Message("validation.identifier.invalid"));
 
-        var entitet = await _dbContext.CodeLists
-            .IgnoreQueryFilters()
-            .AsTracking()
-            .Include(row => row.Definition)
-            .FirstOrDefaultAsync(x => x.ID == id);
-
-        if (entitet is null)
+        var value = await _dbContext.CodeLists.IgnoreQueryFilters().AsTracking().SingleOrDefaultAsync(item => item.ID == id);
+        if (value is null)
             return Result<bool>.NotFoundError(BackendMessages.Message("validation.codelist.value.missing", id));
 
-        // PL-37 — provjera upotrebe
-        var uUpotrebi = await IsSystemRequiredAsync(entitet.Kategorija) || await JeVrijednostUUpotrebi(entitet.Kategorija, entitet.Kod);
-        if (uUpotrebi)
+        if ((await DeletionBlockers(value)).Length > 0)
             return Result<bool>.ValidationError(
-                BackendMessages.Message("validation.codelist.value.delete.in.use", entitet.Naziv, entitet.Kod));
+                BackendMessages.Message("validation.codelist.value.delete.in.use", value.Naziv, value.Kod), code: "codes.value_in_use");
 
-        // Soft-delete: ne brišemo fizički, samo deaktiviramo
-        var before = Snapshot(entitet);
-        entitet.Aktivan           = false;
-        entitet.IzmijenjenDatum   = DateTime.UtcNow;
-        entitet.IzmijenioKorisnik = korisnik;
-
-        AddAudit("CODELIST_DELETE", korisnik, before, Snapshot(entitet));
+        var before = new { Value = Snapshot(value), value.Localization,
+            Cells = CodebookCsv.Columns(_dbContext, value.Definition!)
+                .ToDictionary(column => $"ID{column.Slot}: {column.Name}", column => CodebookCsv.ReadValue(_dbContext, value, column.Slot)) };
+        value.Definition!.ModifiedBy = korisnik;
+        _dbContext.CodeLists.Remove(value);
+        AddAudit("CODELIST_DELETE", korisnik, before, null);
         await _dbContext.SaveChangesAsync();
-
         return Result<bool>.Success(true);
     }
 
@@ -248,29 +239,36 @@ public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAc
         return Result<bool>.Success(true);
     }
 
-    private Task<bool> IsSystemRequiredAsync(string category) =>
-        _dbContext.CodeListDefinitions.AnyAsync(definition => definition.Name == category && definition.IsSystemRequired);
-
-    // ─── Privatne metode ──────────────────────────────────────────────────────
-
-    /// <summary>
-    /// PL-37: Centralna provjera da li je vrijednost šifarnika u upotrebi.
-    /// Proširiti switch izraz kad se dodaju novi entiteti koji referenciraju šifarnik.
-    /// </summary>
-    private async Task<bool> JeVrijednostUUpotrebi(string kategorija, string kod)
+    private async Task<string[]> DeletionBlockers(CodeList value, CancellationToken ct = default)
     {
-        if (await _dbContext.CodeLists.IgnoreQueryFilters().AnyAsync(row => row.Definition!.Name == LanguageBooks.Packs && row.Localization != null && row.Localization.LanguageCode == kod && row.Localization.ResourceKey != null)) return true;
-        return kategorija switch
+        var category = value.Kategorija;
+        var code = value.Kod;
+        var settings = localization?.Value ?? new RuntimeLocalizationOptions();
+        if (category == settings.LanguagesCodebook)
         {
-            "OSNOV_POVEZANOSTI" =>
-                await _dbContext.LegalEntities.AsNoTracking().AnyAsync(entity => entity.BasisOfConnection == kod) ||
-                await _dbContext.RelatedPersons.AsNoTracking().AnyAsync(person => person.RelationBasis == kod),
-            "OSNOV_POSEBNOG_ODNOSA" =>
-                await _dbContext.RelatedPersons.AsNoTracking().AnyAsync(person => person.SpecialRelationBasis == kod),
-            "VRSTE_LIMITA" =>
-                await _dbContext.Limiti.AsNoTracking().AnyAsync(limit => limit.TipLimita == kod),
-            _ => false
-        };
+            var language = value.Localization?.LanguageCode ?? code;
+            if (string.Equals(language, settings.DefaultLanguage.Trim(), StringComparison.OrdinalIgnoreCase))
+                return ["codes.delete.default"];
+            var hasTranslations = await _dbContext.CodeLists.IgnoreQueryFilters().AnyAsync(row =>
+                row.Definition!.Name == settings.LanguagePacksCodebook &&
+                row.Localization != null && row.Localization.LanguageCode == language && row.Localization.ResourceKey != null, ct);
+            return hasTranslations ? ["codes.delete.translations"] : [];
+        }
+
+        if (category == settings.LanguagePacksCodebook &&
+            string.Equals(value.Localization?.LanguageCode, settings.DefaultLanguage.Trim(), StringComparison.OrdinalIgnoreCase))
+            return ["codes.delete.default.translation"];
+
+        List<string> blockers = [];
+        if (category == "OSNOV_POVEZANOSTI" &&
+            await _dbContext.LegalEntities.AnyAsync(entity => entity.BasisOfConnection == code, ct))
+            blockers.Add("codes.delete.legal");
+        if ((category == "OSNOV_POVEZANOSTI" && await _dbContext.RelatedPersons.AnyAsync(person => person.RelationBasis == code, ct)) ||
+            (category == "OSNOV_POSEBNOG_ODNOSA" && await _dbContext.RelatedPersons.AnyAsync(person => person.SpecialRelationBasis == code, ct)))
+            blockers.Add("codes.delete.individuals");
+        if (category == "VRSTE_LIMITA" && await _dbContext.Limiti.AnyAsync(limit => limit.TipLimita == code, ct))
+            blockers.Add("codes.delete.limits");
+        return [.. blockers];
     }
 
     /// <summary>

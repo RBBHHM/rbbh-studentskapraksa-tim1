@@ -194,14 +194,16 @@ namespace UnitTests.Services.CodeListServiceTests
             result.IsValidationError.Should().BeTrue();
         }
 
-        // ─── Delete (soft-delete) ────────────────────────────────────────────────
+        // ─── Delete ────────────────────────────────────────────────
 
-        [Fact]
-        public async Task Delete_WhenNotInUse_SoftDeletesAndReturnsSuccess()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Delete_WhenNotInUse_RemovesTheValueAndAuditsIt(bool active)
         {
             // Arrange
             using var ctx = InMemoryContextFactory.Create();
-            var entity = NewEntity("VL", "Za brisanje");
+            var entity = NewEntity("VL", "Za brisanje", active);
             ctx.CodeLists.Add(entity);
             await ctx.SaveChangesAsync();
 
@@ -214,9 +216,28 @@ namespace UnitTests.Services.CodeListServiceTests
             result.IsSuccessful.Should().BeTrue();
             result.Value.Should().BeTrue();
 
-            var reloaded = await ctx.CodeLists.FindAsync(entity.ID);
-            reloaded!.Aktivan.Should().BeFalse(); // soft-delete, zapis i dalje postoji
-            reloaded.IzmijenioKorisnik.Should().Be("remover");
+            Assert.False(await ctx.CodeLists.IgnoreQueryFilters().AnyAsync(row => row.ID == entity.ID));
+            var audit = await ctx.AuditLogs.SingleAsync();
+            Assert.Equal("CODELIST_DELETE", audit.Action);
+            Assert.Equal("remover", audit.Username);
+            Assert.Contains("Za brisanje", audit.OldValues);
+        }
+
+        [Fact]
+        public async Task ProtectedLanguagesDefinitionDoesNotProtectAnUnusedCustomLanguage()
+        {
+            using var db = InMemoryContextFactory.Create();
+            var languageBook = new CodeListDefinition { Name = "LANGUAGES", IsSystemRequired = true, CreatedBy = "seed" };
+            var custom = new CodeList { Definition = languageBook, Kod = "TT", Naziv = "Test", KreiraoKorisnik = "seed" };
+            var baseline = new CodeList { Definition = languageBook, Kod = "BS", Naziv = "Bosanski", KreiraoKorisnik = "seed" };
+            db.CodeLists.AddRange(custom, baseline);
+            await db.SaveChangesAsync();
+
+            var service = new CodeListService(db);
+            Assert.Equal(new[] { "codes.delete.default" }, await service.GetDeletionBlockers(baseline.ID, default));
+            Assert.Empty((await service.GetDeletionBlockers(custom.ID, default))!);
+            Assert.True((await service.Delete(custom.ID, "admin")).IsSuccessful);
+            Assert.True(await db.CodeListDefinitions.AnyAsync(row => row.Id == languageBook.Id));
         }
 
         [Fact]

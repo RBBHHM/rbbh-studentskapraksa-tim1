@@ -89,7 +89,7 @@ namespace IntegrationTests.Tests
         }
 
         [SkippableFact]
-        public async Task FullCrudFlow_CreateReadUpdateSoftDelete_WorksThroughDatabase()
+        public async Task FullCrudFlow_CreateReadUpdateDelete_WorksThroughDatabase()
         {
             Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
             await _fixture.ResetAsync();
@@ -109,19 +109,13 @@ namespace IntegrationTests.Tests
             var updateResult = await NewController().Update(id, new UpdateCodeListDTO { Naziv = "Kratkoročni limit" });
             updateResult.Result.Should().BeOfType<OkObjectResult>();
 
-            // DELETE (soft-delete)
+            // DELETE
             var deleteResult = await NewController().Delete(id);
             deleteResult.Result.Should().BeOfType<OkObjectResult>();
 
-            // Provjera u bazi: zapis i dalje postoji, naziv je ažuriran, a Aktivan = false.
-            // Koristimo IgnoreQueryFilters() jer CodeList ima globalni filter Aktivan,
-            // pa bi soft-obrisani (neaktivni) zapis inače bio odfiltriran.
             await using var ctx = _fixture.CreateContext();
             var row = await ctx.CodeLists.IgnoreQueryFilters().FirstOrDefaultAsync(x => x.ID == id);
-            row.Should().NotBeNull();
-            row!.Naziv.Should().Be("Kratkoročni limit");
-            row.IzmijenioKorisnik.Should().Be("integration-tester");
-            row.Aktivan.Should().BeFalse();
+            row.Should().BeNull();
         }
 
         [SkippableFact]
@@ -134,7 +128,7 @@ namespace IntegrationTests.Tests
             await NewController().Create(new CreateCodeListDTO { Kategorija = Kategorija, Kod = "A", Naziv = "Aktivan" });
             var bDto = ((CodeListResponseDTO)((CreatedAtActionResult)(await NewController()
                 .Create(new CreateCodeListDTO { Kategorija = Kategorija, Kod = "B", Naziv = "Neaktivan" })).Result!).Value!);
-            await NewController().Delete(bDto.ID); // soft-delete -> Aktivan = false
+            await NewController().Update(bDto.ID, new UpdateCodeListDTO { Naziv = "Neaktivan", Aktivan = false });
 
             // Act
             var result = await NewReferenceController().GetDropdown(Kategorija);

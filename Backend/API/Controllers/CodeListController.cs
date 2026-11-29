@@ -210,7 +210,7 @@ public partial class CodeListController(ICodeListService codeListService, Connec
     [HttpGet("{kategorija}")]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<object>> GetAll([FromRoute] string kategorija, int page = 1, int? pageSize = null, string? search = null)
+    public async Task<ActionResult<object>> GetAll([FromRoute] string kategorija, int page = 1, int? pageSize = null, string? search = null, bool exactLanguage = false)
     {
         if (string.IsNullOrWhiteSpace(kategorija))
             return BadRequest(BackendMessages.Message("validation.codelist.category.required"));
@@ -223,7 +223,9 @@ public partial class CodeListController(ICodeListService codeListService, Connec
         if (kategorija.Equals("LANGUAGE_PACKS", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToUpperInvariant();
-            query = query.Where(row => row.Localization != null &&
+            query = exactLanguage
+                ? query.Where(row => row.Localization != null && row.Localization.LanguageCode == term)
+                : query.Where(row => row.Localization != null &&
                 ((row.Localization.ResourceKey != null && row.Localization.ResourceKey.ToUpper().Contains(term)) ||
                  (row.Localization.LanguageCode != null && row.Localization.LanguageCode.ToUpper().Contains(term)) ||
                  (row.Localization.ResourceLabel != null && row.Localization.ResourceLabel.ToUpper().Contains(term))));
@@ -366,8 +368,16 @@ public partial class CodeListController(ICodeListService codeListService, Connec
         });
     }
 
+    [HttpGet("{id:int}/deletion-blockers")]
+    [Authorize(Policy = ApplicationPolicies.AdministrationWrite)]
+    public async Task<IActionResult> GetDeletionBlockers(int id, CancellationToken ct)
+    {
+        var items = await _codeListService.GetDeletionBlockers(id, ct);
+        return items is null ? NotFound() : Ok(new { items });
+    }
+
     /// <summary>
-    /// PL-37: Briše vrijednost šifarnika (soft-delete).
+    /// PL-37: Trajno briše pojedinačnu vrijednost šifarnika.
     /// Ako je vrijednost u upotrebi, vraća HTTP 400 s upozorenjem — ne briše.
     /// </summary>
     [HttpDelete("{id:int}")]

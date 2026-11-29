@@ -34,7 +34,7 @@ test("real categories/history and native definition/value forms remain accessibl
   await page.getByRole("button", { name: "Nova vrijednost", exact: true }).click(); await settled(page.getByRole("dialog"));
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
-test("custom definition controls create, edit, CSV headers and soft-delete", async ({ page, request }) => {
+test("custom definition controls create, edit, CSV headers and permanent deletion", async ({ page, request }) => {
   await visit(page);
   await page.getByRole("button", { name: "Novi šifrarnik", exact: true }).click();
   let dialog = page.getByRole("dialog");
@@ -81,10 +81,10 @@ test("custom definition controls create, edit, CSV headers and soft-delete", asy
   await expect(row).toContainText("Druga poruka");
 
   await row.getByRole("button", { name: "Obriši vrijednost" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Obriši", exact: true }).click();
-  await expect(row).toContainText("Neaktivan");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Deaktiviraj i obriši", exact: true }).click();
+  await expect(row).toHaveCount(0);
   const state = await (await request.get("/__fixtures/codes-state", { headers })).json();
-  expect(state.values.find((item: any) => item.kategorija === "NATIVE_CODES")).toMatchObject({ aktivan: false });
+  expect(state.values.find((item: any) => item.kategorija === "NATIVE_CODES")).toBeUndefined();
 
   await page.locator("#code-file").setInputFiles({
     name: "typed.csv", mimeType: "text/csv", buffer: Buffer.from("Napomena,Količina\nIspravan red,17\nNeispravan red,abc"),
@@ -154,8 +154,11 @@ test("validation blocks requests and duplicate code remains an authoritative bac
 test("referenced value and entire category deletion are rejected with no data/audit change", async ({ page, request }) => {
   await request.post("/__fixtures/legal-existing", { headers }); await visit(page, "OSNOV_POVEZANOSTI");
   const before = await (await request.get("/__fixtures/codes-state", { headers })).json();
-  await page.getByRole("button", { name: "Obriši vrijednost", exact: true }).click(); await page.getByRole("alertdialog").getByRole("button", { name: "Obriši", exact: true }).click();
-  await expect(page.getByText(/Brisanje je odbijeno:/)).toBeVisible(); await page.getByRole("button", { name: "Pokušaj ponovo", exact: true }).click();
+  await page.getByRole("button", { name: "Obriši vrijednost", exact: true }).click();
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation.getByText(/Pravna lica koriste ovu vrijednost/)).toBeVisible();
+  await expect(confirmation.getByRole("button", { name: "Deaktiviraj i obriši" })).toBeDisabled();
+  await confirmation.getByRole("button", { name: "Odustani" }).click();
   await page.getByRole("button", { name: "Obriši šifrarnik", exact: true }).click(); await page.getByRole("alertdialog").getByRole("button", { name: "Obriši", exact: true }).click(); await expect(page.getByText(/Brisanje je odbijeno:/)).toBeVisible();
   expect(await (await request.get("/__fixtures/codes-state", { headers })).json()).toEqual(before);
 });
@@ -287,4 +290,24 @@ test("codebook search and value pagination reach records outside the initial pag
   await expect(page.getByRole("row", { name: /Value 50/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Sljedeća stranica", exact: true }).click();
   await expect(page.getByRole("row", { name: /Value 50/ })).toBeVisible();
+});
+
+test("a custom language can be deleted after removing its listed translation", async ({ page, request }) => {
+  expect((await request.post("/__fixtures/localization-french", { headers })).status()).toBe(204);
+  await visit(page, "LANGUAGES");
+  const french = page.getByRole("row").filter({ hasText: "Français" });
+  await french.getByRole("button", { name: "Obriši vrijednost" }).click();
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation.getByText(/Jezik ima prijevode/)).toBeVisible();
+  await confirmation.getByRole("button", { name: "Otvori prijevode ovog jezika" }).click();
+  const translation = page.getByRole("row").filter({ hasText: "Mes notifications" });
+  await translation.getByRole("button", { name: "Obriši vrijednost" }).click();
+  await confirmation.getByRole("button", { name: "Deaktiviraj i obriši" }).click();
+  await expect(translation).toHaveCount(0);
+  await page.getByRole("button", { name: "Svi šifrarnici" }).click();
+  await page.getByRole("button", { name: "LANGUAGES", exact: true }).click();
+  await french.getByRole("button", { name: "Obriši vrijednost" }).click();
+  await confirmation.getByRole("button", { name: "Deaktiviraj i obriši" }).click();
+  await expect(french).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: "Bosanski" })).toBeVisible();
 });

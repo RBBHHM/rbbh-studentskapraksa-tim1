@@ -721,3 +721,26 @@ h1[tabindex="-1"]:focus, h1:focus-visible { outline: none; }
   @keyframes role-delete-ready-in { from { opacity: 0; transform: translateY(.3rem); } to { opacity: 1; transform: translateY(0); } }
 }
 @media (max-width: 40rem) { .role-transfer-list li { grid-template-columns: minmax(0, 1fr); } }
+
+.rbi-dialog.codebook-delete-dialog {
+    width: min(32rem, calc(100vw - 2rem));
+    padding: clamp(1.25rem, 5vw, 2rem);
+    gap: 1.25rem;
+    border-radius: var(--radii-lg);
+}
+.codebook-delete-dialog .rbi-modal__header { text-align: start; }
+.codebook-delete-dialog .rbi-modal__description { line-height: 1.5; }
+.codebook-delete-dialog .rbi-modal__body { display: grid; gap: 1rem; }
+.codebook-delete-target {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .875rem 1rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radii-sm);
+    background: var(--surface-subtle);
+    overflow-wrap: anywhere;
+}
+.codebook-delete-target small { display: block; margin-block-start: .2rem; color: var(--text-secondary); }
+.codebook-delete-reasons ul { padding-inline-start: 1.25rem; margin-block: .45rem .75rem; }
