@@ -3,7 +3,6 @@
 @using RBI.Localization
 @using RBI.DesignSystem.Components.Forms
 @inject RbiCultureCatalog Cultures
-@inject RuntimeResources Resources
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
@@ -21,14 +20,20 @@
 
 @code {
     [Parameter] public string Id { get; set; } = "app-culture";
-    private IEnumerable<string> EnabledCultures => Cultures.SupportedCultures.Where(culture =>
-        Resources.Languages is null || culture == _culture || FindLanguage(culture) is not null);
-    private RuntimeLanguage? FindLanguage(string culture) => Resources.Languages?.FirstOrDefault(language =>
-        language.Code.Equals(CultureInfo.GetCultureInfo(culture).TwoLetterISOLanguageName, StringComparison.OrdinalIgnoreCase));
+    [Parameter] public IReadOnlyList<RuntimeLanguage>? Languages { get; set; }
+
+    private IEnumerable<string> EnabledCultures => Languages is null
+        ? Cultures.SupportedCultures
+        : Cultures.SupportedCultures.Where(culture => Languages.Any(language =>
+                language.Code.Equals(culture, StringComparison.OrdinalIgnoreCase)))
+            .Concat(Languages.Select(language => language.Code.ToLowerInvariant()).Where(RuntimeCultures.IsKnown))
+            .Append(_culture).Distinct(StringComparer.OrdinalIgnoreCase);
     private string LanguageName(string culture)
     {
         var info = CultureInfo.GetCultureInfo(culture);
-        return FindLanguage(culture)?.Name ?? info.TextInfo.ToTitleCase(info.NativeName);
+        return Languages?.FirstOrDefault(language =>
+            language.Code.Equals(info.Name, StringComparison.OrdinalIgnoreCase))?.Name
+            ?? info.TextInfo.ToTitleCase(info.NativeName);
     }
     private string _culture = CultureInfo.CurrentUICulture.Name;
     private bool _submit;

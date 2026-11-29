@@ -13,37 +13,37 @@ namespace RBBH.ConnectedParties.API.Controllers;
 [Authorize(Policy = ApplicationPolicies.AdministrationRead)]
 public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
 {
-    private static readonly Dictionary<string, string> ActionDisplayNames = new()
-    {
-        ["INSERT"]          = "Unos",
-        ["UPDATE"]          = "Izmjena",
-        ["DELETE"]          = "Brisanje",
-        ["VERIFY"]          = "Verifikacija",
-        ["CREATE"]          = "Kreiranje korisnika",
-        ["DEACTIVATE"]      = "Deaktivacija korisnika",
-        ["REACTIVATE"]      = "Reaktivacija korisnika",
-        ["ROLE_ASSIGN"]     = "Dodjela role",
-        ["ROLE_REMOVE"]     = "Uklanjanje role",
-        ["ROLE_CATALOG_CREATE"] = "Kreiranje role",
-        ["ROLE_CATALOG_UPDATE"] = "Izmjena role",
-        ["LOCALIZATION_UPDATE"] = "Izmjena prijevoda",
-        ["ROLE_CATALOG_DELETE"] = "Brisanje role",
-        ["ADMIN_TRANSFER"]  = "Prenos admin prava",
-        ["CODELIST_ADD"]    = "Dodavanje šifarnika",
-        ["CODELIST_UPDATE"] = "Izmjena šifarnika",
-        ["CODELIST_DELETE"] = "Brisanje šifarnika",
-        ["PERIOD_LOCK"]                = "Zaključavanje perioda",
-        ["PERIOD_UNLOCK"]              = "Otključavanje perioda",
-        ["UNLOCK_REQUEST"]             = "Zahtjev za otključavanje",
-        ["UNLOCK_REQUEST_REJECTED"]    = "Odbijanje zahtjeva",
-        ["UNLOCK_REQUEST_NEEDS_INFO"]  = "Zahtjev za informacije",
-        ["IMPORT"]                     = "Uvoz podataka",
-        ["EXPORT"]                     = "Izvoz podataka",
-        ["GENERATE"]                   = "Generisanje izvještaja",
-        ["WORK_AUTH_INSERT"]           = "Dodjela ovlaštenja",
-        ["WORK_AUTH_UPDATE"]           = "Izmjena ovlaštenja",
-        ["WORK_AUTH_DELETE"]           = "Uklanjanje ovlaštenja"
-    };
+    private static readonly string[] ActionCodes =
+    [
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "VERIFY",
+        "CREATE",
+        "DEACTIVATE",
+        "REACTIVATE",
+        "ROLE_ASSIGN",
+        "ROLE_REMOVE",
+        "ROLE_CATALOG_CREATE",
+        "ROLE_CATALOG_UPDATE",
+        "LOCALIZATION_UPDATE",
+        "ROLE_CATALOG_DELETE",
+        "ADMIN_TRANSFER",
+        "CODELIST_ADD",
+        "CODELIST_UPDATE",
+        "CODELIST_DELETE",
+        "PERIOD_LOCK",
+        "PERIOD_UNLOCK",
+        "UNLOCK_REQUEST",
+        "UNLOCK_REQUEST_REJECTED",
+        "UNLOCK_REQUEST_NEEDS_INFO",
+        "IMPORT",
+        "EXPORT",
+        "GENERATE",
+        "WORK_AUTH_INSERT",
+        "WORK_AUTH_UPDATE",
+        "WORK_AUTH_DELETE",
+    ];
 
     [HttpGet]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
@@ -60,7 +60,8 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
     {
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 200);
-        var english = Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
+        var language = Request.Headers.AcceptLanguage.ToString();
+        var english = language.StartsWith("en", StringComparison.OrdinalIgnoreCase);
         var query = db.AuditLogs.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(tableName))
@@ -81,8 +82,8 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
         {
             var term = search.Trim().ToUpperInvariant();
             var numericId = long.TryParse(term, out var id) ? (long?)id : null;
-            var actions = ActionDisplayNames.Keys.Where(key =>
-                ActionDisplayName(key, english).Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var actions = ActionCodes.Where(key =>
+                ActionDisplayName(key, language).Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
             query = query.Where(log => log.Username.ToUpper().Contains(term) ||
                 log.Action.ToUpper().Contains(term) || actions.Contains(log.Action) ||
                 log.TableName.ToUpper().Contains(term) || (numericId.HasValue && log.Id == numericId.Value) ||
@@ -113,9 +114,9 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
                 id            = l.Id,
                 tableName     = l.TableName,
                 action        = l.Action,
-                actionDisplay = ActionDisplayName(l.Action, english),
-                areaDisplay   = AreaDisplayName(l.TableName, english),
-                changeSummary = includeSummary ? BuildChangeSummary(oldValues, newValues, english) : null,
+                actionDisplay = ActionDisplayName(l.Action, language),
+                areaDisplay   = AreaDisplayName(l.TableName, language),
+                changeSummary = includeSummary ? BuildChangeSummary(oldValues, newValues, language) : null,
                 oldValues,
                 newValues,
                 username      = l.Username,
@@ -228,44 +229,35 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
         }
     }
 
-    private static string ActionDisplayName(string action, bool english)
+    private static string ActionDisplayName(string action, string language)
     {
+        var key = "audit.action." + action.ToLowerInvariant().Replace('_', '.');
         var fallback = System.Globalization.CultureInfo.InvariantCulture.TextInfo
             .ToTitleCase(action.Replace('_', ' ').ToLowerInvariant());
-        if (!english) return ActionDisplayNames.GetValueOrDefault(action, fallback);
-        return action switch
-        {
-            "INSERT" => "Create", "UPDATE" => "Update", "DELETE" => "Delete", "VERIFY" => "Verify",
-            "CREATE" => "Create user", "DEACTIVATE" => "Deactivate user", "REACTIVATE" => "Reactivate user",
-            "ROLE_CATALOG_CREATE" => "Create role", "ROLE_CATALOG_UPDATE" => "Update role",
-            "CODELIST_ADD" => "Create code list", "CODELIST_UPDATE" => "Update code list",
-            "CODELIST_DELETE" => "Delete code list", "LOCALIZATION_UPDATE" => "Update translations",
-            "WORK_AUTH_INSERT" => "Grant authorization", "WORK_AUTH_UPDATE" => "Update authorization",
-            "WORK_AUTH_DELETE" => "Revoke authorization",
-            "ROLE_ASSIGN" => "Assign access", "ROLE_REMOVE" => "Remove access", "ROLE_CATALOG_DELETE" => "Delete role", "IMPORT" => "Import data",
-            "EXPORT" => "Export data", "GENERATE" => "Generate report", "PERIOD_LOCK" => "Lock period", "PERIOD_UNLOCK" => "Unlock period",
-            "UNLOCK_REQUEST" => "Unlock request", "UNLOCK_REQUEST_REJECTED" => "Reject request",
-            "UNLOCK_REQUEST_NEEDS_INFO" => "Request more information", _ => fallback
-        };
+        return BackendMessages.Display(key, fallback, language);
     }
 
-    private static string AreaDisplayName(string tableName, bool english) => tableName switch
+    private static string AreaDisplayName(string tableName, string language)
     {
-        "RelatedPerson" => english ? "Individuals" : "Fizička lica",
-        "LegalEntity" => english ? "Legal entities" : "Pravna lica",
-        "Limit" or "Limiti" => english ? "Limits" : "Limiti",
-        "FamilyMember" => english ? "Individuals" : "Fizička lica",
-        "Role" => english ? "Roles" : "Role",
-        "AppUser" => english ? "Users" : "Korisnici",
-        "PeriodLock" or "UnlockRequest" => english ? "Period management" : "Upravljanje periodom",
-        "CodeList" => english ? "Code lists" : "Šifrarnici",
-        "Report" => english ? "Regulatory reports" : "Regulatorni izvještaji", _ => tableName
-    };
+        var key = tableName switch
+        {
+            "RelatedPerson" or "FamilyMember" => "audit.area.individuals",
+            "LegalEntity" => "audit.area.legal",
+            "Limit" or "Limiti" => "audit.area.limits",
+            "Role" => "audit.area.roles",
+            "AppUser" => "audit.area.users",
+            "PeriodLock" or "UnlockRequest" => "audit.area.period",
+            "CodeList" => "audit.area.codelists",
+            "Report" => "audit.area.reports",
+            _ => null
+        };
+        return key is null ? tableName : BackendMessages.Display(key, tableName, language);
+    }
 
-    private static string BuildChangeSummary(string? oldValues, string? newValues, bool english)
+    private static string BuildChangeSummary(string? oldValues, string? newValues, string language)
     {
         var value = string.IsNullOrWhiteSpace(newValues) ? oldValues : newValues;
-        if (string.IsNullOrWhiteSpace(value)) return english ? "No additional details." : "Nema dodatnih detalja.";
+        if (string.IsNullOrWhiteSpace(value)) return BackendMessages.Display("audit.summary.empty", "", language);
         try
         {
             using var document = System.Text.Json.JsonDocument.Parse(value);

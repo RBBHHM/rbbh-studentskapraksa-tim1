@@ -55,6 +55,31 @@ public sealed class LocalizationHttpTests : LocalizationFixture
         Assert.Equal("Pomoć", item.GetProperty("helper").GetString()); Assert.Equal("Unesite", item.GetProperty("placeholder").GetString());
         await InDatabase(async db => { Assert.Equal(2, await db.AuditLogs.CountAsync()); Assert.Equal("creator", (await db.CodeListDefinitions.SingleAsync(row => row.Name == "LANGUAGE_PACKS")).ModifiedBy); });
     }
+    [Fact]
+    public async Task MailUsesEditedCodebookLabelsAndEscapesThemAsText()
+    {
+        await Seed();
+        await InDatabase(async db =>
+        {
+            db.CodeLists.Add(new() { Kategorija = "LANGUAGES", Kod = "FR", Naziv = "Français", KreiraoKorisnik = "fixture" });
+            await db.SaveChangesAsync();
+        });
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.PutAsJsonAsync("/api/localization/resources/FR/mail.hr.badge",
+            new { label = "Message <RH>" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.PutAsJsonAsync("/api/localization/resources/FR/mail.hr.action",
+            new { label = "Ouvrir le registre" })).StatusCode);
+
+        await using var scope = App.Services.CreateAsyncScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<RuntimeLocalizationCatalog>();
+        var pack = await catalog.ForRequest("fr-FR", default);
+        Assert.Equal("FR", pack?.Language);
+        var html = RoleRequestMail.Build("hr", "Title", "Details", "https://example.test/app", null,
+            key => catalog.Display(key, pack));
+        Assert.Contains("Message &lt;RH&gt;", html);
+        Assert.Contains("Ouvrir le registre", html);
+        Assert.Contains("Registar povezanih lica", html);
+    }
+
     [Theory]
     [InlineData("BS", "Invalid_Key", "Text", 400)]
     [InlineData("XX", "valid.key", "Text", 400)]

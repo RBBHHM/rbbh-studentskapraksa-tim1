@@ -15,7 +15,11 @@ builder.Services.AddScoped<RuntimeResources>();
 builder.Services.AddScoped<NotificationState>();
 builder.Services.AddScoped<AppText>();
 builder.Services.AddScoped<FileDelivery>();
-builder.Services.AddRbiLocalization(options => options.DefaultCulture = "bs");
+builder.Services.AddRbiLocalization(options =>
+{
+    options.DefaultCulture = "bs";
+    options.RuntimeCultureValidator = RuntimeCultures.IsEnabledAsync;
+});
 // Local-development fallback only. Production must register the approved
 // shared IDistributedCache provider before AddRbiAuthentication.
 var identityConfigured = IdentityConfiguration.Resolve(builder.Configuration, builder.Environment);
@@ -41,8 +45,8 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.UseRbiLocalization();
 app.UseAuthentication();
+app.UseRbiLocalization();
 app.UseAuthorization();
 app.UseAntiforgery();
 app.MapStaticAssets();

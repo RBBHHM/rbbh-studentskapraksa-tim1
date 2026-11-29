@@ -25,17 +25,19 @@ public static class RbiLocalizationExtensions
         services.TryAddSingleton(provider => new RbiCultureCatalog(
             Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, RbiLocalizationDefaults.ResourceDirectory),
             provider.GetRequiredService<IOptions<RbiLocalizationOptions>>().Value.DefaultCulture));
-        services.AddOptions<RequestLocalizationOptions>().Configure<RbiCultureCatalog>((options, catalog) =>
+        services.AddOptions<RequestLocalizationOptions>().Configure<RbiCultureCatalog, IOptions<RbiLocalizationOptions>>((options, catalog, settings) =>
         {
-            var cultures = catalog.SupportedCultures.Select(System.Globalization.CultureInfo.GetCultureInfo).ToArray();
+            var validator = settings.Value.RuntimeCultureValidator;
+            var cultures = validator is null
+                ? catalog.SupportedCultures.Select(System.Globalization.CultureInfo.GetCultureInfo).ToArray()
+                : System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.AllCultures)
+                    .Where(culture => culture.Name.Length > 0).ToArray();
             options.SetDefaultCulture(catalog.DefaultCulture);
             options.SupportedCultures = cultures;
             options.SupportedUICultures = cultures;
-            options.RequestCultureProviders =
-            [
-                new CookieRequestCultureProvider(),
-                new AcceptLanguageHeaderRequestCultureProvider(),
-            ];
+            options.RequestCultureProviders = validator is null
+                ? [new CookieRequestCultureProvider(), new AcceptLanguageHeaderRequestCultureProvider()]
+                : [new CatalogCultureProvider(catalog, validator)];
         });
 
         services.TryAddSingleton(provider => new RbiStaticJsonLocalizationProvider(
@@ -71,7 +73,7 @@ public static class RbiLocalizationExtensions
 
         return endpoints.MapPost(
                 $"{RbiLocalizationDefaults.CultureEndpointPrefix}/{{culture}}",
-                async (HttpContext context, IAntiforgery antiforgery, RbiCultureCatalog catalog, string culture, string? returnUrl) =>
+                async (HttpContext context, IAntiforgery antiforgery, RbiCultureCatalog catalog, IOptions<RbiLocalizationOptions> options, string culture, string? returnUrl) =>
                 {
                     // This handler has no form-bound parameter: middleware
                     // metadata alone does not reject an invalid POST for it.
@@ -83,7 +85,10 @@ public static class RbiLocalizationExtensions
                         catch (AntiforgeryValidationException) { return Results.BadRequest(); }
                     }
                     var normalized = culture.Trim().ToLowerInvariant();
-                    if (!catalog.SupportedCultures.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                    var validator = options.Value.RuntimeCultureValidator;
+                    if (validator is null
+                        ? !catalog.SupportedCultures.Contains(normalized, StringComparer.OrdinalIgnoreCase)
+                        : !await validator(context, normalized))
                         return Results.BadRequest();
 
                     context.Response.Cookies.Append(

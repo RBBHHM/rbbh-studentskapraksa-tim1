@@ -17,13 +17,13 @@ public sealed class ModulesController : ControllerBase
 {
     private static readonly ModuleDefinition[] Modules =
     [
-        new("physical-persons", "Fizička lica", "/app/physical-persons", "person",
+        new("physical-persons", "audit.area.individuals", "/app/physical-persons", "person",
             ApplicationPermissions.PhysicalPersonsView),
-        new("legal-persons", "Pravna lica", "/app/legal-persons", "business",
+        new("legal-persons", "audit.area.legal", "/app/legal-persons", "business",
             ApplicationPermissions.LegalPersonsView),
-        new("limits", "Limiti", "/app/limits", "balance",
+        new("limits", "audit.area.limits", "/app/limits", "balance",
             ApplicationPermissions.LimitsView),
-        new("regulatory-reporting", "Regulatorna izvještavanja", "/app/reports", "chart",
+        new("regulatory-reporting", "modules.regulatory.reporting", "/app/reports", "chart",
             ApplicationPermissions.RegulatoryReportingView)
     ];
 
@@ -41,7 +41,7 @@ public sealed class ModulesController : ControllerBase
 
         var modules = Modules.Select(module => new ModuleDto(
             module.Key,
-            module.Name,
+            BackendMessages.Message(module.NameKey),
             module.Route,
             module.Icon,
             permissions.Contains(module.RequiredPermission)
@@ -55,4 +55,4 @@ public sealed record ModulesResponse(List<ModuleDto> Modules);
 
 public sealed record ModuleDto(string Key, string Name, string Route, string Icon, bool IsEnabled);
 
-internal sealed record ModuleDefinition(string Key, string Name, string Route, string Icon, string RequiredPermission);
+internal sealed record ModuleDefinition(string Key, string NameKey, string Route, string Icon, string RequiredPermission);

@@ -10,7 +10,7 @@ namespace RBBH.ConnectedParties.API.Controllers;
 public sealed class LocalizationController(RuntimeLocalizationCatalog catalog) : ControllerBase
 {
     [HttpGet("languages")]
-    public Task<object> Languages(CancellationToken ct) => catalog.Languages(ct);
+    public Task<RuntimeLanguageList> Languages(CancellationToken ct) => catalog.Languages(ct);
 
     [HttpGet("resources/{language}")]
     public async Task<RuntimeResourcePack> Resources(string language, CancellationToken ct)

@@ -228,7 +228,7 @@ public class LimitService(ConnectedPartiesDbContext dbContext, IHttpContextAcces
             }
             catch (RBBH.ConnectedParties.Exceptions.ValidationException error) { Failure(row, error.Field ?? "row", "validation.invalid", error.ErrorMessage); }
             catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
-            { Failure(row, "row", "import.invalid_row", "Provjerite format i vrijednosti polja."); }
+            { Failure(row, "row", "import.invalid_row", BackendMessages.Message("workbook.row.invalid.values")); }
         }
         var ids = pending.Select(item => item.Value.LegalEntityId).Distinct().ToArray();
         var existing = (await _dbContext.Limiti.AsNoTracking().Where(row => ids.Contains(row.LegalEntityId)).ToListAsync(ct)).Select(Key).ToHashSet();

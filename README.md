@@ -162,12 +162,18 @@ https://github.com/RBBHHM/rbbh-studentskapraksa-tim1/actions/runs/43021204873
 
 ## Localization and versioned Release Notes
 
-The frontend automatically offers **Bosanski, English and Deutsch**. The migration
-`20261111184500_SeedFrontendLanguagePackResources` inserts **608 text keys for
-each language** (BS/EN/DE) into the existing language-codebook tables without
-overwriting business-edited strings. Apply the approved migration **before**
-starting a new release on a persistent SQL database. Administrators may update
-these records at runtime; the version change invalidates cached translations.
+Manage enabled languages in **LANGUAGES** and edit translations in
+**LANGUAGE_PACKS**. An enabled language with a supported two- or three-letter
+culture code appears in the application's language selector without adding a
+frontend JSON file. Missing entries fall back to the configured default
+language and then to packaged resources. The packaged translations support
+startup and API outages.
+
+Apply migration `20261129143000_LocalizeUserFacingBackendText` to seed the
+remaining frontend and backend display resources in BS, EN and DE. Existing
+entries are preserved. Background email uses `Localization__DefaultLanguage`
+and resolves its text when delivered. Workbook headers that identify import
+columns form part of the supported Excel formats.
 
 GitHub Actions registers one **PROD** release per push to `main`. Its version is
 the final commit SHA. The notes cover the push's full `before..after` range,
