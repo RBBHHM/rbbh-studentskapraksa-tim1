@@ -199,6 +199,13 @@ public partial class ConnectedPartiesDbContext(
         modelBuilder.Entity<Limit>().HasOne(row => row.Capital).WithMany().HasForeignKey(row => row.CapitalId).OnDelete(DeleteBehavior.Restrict);
         OnModelCreatingPartial(modelBuilder);
         ApplyDatabaseNames(modelBuilder);
+        // SQL triggers capture committed user lifecycle changes, including direct SQL.
+        if (Database.IsSqlServer())
+        {
+            modelBuilder.Entity<AppUser>().ToTable("APP_USERS", table => table.UseSqlOutputClause(false));
+            modelBuilder.Entity<UserRole>().ToTable("USER_ROLES", table => table.UseSqlOutputClause(false));
+            modelBuilder.Entity<RBBH.ConnectedParties.DL.Entities.Role.Role>().ToTable("ROLES", table => table.UseSqlOutputClause(false));
+        }
     }
 
     private static readonly JsonSerializerOptions ReadableAuditJson = new() { WriteIndented = true };

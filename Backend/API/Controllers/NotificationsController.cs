@@ -11,13 +11,25 @@ namespace RBBH.ConnectedParties.API.Controllers;
 [ApiController, Route("api/notifications"), Authorize(Policy = ApplicationPolicies.ApplicationAccess)]
 public sealed class NotificationsController(ConnectedPartiesDbContext db) : ControllerBase
 {
+    // Lifecycle notices belong to a local account, including before its provider subject is linked.
+    // The prefix is reserved and never matches a provider subject by itself.
+    private IQueryable<DL.Entities.Notifications.ApplicationNotification> OwnNotices()
+    {
+        var subject = AuthenticatedActor.RequireSubject(User);
+        var localId = AuthenticatedActor.ApplicationUserId(User);
+        var account = localId.HasValue ? "app-user:" + localId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+        return db.Notifications.Where(row =>
+            (!row.EventKey.StartsWith("user-lifecycle:") && row.RecipientSubject == subject) ||
+            (localId.HasValue && row.EventKey.StartsWith("user-lifecycle:") && row.RecipientSubject == account &&
+                row.TitleKey != "notifications.user.deleted.title"));
+    }
+
     [HttpGet]
     public async Task<object> List([FromQuery] int page = 1, [FromQuery] int pageSize = 20,
         [FromQuery] bool unreadOnly = false, CancellationToken ct = default)
     {
-        var subject = AuthenticatedActor.RequireSubject(User);
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.Notifications.AsNoTracking().Where(row => row.RecipientSubject == subject);
+        var query = OwnNotices().AsNoTracking();
         var unreadCount = await query.CountAsync(row => row.ReadAt == null, ct);
         if (unreadOnly) query = query.Where(row => row.ReadAt == null);
         var total = unreadOnly ? unreadCount : await query.CountAsync(ct);
@@ -30,16 +42,14 @@ public sealed class NotificationsController(ConnectedPartiesDbContext db) : Cont
     [HttpGet("unread-count")]
     public async Task<object> UnreadCount(CancellationToken ct)
     {
-        var subject = AuthenticatedActor.RequireSubject(User);
-        var unreadCount = await db.Notifications.CountAsync(row => row.RecipientSubject == subject && row.ReadAt == null, ct);
+        var unreadCount = await OwnNotices().CountAsync(row => row.ReadAt == null, ct);
         return new { unreadCount };
     }
 
     [HttpPost("{id:long}/read")]
     public async Task<IActionResult> MarkRead(long id, CancellationToken ct)
     {
-        var subject = AuthenticatedActor.RequireSubject(User);
-        var row = await db.Notifications.SingleOrDefaultAsync(row => row.Id == id && row.RecipientSubject == subject, ct);
+        var row = await OwnNotices().SingleOrDefaultAsync(row => row.Id == id, ct);
         if (row is null) return NotFound();
         row.ReadAt ??= DateTime.UtcNow;
         await db.SaveChangesAsync(ct);

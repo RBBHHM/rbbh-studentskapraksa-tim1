@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using RBBH.ConnectedParties.BL.Services;
 
 namespace RBBH.ConnectedParties.Services;
@@ -14,8 +15,10 @@ public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes, ILog
                 try
                 {
                     await using var scope = scopes.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(stoppingToken);
                     var db = scope.ServiceProvider.GetRequiredService<DL.Persistence.ConnectedPartiesDbContext>();
+                    if (db.Database.IsSqlServer())
+                        await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices", stoppingToken);
+                    await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(stoppingToken);
                     await new HrRelationshipNotices(db).StageExpiredAsync(DateTime.UtcNow.Date, stoppingToken);
                     var backlog = await BackgroundOperationsMetrics.ObserveBacklog(db, stoppingToken);
                     if (backlog.Exhausted > 0)

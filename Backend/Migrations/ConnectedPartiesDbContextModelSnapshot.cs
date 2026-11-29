@@ -1298,6 +1298,7 @@ namespace RBBH.ConnectedParties.Migrations
 
                     b.ToTable("ROLES", t =>
                         {
+                            t.UseSqlOutputClause(false);
                             t.HasCheckConstraint("CK_Roles_Name_Trimmed", "DATALENGTH([NAME]) = DATALENGTH(LTRIM(RTRIM([NAME])))");
                         });
                 });
@@ -1375,7 +1376,7 @@ namespace RBBH.ConnectedParties.Migrations
                     b.HasIndex("UserId", "RoleId")
                         .IsUnique();
 
-                    b.ToTable("USER_ROLES");
+                    b.ToTable("USER_ROLES", t => t.UseSqlOutputClause(false));
                 });
 
             modelBuilder.Entity("RBBH.ConnectedParties.DL.Entities.Sifarnici.CodeList", b =>
@@ -1924,6 +1925,7 @@ namespace RBBH.ConnectedParties.Migrations
 
                     b.ToTable("APP_USERS", t =>
                         {
+                            t.UseSqlOutputClause(false);
                             t.HasCheckConstraint("CK_AppUsers_Email_Trimmed", "DATALENGTH([EMAIL]) = DATALENGTH(LTRIM(RTRIM([EMAIL])))");
 
                             t.HasCheckConstraint("CK_AppUsers_Username_Trimmed", "DATALENGTH([USERNAME]) = DATALENGTH(LTRIM(RTRIM([USERNAME])))");
