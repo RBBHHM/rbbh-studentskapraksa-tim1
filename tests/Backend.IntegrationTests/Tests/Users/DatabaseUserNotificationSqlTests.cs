@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using RBBH.ConnectedParties.BL.Services;
@@ -105,5 +107,48 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
             It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(4));
         var afterDeletion = await owner.GetFromJsonAsync<JsonElement>("/api/notifications");
         Assert.Equal(0, afterDeletion.GetProperty("total").GetInt32());
+    }
+
+    [SqlServerFact]
+    public async Task UpgradeWithExistingRolelessAccountAndRemoveLastRoleUsesEmptyJson()
+    {
+        const string subject = "roleless-upgrade";
+        const string email = subject + "@example.test";
+        var role = await Role(ApplicationAccessRoles.LegalPersons);
+        await InDatabase(async db =>
+        {
+            // Reproduce an upgrade from the schema immediately before SQL notice capture.
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261129203000_AddUserAccountNotices");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.APP_USERS (ID, KEYCLOAK_ID, LOGIN_CONFIRMED, USERNAME, FIRST_NAME, LAST_NAME,
+                    EMAIL, IS_ACTIVE, CREATED_AT, CREATED_BY)
+                VALUES (NEXT VALUE FOR dbo.AppUsersIdSequence, {subject}, 1, {subject}, N'SQL', N'Fixture',
+                    {email}, 1, SYSUTCDATETIME(), N'test')
+                """);
+            var userId = await db.AppUsers.Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
+            await migrator.MigrateAsync();
+
+            async Task<string> RoleJson() => await db.Database.SqlQuery<string>(
+                $"SELECT ROLE_JSON AS [Value] FROM dbo.USER_NOTICE_ROLE_STATE WHERE USER_ID = {userId}").SingleAsync();
+            Assert.Equal("[]", await RoleJson());
+            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            Assert.False(await db.Notifications.AnyAsync(n => n.RecipientEmail == email));
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT dbo.USER_ROLES (ID, USER_ID, ROLE_ID, IS_ACTIVE, CREATED_AT, CREATED_BY)
+                VALUES (NEXT VALUE FOR dbo.UserRolesIdSequence, {userId}, {role}, 1, SYSUTCDATETIME(), N'test')
+                """);
+            Assert.NotEqual("[]", await RoleJson());
+            await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.USER_ROLES WHERE USER_ID = {userId}");
+            Assert.Equal("[]", await RoleJson());
+            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+
+            var notices = await db.Notifications.Where(n => n.RecipientEmail == email).ToListAsync();
+            Assert.Equal(2, notices.Count);
+            Assert.Single(notices, n => n.TitleKey == "notifications.account.roles.assigned.title");
+            Assert.Single(notices, n => n.TitleKey == "notifications.account.roles.removed.title");
+        });
     }
 }

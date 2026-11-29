@@ -41,10 +41,10 @@ public sealed class TrackDatabaseUserNotifications : Migration
             );
             -- Existing accounts are the baseline, not new registrations.
             INSERT dbo.USER_NOTICE_ROLE_STATE (USER_ID, ROLE_JSON)
-            SELECT u.ID, (SELECT r.ID AS id, r.NAME AS name
+            SELECT u.ID, COALESCE((SELECT r.ID AS id, r.NAME AS name
                 FROM dbo.USER_ROLES ur JOIN dbo.ROLES r ON r.ID = ur.ROLE_ID
                 WHERE ur.USER_ID = u.ID AND ur.IS_ACTIVE = 1 AND r.IS_ACTIVE = 1 AND r.NAME <> N'gost'
-                ORDER BY r.ID FOR JSON PATH)
+                ORDER BY r.ID FOR JSON PATH), N'[]')
             FROM dbo.APP_USERS u;
             """);
 
@@ -61,14 +61,14 @@ public sealed class TrackDatabaseUserNotifications : Migration
                 );
                 INSERT @changes
                 SELECT u.ID, u.EMAIL, u.FIRST_NAME, s.ROLE_JSON,
-                    currentRoles.ROLE_JSON, COALESCE(currentNames.ROLE_NAMES, N'—')
+                    currentRoles.ROLE_JSON, COALESCE(currentNames.ROLE_NAMES, N'')
                 FROM OPENJSON(@ids) WITH (id bigint '$.id') ids
                 JOIN dbo.APP_USERS u ON u.ID = ids.id
                 JOIN dbo.USER_NOTICE_ROLE_STATE s WITH (UPDLOCK, HOLDLOCK) ON s.USER_ID = u.ID
-                CROSS APPLY (SELECT (SELECT r.ID AS id, r.NAME AS name
+                CROSS APPLY (SELECT COALESCE((SELECT r.ID AS id, r.NAME AS name
                     FROM dbo.USER_ROLES ur JOIN dbo.ROLES r ON r.ID = ur.ROLE_ID
                     WHERE ur.USER_ID = u.ID AND ur.IS_ACTIVE = 1 AND r.IS_ACTIVE = 1 AND r.NAME <> N'gost'
-                    ORDER BY r.ID FOR JSON PATH) AS ROLE_JSON) currentRoles
+                    ORDER BY r.ID FOR JSON PATH), N'[]') AS ROLE_JSON) currentRoles
                 CROSS APPLY (SELECT STRING_AGG(CONVERT(nvarchar(max), r.NAME), N', ')
                     WITHIN GROUP (ORDER BY r.NAME, r.ID) AS ROLE_NAMES
                     FROM dbo.USER_ROLES ur JOIN dbo.ROLES r ON r.ID = ur.ROLE_ID
@@ -138,7 +138,7 @@ public sealed class TrackDatabaseUserNotifications : Migration
                 SET NOCOUNT ON;
                 DECLARE @ids nvarchar(max) = (SELECT USER_ID AS id
                     FROM (SELECT USER_ID FROM inserted UNION SELECT USER_ID FROM deleted) affected FOR JSON PATH);
-                EXEC dbo.CaptureUserRoleNotices @ids;
+                IF @ids IS NOT NULL AND @ids <> N'[]' EXEC dbo.CaptureUserRoleNotices @ids;
             END
             """);
 
