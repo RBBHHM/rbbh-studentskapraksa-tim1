@@ -14,3 +14,5 @@ static RBI.Localization.RbiLocalizationExtensions.AddRbiLocalization(this Micros
 static RBI.Localization.RbiLocalizationExtensions.AddRbiLocalization(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<RBI.Localization.RbiLocalizationOptions!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static RBI.Localization.RbiLocalizationExtensions.MapRbiLocalizationEndpoints(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder! endpoints) -> Microsoft.AspNetCore.Builder.IEndpointConventionBuilder!
 static RBI.Localization.RbiLocalizationExtensions.UseRbiLocalization(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+RBI.Localization.RbiLocalizationOptions.RuntimeCultureValidator.get -> System.Func<Microsoft.AspNetCore.Http.HttpContext!, string!, System.Threading.Tasks.Task<bool>!>?
+RBI.Localization.RbiLocalizationOptions.RuntimeCultureValidator.set -> void

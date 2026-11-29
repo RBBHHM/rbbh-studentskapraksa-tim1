@@ -46,4 +46,7 @@ public sealed class RbiLocalizationOptions
 {
     /// <summary>Gets or sets the fallback culture. Its resource must cover the application's complete key set.</summary>
     public string DefaultCulture { get; set; } = "bs";
+
+    /// <summary>Checks whether a culture is enabled by the application's runtime catalog.</summary>
+    public Func<Microsoft.AspNetCore.Http.HttpContext, string, Task<bool>>? RuntimeCultureValidator { get; set; }
 }

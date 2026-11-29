@@ -16,7 +16,7 @@ public class EmailLogController(
     [HttpGet]
     public IActionResult Get([FromQuery] string? audience = null)
     {
-        var english = Request.Headers.AcceptLanguage.ToString().StartsWith("en", StringComparison.OrdinalIgnoreCase);
+        var language = Request.Headers.AcceptLanguage.ToString();
         var provider = (configuration.GetSection("Email").Get<EmailSettings>() ?? new()).IsEmpty ? "demo" : "httpapi";
 
         IReadOnlyList<RBBH.ConnectedParties.BL.Services.EmailLogEntry> emails = [];
@@ -42,14 +42,14 @@ public class EmailLogController(
                 htmlBody  = e.HtmlBody,
                 sentAt    = e.SentAt,
                 audience  = e.Audience,
-                purpose   = e.Audience switch
+                purpose = BackendMessages.Display(e.Audience switch
                 {
-                    "administrators" => english ? "Administrator notice about a request or period change" : "Obavijest administratorima o zahtjevu ili promjeni perioda",
-                    "requester" => english ? "Response to the request submitter" : "Povratna informacija podnosiocu zahtjeva",
-                    "broadcast" => english ? "Period lock/unlock notice to all users" : "Obavijest svim korisnicima o zaključavanju/otključavanju perioda",
-                    _ => english ? "Business notification" : "Poslovna obavijest"
-                },
-                deliveryStatus = english ? "Recorded" : "Evidentirano",
+                    "administrators" => "mail.log.administrators",
+                    "requester" => "mail.log.requester",
+                    "broadcast" => "mail.log.broadcast",
+                    _ => "mail.log.application"
+                }, "", language),
+                deliveryStatus = BackendMessages.Display("mail.log.recorded", "", language),
                 requestId = e.RequestId
             })
         });

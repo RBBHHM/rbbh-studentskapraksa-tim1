@@ -17,6 +17,8 @@ public sealed class RuntimeLocalizationOptions
     public string DefaultLanguage { get; set; } = "BS";
 }
 
+public sealed record RuntimeLanguage(string Code, string Name);
+public sealed record RuntimeLanguageList(IReadOnlyList<RuntimeLanguage> Items);
 public sealed record RuntimeResource(string ResourceKey, string Label, string? Helper, string? Placeholder, string? ContextInfo = null);
 public sealed record RuntimeResourcePack(string Language, string FallbackLanguage, string Version, IReadOnlyList<RuntimeResource> Items)
 {
@@ -38,13 +40,13 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
     private RuntimeLocalizationOptions Settings => options.Value;
     public string DefaultLanguage => Settings.DefaultLanguage.Trim().ToUpperInvariant();
 
-    public async Task<object> Languages(CancellationToken ct)
+    public async Task<RuntimeLanguageList> Languages(CancellationToken ct)
     {
         var rows = await db.CodeLists.AsNoTracking().Where(row => row.Definition!.Name == Settings.LanguagesCodebook &&
                 row.Definition!.IsActive)
             .OrderBy(row => row.Kod)
-            .Select(row => new { row.Kod, row.Naziv, row.Localization!.LanguageCode, row.Localization!.ResourceKey }).ToListAsync(ct);
-        return new { items = rows.Select(row => new { code = row.LanguageCode ?? row.Kod, name = row.ResourceKey ?? row.Naziv }) };
+            .Select(row => new RuntimeLanguage(row.Localization!.LanguageCode ?? row.Kod, row.Localization!.ResourceKey ?? row.Naziv)).ToListAsync(ct);
+        return new RuntimeLanguageList(rows);
     }
 
     private Task<bool> Supported(string language, CancellationToken ct) => db.CodeLists.AsNoTracking().AnyAsync(row =>
@@ -102,19 +104,22 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
 
     public async Task<RuntimeResourcePack?> ForRequest(string? header, CancellationToken ct)
     {
-        var language = (header?.Length <= 256 ? header : null)?.Split(',')[0].Split(';')[0].Split('-')[0].Trim().ToUpperInvariant() ?? DefaultLanguage;
-        if (string.IsNullOrEmpty(language)) language = DefaultLanguage;
-        try { return await Resources(language, ct); }
-        catch (BusinessRuleException error) when (error.Code == "localization.language_unavailable")
+        var requested = (header?.Length <= 256 ? header : null)?.Split(',')[0].Split(';')[0].Trim().ToUpperInvariant();
+        var neutral = requested?.Split('-')[0];
+        foreach (var language in new[] { requested, neutral, DefaultLanguage }.Where(item => !string.IsNullOrEmpty(item)).Distinct())
         {
-            if (language == DefaultLanguage) return null;
-            try { return await Resources(DefaultLanguage, ct); }
-            catch (BusinessRuleException fallback) when (fallback.Code == "localization.language_unavailable") { return null; }
+            try { return await Resources(language!, ct); }
+            catch (BusinessRuleException error) when (error.Code == "localization.language_unavailable") { }
         }
+        return null;
     }
 
     public async Task<string> Text(string key, string? requestedLanguage, CancellationToken ct) =>
         Text(key, await ForRequest(requestedLanguage, ct));
+
+    internal string Display(string key, RuntimeResourcePack? pack) =>
+        pack is not null && pack.ByKey.TryGetValue(key, out var resource)
+            ? resource.Label : BackendMessages.Display(key, key, pack?.Language ?? DefaultLanguage);
 
     internal string Text(string key, RuntimeResourcePack? pack)
     {

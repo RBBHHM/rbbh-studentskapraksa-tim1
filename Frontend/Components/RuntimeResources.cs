@@ -21,7 +21,7 @@ public sealed class RuntimeResources(ILocalizationApi api)
     /// <summary>Loads (or refreshes) the pack for the current UI culture. Failures keep the previous values and retry later.</summary>
     public async Task EnsureAsync(CancellationToken token = default, bool force = false)
     {
-        var culture = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToUpperInvariant();
+        var culture = CultureInfo.CurrentUICulture.Name.ToUpperInvariant();
         var age = DateTime.UtcNow - _loadedAt;
         if (!force && culture == _culture && age < (_failed ? Retry : Fresh)) return;
         await Task.WhenAll(RefreshLanguagesAsync(token), RefreshResourcesAsync(culture, token));

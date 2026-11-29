@@ -60,3 +60,14 @@ test("the bell shows the unread count on other pages and opens the inbox", async
   await bell(page).click(); await expect(page).toHaveURL(/\/app\/notifications$/);
   await expect(page.locator("nav a[href='/app/notifications']")).toHaveCount(0); // not a sidebar entry
 });
+
+test("a language added in the codebook is selectable without a static JSON file", async ({ page, request }) => {
+  expect((await request.post("/__fixtures/localization-french", { headers })).status()).toBe(204);
+  await page.goto("/app/notifications"); await interactive(page);
+  await chooseLanguage(page, "fr");
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  await expect(page.getByRole("heading", { name: "Mes notifications", exact: true })).toBeVisible();
+  await expect(page.getByText("Odobrena rola FL.", { exact: true })).toBeVisible();
+  await page.reload(); await interactive(page);
+  await expect(page.getByRole("heading", { name: "Mes notifications", exact: true })).toBeVisible();
+});

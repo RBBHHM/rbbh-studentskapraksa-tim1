@@ -183,7 +183,7 @@ public partial class LegalEntityService
             {
                 result.Failed++;
                 result.Errors.Add(BackendMessages.Message("workbook.row.unreadable", row));
-                result.Details.Add(new(row, "row", "import.invalid_row", "Provjerite format i vrijednosti polja."));
+                result.Details.Add(new(row, "row", "import.invalid_row", BackendMessages.Message("workbook.row.invalid.values")));
                 _logger.LogWarning("Legal import row could not be read. Row {Row}. FailureType {FailureType}", row, exception.GetType().Name);
             }
         }
