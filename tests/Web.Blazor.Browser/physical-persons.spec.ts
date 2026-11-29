@@ -302,3 +302,17 @@ test("physical registry pages and tree selector reach records beyond the initial
   await expect(page.getByRole("row", { name: /Person 30/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Person 00/ })).toHaveCount(0);
 });
+
+test("expiry filter shows today's and the next 14 days' records in urgency order", async ({ page, request }) => {
+  const headers = { "X-Fixture-Control": "true" };
+  expect((await request.post("/__fixtures/expiring-individuals", { headers })).status()).toBe(204);
+  await page.goto("/app/physical-persons"); await interactive(page);
+  const filter = page.getByRole("button", { name: "Ističe u narednih 14 dana" });
+  await filter.click();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("columnheader", { name: "Datum do" })).toBeVisible();
+  const names = page.locator(".registry-persons-table tbody tr td:nth-child(2)");
+  await expect(names).toHaveText(["First", "Next", "Latest"]);
+  await filter.click();
+  await expect(names).toContainText(["Expired"]);
+});

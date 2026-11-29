@@ -1,0 +1,25 @@
+name: Preview release notes on development
+
+on:
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release rules
+        run: python3 -B -m unittest discover -s scripts/release-notes
+      - name: Generate local UAT and PROD examples
+        run: |
+          python3 -B scripts/release-notes/preview.py release-preview
+          cat release-preview/development.md release-preview/uat.md release-preview/prod.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes-preview
+          path: release-preview

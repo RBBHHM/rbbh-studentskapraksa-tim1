@@ -306,6 +306,10 @@ public sealed class LocalizeUserFacingBackendText : Migration
             (N'DE', N'legal.gcc-required', N'Wählen Sie eine GCC aus der Bankquelle aus.'),
             (N'DE', N'legal.gcc-not-found', N'Die ausgewählte GCC ist nicht mehr verfügbar. Suchen Sie erneut und wählen Sie eine GCC aus.'),
             (N'DE', N'legal.bank-ambiguous', N'Die Bankquelle enthält widersprüchliche Daten zur selben Kunden- oder GCC-Nummer. Klären Sie die Daten vor dem Speichern mit der Bank.');
+            INSERT @labels VALUES
+            (N'BS', N'person.expiring-soon', N'Ističe u narednih 14 dana'),
+            (N'EN', N'person.expiring-soon', N'Expires within 14 days'),
+            (N'DE', N'person.expiring-soon', N'Läuft innerhalb von 14 Tagen ab');
             INSERT dbo.CODELIST_VALUES (DEFINITION_ID, ID1, ID12, ID13, ID14, ID15, ID16, ID17, CREATED_BY, CREATED_AT)
             SELECT @packs, 1, seed.LanguageCode, seed.ResourceKey, N'Application', N'', seed.Label, N'', 'migration', SYSUTCDATETIME()
             FROM @labels AS seed WHERE NOT EXISTS (

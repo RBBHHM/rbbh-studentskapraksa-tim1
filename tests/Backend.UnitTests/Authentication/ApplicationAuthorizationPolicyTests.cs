@@ -27,14 +27,26 @@ public sealed class ApplicationAuthorizationPolicyTests
             ApplicationPolicies.PhysicalPersonsRead,
             ApplicationPolicies.LegalPersonsRead,
             ApplicationPolicies.CapitalRead,
-            ApplicationPolicies.LimitsRead,
-            ApplicationPolicies.CodeListsRead);
+            ApplicationPolicies.LimitsRead);
         await AssertDenied(guest,
             ApplicationPolicies.PhysicalPersonsCreate,
             ApplicationPolicies.LegalPersonsEdit,
             ApplicationPolicies.CapitalDelete,
             ApplicationPolicies.LimitsCreate,
+            ApplicationPolicies.CodeListsRead,
             ApplicationPolicies.AdministrationRead);
+    }
+
+    [Fact]
+    public async Task ItAdminNeedsAnExplicitCodeListGrant()
+    {
+        var principal = PrincipalFor(ApplicationAccessRoles.ItAdmin);
+        await AssertAllowed(principal, ApplicationPolicies.ReleaseNotesWrite);
+        await AssertDenied(principal, ApplicationPolicies.CodeListsRead);
+
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim("permission", ApplicationPermissions.CodeListsView));
+        await AssertAllowed(principal, ApplicationPolicies.CodeListsRead);
+        await AssertDenied(principal, ApplicationPolicies.AdministrationRead, ApplicationPolicies.AdministrationWrite);
     }
 
     [Theory]

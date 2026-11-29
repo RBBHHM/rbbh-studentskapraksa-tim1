@@ -77,8 +77,8 @@ public class RelatedPersonController(
         => Ok(await _relatedPersonService.CheckDuplicateIdentity(jmbg, passportNumber, fbaId, excludeId));
 
     [HttpGet("page")]
-    public Task<BL.Services.ReferencePage<RelatedPersonSummaryDTO>> Page(CancellationToken ct, string? search = null, int page = 1, int pageSize = 20) =>
-        _relatedPersonService.Page(search, page, pageSize, ct);
+    public Task<BL.Services.ReferencePage<RelatedPersonSummaryDTO>> Page(CancellationToken ct, string? search = null, int page = 1, int pageSize = 20, bool expiringSoon = false) =>
+        _relatedPersonService.Page(search, page, pageSize, ct, expiringSoon);
 
     [HttpGet("export")]
     public async Task<IActionResult> Export()

@@ -126,3 +126,12 @@ test("tab icon is the approved bank mark and loads", async ({ page, request }) =
   expect((await request.get("/" + href)).status()).toBe(200);
   expect((await request.get("/favicon.ico")).status()).not.toBe(200);
 });
+
+test("the desktop header displays the full application name without ellipsis", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await visit(page, "/app");
+  const title = page.locator(".app-brand__product");
+  await expect(title).toHaveText("RBBH Registar povezanih lica");
+  await expect(title).toBeVisible();
+  expect(await title.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+});

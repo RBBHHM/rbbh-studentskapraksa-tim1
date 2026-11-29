@@ -33,13 +33,19 @@ else
     @if ((_canCreate || _canEdit || _canDelete) && _periodLocked) { <RbiAlert Title="@T[_periodError ?? "errors.locked"]" /> }
     @if (!_delete && _action is null && _actionError is not null) { <div role="alert" class="app-toast app-toast--danger"><RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_actionError]" /></div> }
     @if (_notice is not null) { <div role="status" class="app-toast"><RbiAlert Tone="RbiAlertTone.Success" Title="@T.Format(_notice, _noticeCount)" /></div> }
-    <div class="registry-controls"><RegistrySearch Id="physical-search" @bind-Value="_search" @bind-Value:after="SearchAsync" /></div>
+    <div class="registry-controls">
+        <RegistrySearch Id="physical-search" @bind-Value="_search" @bind-Value:after="SearchAsync" />
+        <RbiButton Variant="@(_expiringSoon ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)"
+                   aria-pressed="@(_expiringSoon ? "true" : "false")" OnClick="ToggleExpiringAsync">
+            @T["person.expiring-soon"]
+        </RbiButton>
+    </div>
     <div class="registry-surface">
-    @if (_peoplePage.Items.Count == 0) { <RegistryEmpty Body="@T[string.IsNullOrWhiteSpace(_search) ? "state.empty-body" : "state.no-match"]" /> }
+    @if (_peoplePage.Items.Count == 0) { <RegistryEmpty Body="@T[!_expiringSoon && string.IsNullOrWhiteSpace(_search) ? "state.empty-body" : "state.no-match"]" /> }
     else
     {
         <RbiTable AccessibleLabel="@T["person.title"]" Class="registry-table registry-persons-table">
-            <thead><tr><th scope="col" class="registry-center">@T["person.type"]</th><th scope="col">@T["person.first-name"]</th><th scope="col">@T["person.last-name"]</th><th scope="col" class="registry-center">@T["person.residency"]</th><th scope="col">@T["person.jmbg"]</th><th scope="col">@T["person.passport"]</th><th scope="col">@T["person.basis"]</th><th scope="col" class="registry-center">@T["common.status"]</th>@if (_canEdit || _canDelete) { <th scope="col" class="registry-center registry-actions-cell">@T["common.actions"]</th> }</tr></thead>
+            <thead><tr><th scope="col" class="registry-center">@T["person.type"]</th><th scope="col">@T["person.first-name"]</th><th scope="col">@T["person.last-name"]</th><th scope="col" class="registry-center">@T["person.residency"]</th><th scope="col">@T["person.jmbg"]</th><th scope="col">@T["person.passport"]</th><th scope="col">@T["person.basis"]</th>@if (_expiringSoon) { <th scope="col">@T["person.to"]</th> }<th scope="col" class="registry-center">@T["common.status"]</th>@if (_canEdit || _canDelete) { <th scope="col" class="registry-center registry-actions-cell">@T["common.actions"]</th> }</tr></thead>
             <tbody>
                 @foreach (var person in _peoplePage.Items)
                 {
@@ -48,6 +54,7 @@ else
                         <td>@person.FirstName</td><td>@person.LastName</td>
                         <td class="registry-center"><Indicator Kind="@(person.Residency == 1 ? "resident" : "nonresident")" Label="@T[person.Residency == 1 ? "person.resident" : "person.nonresident"]" /></td>
                         <td>@Dash(person.Jmbg)</td><td>@Dash(person.PassportNumber)</td><td>@Dash(person.RelationBasis)</td>
+                        @if (_expiringSoon) { <td>@(person.DateTo?.ToString("d", System.Globalization.CultureInfo.CurrentCulture))</td> }
                         <td class="registry-center"><Indicator Kind="@person.StatusLabel.ToLowerInvariant()" Label="@T[$"status.{person.StatusLabel.ToLowerInvariant()}"]" /></td>
                         @if (_canEdit || _canDelete)
                         {
@@ -154,6 +161,7 @@ else
     private Guid _fileKey = Guid.NewGuid();
     private ImportResult? _importResult;
     private int _noticeCount;
+    private bool _expiringSoon;
     private string? _search, _error, _notice, _actionError, _importError;
     private string? _periodError;
     private bool _periodLocked = true;
@@ -187,7 +195,7 @@ else
             _people = [];
             _peopleOptionPage = 0;
             _peopleOptionTotal = 0;
-            if (_peoplePage.Page == 1 && string.IsNullOrWhiteSpace(_search))
+            if (_peoplePage.Page == 1 && !_expiringSoon && string.IsNullOrWhiteSpace(_search))
                 ApplyPeopleOptions(_peoplePage);
             else
                 await LoadMorePeopleAsync();
@@ -227,6 +235,12 @@ else
         catch (RegistryApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound) { }
     }
 
+    private Task ToggleExpiringAsync()
+    {
+        _expiringSoon = !_expiringSoon;
+        return LoadPageAsync(1);
+    }
+
     private Task SearchAsync() => LoadPageAsync(1, debounce: true);
     private Task ChangePageAsync(int page) => LoadPageAsync(page);
 
@@ -234,12 +248,13 @@ else
     {
         if (_disposed) return;
         var search = _search;
+        var expiringSoon = _expiringSoon;
         _refreshing = true;
         await _pageRequest.RunAsync(_token, debounce, async token =>
         {
-            var result = await Api.PageAsync(page, search, token);
+            var result = await Api.PageAsync(page, search, token, expiringSoon);
             var lastPage = Math.Max(1, (int)Math.Ceiling(result.Total / (double)result.PageSize));
-            if (page > lastPage) result = await Api.PageAsync(lastPage, search, token);
+            if (page > lastPage) result = await Api.PageAsync(lastPage, search, token, expiringSoon);
             token.ThrowIfCancellationRequested();
             _peoplePage = result;
             _error = null;

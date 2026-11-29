@@ -12,8 +12,7 @@ public static class RolePermissionMatrix
                 ApplicationPermissions.CapitalView,
                 ApplicationPermissions.LimitsView,
                 ApplicationPermissions.RegulatoryReportingView,
-                ApplicationPermissions.RegulatoryReportingExport,
-                ApplicationPermissions.CodeListsView
+                ApplicationPermissions.RegulatoryReportingExport
             ],
             [ApplicationAccessRoles.PhysicalPersons] =
             [

@@ -223,6 +223,7 @@ internal static partial class BrowserHostProgram
                             database.AuditRequests = 0; database.ForgeAdmin = false;
                             database.MutationAttempts = 0;
                             await SeedAsync(backend, user); break;
+                        case "/__fixtures/custom-code-lists-view":
                         case "/__fixtures/custom-admin-view":
                         case "/__fixtures/custom-admin-manage":
                         case "/__fixtures/custom-period-view":
@@ -243,6 +244,7 @@ internal static partial class BrowserHostProgram
 
                             string[] codes = context.Request.Path.Value switch
                             {
+                                "/__fixtures/custom-code-lists-view" => [ApplicationPermissions.CodeListsView],
                                 "/__fixtures/custom-period-view" => [ApplicationPermissions.PeriodLockView],
                                 "/__fixtures/custom-period-manage" => [ApplicationPermissions.PeriodLockManage],
                                 "/__fixtures/custom-admin-manage" => [ApplicationPermissions.AdministrationView, ApplicationPermissions.AdministrationManage],
@@ -416,6 +418,23 @@ internal static partial class BrowserHostProgram
                             }
                             break;
                         case "/__fixtures/forge-provider-admin": database.ForgeAdmin = true; break;
+                        case "/__fixtures/expiring-individuals":
+                        {
+                            await using var scope = backend.Services.CreateAsyncScope();
+                            var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
+                            foreach (var (name, days) in new (string, int?)[] {
+                                ("Latest", 14), ("First", 0), ("Next", 2), ("Expired", -1), ("Outside", 15), ("OpenEnded", null) })
+                            {
+                                db.RelatedPersons.Add(new RBBH.ConnectedParties.DL.Entities.RelatedPersons.RelatedPerson
+                                {
+                                    FirstName = name, LastName = "Expiry fixture", IsActive = true,
+                                    DateTo = days is int offset ? DateTime.UtcNow.Date.AddDays(offset) : null,
+                                    CreatedBy = "fixture", RelationBasis = "ZOB-2-V-5"
+                                });
+                            }
+                            await db.SaveChangesAsync();
+                            break;
+                        }
                         case "/__fixtures/tracked-release":
                         {
                             await using var scope = backend.Services.CreateAsyncScope();
@@ -423,6 +442,9 @@ internal static partial class BrowserHostProgram
                             var sha = new string('a', 40);
                             await releases.RegisterAsync(new("uat", "v1.2.3", sha, null, DateTimeOffset.UtcNow,
                                 [new(sha, "Improve search\n\nFull explanation")]), context.RequestAborted);
+                            var prodSha = new string('b', 40);
+                            await releases.RegisterAsync(new("prod", prodSha, prodSha, sha, DateTimeOffset.UtcNow,
+                                [new(prodSha, "Improve navigation\n\nFull production explanation")]), context.RequestAborted);
                             break;
                         }
                         case "/__fixtures/audit-existing":

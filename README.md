@@ -241,3 +241,9 @@ tables in Actions. These checks complement the feature-specific tests.
 
 ## Requirements and coverage
 `docs/POPRAVKE.txt` and the project specification list the requirements. The backend wire contract is `docs/BACKEND-FRONTEND-CONTRACT-FINAL.md` (handoff: `docs/INTEGRATION-HANDOFF-CODEX.md`, evidence: `docs/BACKEND-FINALIZATION.md`, audit: `docs/BACKEND-INDEPENDENT-AUDIT.md`). Publication and credential-rotation requirements are in `docs/BACKEND-RELEASE-PUBLICATION.md`. [docs/FRONTEND-COVERAGE.md](docs/FRONTEND-COVERAGE.md) records the status of each one (VERIFIED with test evidence, PARTIAL, BLOCKED with the needed contract, OPEN).
+
+Regular changes are made on `development`. The **Preview release notes on development**
+workflow tests the UAT and PROD rules with an isolated Git history. Its job summary and
+`release-notes-preview` artifact show sample notes, commit messages and payloads. The
+preview uses no release credentials and never sends notes to an environment. Promote
+the tested commit to `release-vX.Y.Z` with a matching tag for UAT and to `main` for PROD.

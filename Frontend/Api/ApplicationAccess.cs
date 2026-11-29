@@ -11,6 +11,9 @@ public static class ApplicationAccess
     public static bool CanViewPeriodLock(ApplicationProfile profile) =>
         CanManagePeriodLock(profile) || profile.Permissions.Contains("PERIOD_LOCK_VIEW", StringComparer.Ordinal);
 
+    public static bool CanViewCodeLists(ApplicationProfile profile) =>
+        profile.Permissions.Contains("CODE_LISTS_VIEW", StringComparer.Ordinal);
+
     public static bool CanViewAdministration(ApplicationProfile profile) =>
         profile.Permissions.Contains("ADMINISTRATION_VIEW", StringComparer.Ordinal);
 

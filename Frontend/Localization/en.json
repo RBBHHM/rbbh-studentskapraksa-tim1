@@ -65,6 +65,7 @@
     "person.malus": "Malus & Clawback",
     "person.no-family": "No family members",
     "person.from": "Date from",
+    "person.expiring-soon": "Expires within 14 days",
     "person.to": "Date to",
     "person.employee": "Employee",
     "person.family": "Family member",

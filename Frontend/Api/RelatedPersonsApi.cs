@@ -44,7 +44,7 @@ public sealed record PeoplePage(IReadOnlyList<RelatedPerson> Items, int Total, i
 public interface IRelatedPersonsApi
 {
     Task<IReadOnlyList<RelatedPerson>> ListAsync(CancellationToken token = default);
-    Task<PeoplePage> PageAsync(int page, string? search, CancellationToken token = default);
+    Task<PeoplePage> PageAsync(int page, string? search, CancellationToken token = default, bool expiringSoon = false);
     Task<RelatedPerson> GetAsync(long id, CancellationToken token = default);
     Task<IReadOnlyList<PersonTreeNode>> TreeAsync(long id, CancellationToken token = default);
     Task<DuplicateIdentity> CheckDuplicateAsync(string field, string value, long? excludeId, CancellationToken token = default);
@@ -60,8 +60,8 @@ public sealed class RelatedPersonsApi(IRbiApiFileTransport transport) : IRelated
 {
     public async Task<IReadOnlyList<RelatedPerson>> ListAsync(CancellationToken token = default) =>
         Value(await transport.GetAsync<List<RelatedPerson>>("api/related-persons/detailed", token), token);
-    public async Task<PeoplePage> PageAsync(int page, string? search, CancellationToken token = default) =>
-        Value(await transport.GetAsync<PeoplePage>($"api/related-persons/page?page={page}&pageSize=30&search={Uri.EscapeDataString(search?.Trim() ?? "")}", token), token);
+    public async Task<PeoplePage> PageAsync(int page, string? search, CancellationToken token = default, bool expiringSoon = false) =>
+        Value(await transport.GetAsync<PeoplePage>($"api/related-persons/page?page={page}&pageSize=30&search={Uri.EscapeDataString(search?.Trim() ?? "")}&expiringSoon={(expiringSoon ? "true" : "false")}", token), token);
     public async Task<RelatedPerson> GetAsync(long id, CancellationToken token = default) =>
         Value(await transport.GetAsync<RelatedPerson>($"api/related-persons/{id:D}", token), token);
     public async Task<IReadOnlyList<PersonTreeNode>> TreeAsync(long id, CancellationToken token = default) =>
@@ -107,7 +107,7 @@ internal sealed class UnconfiguredRelatedPersonsApi : IRelatedPersonsApi
 {
     private static Task<T> Unavailable<T>() => Task.FromException<T>(new RegistryApiException());
     public Task<IReadOnlyList<RelatedPerson>> ListAsync(CancellationToken token = default) => Unavailable<IReadOnlyList<RelatedPerson>>();
-    public Task<PeoplePage> PageAsync(int page, string? search, CancellationToken token = default) => Unavailable<PeoplePage>();
+    public Task<PeoplePage> PageAsync(int page, string? search, CancellationToken token = default, bool expiringSoon = false) => Unavailable<PeoplePage>();
     public Task<RelatedPerson> GetAsync(long id, CancellationToken token = default) => Unavailable<RelatedPerson>();
     public Task<IReadOnlyList<PersonTreeNode>> TreeAsync(long id, CancellationToken token = default) => Unavailable<IReadOnlyList<PersonTreeNode>>();
     public Task<DuplicateIdentity> CheckDuplicateAsync(string field, string value, long? excludeId, CancellationToken token = default) => Unavailable<DuplicateIdentity>();

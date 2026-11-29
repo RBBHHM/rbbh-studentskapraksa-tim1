@@ -20,7 +20,7 @@ test("release notes are available to every authenticated role with UAT and PROD 
 });
 
 test("a release link opens the selected version and allows administrators to save a comment", async ({ page, request }) => {
-  test.skip(process.env.BROWSER_FIXTURE_ROLE !== "admin", "Requires a release notes editor");
+  test.skip(process.env.BROWSER_FIXTURE_ROLE !== "admin" && process.env.BROWSER_FIXTURE_ROLE !== "IT_ADMIN", "Requires a release notes editor");
   expect((await request.post("/__fixtures/tracked-release", { headers })).status()).toBe(204);
   await page.goto("/app/release-notes?environment=uat&version=v1.2.3");
   await interactive(page);
@@ -33,4 +33,13 @@ test("a release link opens the selected version and allows administrators to sav
   await expect(dialog.getByText("Komentar sačuvan.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Uredi komentar")).toHaveValue("Provjerena promjena pretrage.");
+});
+
+test("a tracked PROD link previews the commit and its full message", async ({ page, request }) => {
+  expect((await request.post("/__fixtures/tracked-release", { headers })).status()).toBe(204);
+  await page.goto("/app/release-notes?environment=prod&version=" + "b".repeat(40));
+  await interactive(page);
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("summary").click();
+  await expect(dialog.getByText(/Full production explanation/)).toBeVisible();
 });
