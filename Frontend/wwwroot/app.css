@@ -688,7 +688,7 @@ h1[tabindex="-1"]:focus, h1:focus-visible { outline: none; }
 .codebook-schema-description { margin-block-start: var(--space-2); }
 .registry-codes-table { min-width: 37rem; table-layout: fixed; }
 .registry-codes-table th, .registry-codes-table td,
-.registry-codes-table td:not(:nth-child(3)) { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.registry-codes-table td:not(:nth-child(3)) { white-space: normal; overflow-wrap: anywhere; text-align: center; vertical-align: middle; }
 .registry-codes-table:has(th:nth-child(7)) { min-width: 67rem; }
 .codebook-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .75rem; margin: 0; }
 .codebook-column { border: 1px solid var(--border-subtle); border-radius: .5rem; padding: .75rem; overflow-wrap: anywhere; }
