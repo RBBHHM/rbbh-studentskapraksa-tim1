@@ -50,7 +50,8 @@ else
                 @if (_canWrite)
                 {
                     <td class="registry-actions-cell"><div class="registry-row-actions">
-                        <RbiButton Disabled="@(_busy || _refreshing || IsSelf(user))" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["users.roles-change"]" title="@T["users.roles-change"]" OnClick="() => Edit(user)"><AppIcon Name="AppIconName.UserCog" /></RbiButton>
+                        <RbiButton Disabled="@(_busy || _refreshing)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["users.edit"]" title="@T["users.edit"]" OnClick="() => Edit(user)"><RbiIcon Name="RbiIconName.Pencil" /></RbiButton>
+                        <RbiButton Disabled="@(_busy || _refreshing || IsSelf(user))" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["users.roles-change"]" title="@T["users.roles-change"]" OnClick="() => Edit(user, rolesOnly: true)"><AppIcon Name="AppIconName.UserCog" /></RbiButton>
                         <RbiButton Disabled="@(_busy || _refreshing || (user.IsActive && IsSelf(user)))" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T[user.IsActive ? "users.deactivate" : "users.reactivate"]" title="@T[user.IsActive ? "users.deactivate" : "users.reactivate"]" OnClick="() => Confirm(user, false)"><AppIcon Name="AppIconName.Power" /></RbiButton>
                         <RbiButton Disabled="@(_busy || _refreshing || IsSelf(user))" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["users.delete"]" title="@T["users.delete"]" Class="registry-danger-icon" OnClick="() => Confirm(user, true)"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton>
                     </div>@if (IsSelf(user)) { <p class="app-visually-hidden">@T["users.self-protected"]</p> }</td>
@@ -67,8 +68,8 @@ else
 @if (_notice is not null) { <div @key="_noticeVersion" role="status" class="app-toast"><RbiAlert Tone="RbiAlertTone.Success" Title="@T[_notice]" /></div> }
 @if (_draft is { } draft)
 {
-    <RbiDialog Open Class="app-form-dialog app-form-dialog--md registry-users-dialog" Title="@T[draft.Id is null ? "users.create" : "users.roles-edit"]" CloseLabel="@T["common.close"]" Dismissible="@(!_busy)" OpenChanged="CloseEditor">
-        <DialogBody><UserForm @key="draft" Model="draft" Save="SaveAsync" Cancel="() => CloseEditor(false)" /></DialogBody>
+    <RbiDialog Open Class="app-form-dialog app-form-dialog--md registry-users-dialog" Title="@T[draft.Id is null ? "users.create" : _rolesOnly ? "users.roles-edit" : "users.edit"]" CloseLabel="@T["common.close"]" Dismissible="@(!_busy)" OpenChanged="CloseEditor">
+        <DialogBody><UserForm @key="draft" Model="draft" ShowProfile="@(!_rolesOnly)" ShowRoles="@(draft.Id is null || _rolesOnly)" Save="SaveAsync" Cancel="() => CloseEditor(false)" /></DialogBody>
     </RbiDialog>
 }
 @if (_target is { } target)
@@ -155,7 +156,13 @@ else
         finally { if (ReferenceEquals(_filterRequest, request)) _filterRequest = null; }
     }
 
-    private void Edit(ApplicationUser? user) { if (_canWrite && !_busy && !_refreshing && (user is null || !IsSelf(user))) _draft = UserDraft.From(user, _roles); }
+    private bool _rolesOnly;
+    private void Edit(ApplicationUser? user, bool rolesOnly = false)
+    {
+        if (!_canWrite || _busy || _refreshing || (rolesOnly && (user is null || IsSelf(user)))) return;
+        _rolesOnly = rolesOnly;
+        _draft = UserDraft.From(user, _roles);
+    }
     private void CloseEditor(bool open) { if (!open && !_busy) _draft = null; }
     private async Task<string?> SaveAsync(UserDraft draft)
     {
@@ -169,13 +176,23 @@ else
             if (draft.Id is { } id)
             {
                 var current = _result.Users.SingleOrDefault(user => user.Id == id);
-                if (current is null || IsSelf(current)) return "errors.forbidden";
-                if (draft.ProfileChanged && await Api.UpdateProfileAsync(id, draft.Username.Trim(), draft.FirstName.Trim(),
-                        draft.LastName.Trim(), draft.Email.Trim(), _token) is { } profileError)
-                    return profileError;
-                if (draft.RolesChanged(current) && await Api.UpdateRolesAsync(id, draft.SelectedRoles, _token) is { } roleError)
-                    return roleError;
-                _notice = "toast.user-role";
+                if (current is null || (_rolesOnly && IsSelf(current))) return "errors.forbidden";
+                if (_rolesOnly)
+                {
+                    if (draft.RolesChanged(current))
+                    {
+                        if (await Api.UpdateRolesAsync(id, draft.SelectedRoles, _token) is { } roleError)
+                            return roleError;
+                        _notice = "toast.user-role";
+                    }
+                }
+                else if (draft.ProfileChanged)
+                {
+                    if (await Api.UpdateProfileAsync(id, draft.Username.Trim(), draft.FirstName.Trim(),
+                            draft.LastName.Trim(), draft.Email.Trim(), _token) is { } profileError)
+                        return profileError;
+                    _notice = "toast.saved";
+                }
             }
             else
             {
