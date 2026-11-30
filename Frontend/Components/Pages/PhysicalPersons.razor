@@ -145,7 +145,25 @@ else
         {
             @if (result.Errors.Count > 0)
             {
-                <div class="app-result app-result--danger" role="status"><p><strong>@T["import.fix-title"]</strong></p><ol>@foreach (var error in result.Errors) { <li>@SafeImportError(error)</li> }</ol></div>
+                <div class="app-result app-result--danger" role="status">
+                    <p><strong>@T["import.fix-title"]</strong></p>
+                    <ol>
+                        @if (result.Details.Count > 0)
+                        {
+                            @foreach (var issue in result.Details.OrderBy(issue => issue.Row))
+                            {
+                                <li>@ImportFeedback.Format(issue, T)</li>
+                            }
+                        }
+                        else
+                        {
+                            @foreach (var error in result.Errors)
+                            {
+                                <li>@error</li>
+                            }
+                        }
+                    </ol>
+                </div>
             }
             else { <div class="app-result app-result--success" role="status">@T["import.success"]</div> }
         }
@@ -397,11 +415,6 @@ else
         catch (IOException) { _importError = "import.invalid-file"; }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _busy = false; }
-    }
-    private string SafeImportError(string error)
-    {
-        string[] columns = ["person.first-name", "person.last-name", "person.residency", "person.jmbg", "person.passport", "person.fba", "person.basis", "person.special-basis", "person.from", "person.to", "person.no-family", "person.connected-bank", "person.special-bank", "person.contract", "person.malus"];
-        return ImportFeedback.Format(error, T, columns);
     }
     public void Dispose() { _disposed = true; _lifetime.Cancel(); _treeRequest?.Cancel(); _treeRequest?.Dispose(); _lifetime.Dispose(); }
 }

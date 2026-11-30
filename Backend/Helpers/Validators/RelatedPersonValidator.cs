@@ -21,45 +21,47 @@ public static class RelatedPersonValidator
     /// </summary>
     public static string? ValidateIdentification(ResidencyType residency, string? jmbg, string? passportNumber, string? fbaId)
     {
-        if (!string.IsNullOrWhiteSpace(fbaId) && !System.Text.RegularExpressions.Regex.IsMatch(fbaId.Trim(), @"^[0-9]{1,10}$"))
-            return BackendMessages.Message("validation.registry.fba.digits");
-        if (!Enum.IsDefined(residency) || residency is not (ResidencyType.Resident or ResidencyType.NonResident))
-            return BackendMessages.Message("validation.person.residency.selection");
+        return IdentificationErrors(residency, jmbg, passportNumber, fbaId, requireBoth: false)
+            .Select(issue => issue.Message).FirstOrDefault();
+    }
 
-        if (residency == ResidencyType.Resident)
+    private static bool InvalidFba(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"^[0-9]{1,10}$");
+
+    private static IEnumerable<(string Field, string Message)> IdentificationErrors(
+        ResidencyType residency, string? jmbg, string? passportNumber, string? fbaId, bool requireBoth)
+    {
+        if (InvalidFba(fbaId))
+            yield return ("fbaId", BackendMessages.Message("validation.registry.fba.digits"));
+        if (residency is not (ResidencyType.Resident or ResidencyType.NonResident))
         {
-            if (string.IsNullOrWhiteSpace(jmbg))
-                return BackendMessages.Message("validation.person.jmbg.resident.required");
-
-            try
-            {
-                JMBGValidator.ValidateJMBG(jmbg);
-            }
-            catch (Exceptions.ValidationException ex)
-            {
-                return ex.ErrorMessage;
-            }
-        }
-        else // NonResident
-        {
-            if (string.IsNullOrWhiteSpace(passportNumber) && string.IsNullOrWhiteSpace(fbaId))
-                return BackendMessages.Message("validation.person.nonresident.identity");
-
-            // Ako je JMBG ipak unesen, mora biti validan
-            if (!string.IsNullOrWhiteSpace(jmbg))
-            {
-                try
-                {
-                    JMBGValidator.ValidateJMBG(jmbg);
-                }
-                catch (Exceptions.ValidationException ex)
-                {
-                    return ex.ErrorMessage;
-                }
-            }
+            yield return ("residency", BackendMessages.Message("validation.person.residency.selection"));
+            yield break;
         }
 
-        return null;
+        if (string.IsNullOrWhiteSpace(jmbg))
+        {
+            if (residency == ResidencyType.Resident)
+                yield return ("jmbg", BackendMessages.Message("validation.person.jmbg.resident.required"));
+        }
+        else
+        {
+            string? error = null;
+            try { JMBGValidator.ValidateJMBG(jmbg); }
+            catch (Exceptions.ValidationException exception) { error = exception.ErrorMessage; }
+            if (error is not null) yield return ("jmbg", error);
+        }
+
+        if (residency != ResidencyType.NonResident) yield break;
+        if (requireBoth)
+        {
+            if (string.IsNullOrWhiteSpace(passportNumber))
+                yield return ("passportNumber", BackendMessages.Message("validation.person.passport.required"));
+            if (string.IsNullOrWhiteSpace(fbaId))
+                yield return ("fbaId", BackendMessages.Message("validation.person.fba.required"));
+        }
+        else if (string.IsNullOrWhiteSpace(passportNumber) && string.IsNullOrWhiteSpace(fbaId))
+            yield return ("passportNumber", BackendMessages.Message("validation.person.nonresident.identity"));
     }
 
     /// <summary>
@@ -88,19 +90,27 @@ public static class RelatedPersonValidator
     /// <summary>
     /// Validira identifikacione podatke za DTO kreiranja povezanog fizičkog lica.
     /// </summary>
-    public static string? Validate(CreateRelatedPersonDTO dto)
+    public static string? Validate(CreateRelatedPersonDTO dto) =>
+        ValidateFields(dto).Select(issue => issue.Message).FirstOrDefault();
+
+    internal static IEnumerable<(string Field, string Message)> ValidateFields(CreateRelatedPersonDTO dto,
+        bool validateIdentity = true, bool validateStart = true, bool validateEnd = true,
+        bool validateStaff = true, bool validateLink = true)
     {
-        var personError = ValidatePersonFields(dto.FirstName, dto.LastName, dto.PassportNumber);
-        if (personError is not null) return personError;
-        var idError = ValidateIdentification(dto.Residency, dto.JMBG, dto.PassportNumber, dto.FBAId);
-        if (idError is not null) return idError;
+        foreach (var issue in PersonFieldErrors(dto.FirstName, dto.LastName, dto.PassportNumber))
+            yield return issue;
 
-        var nonResidentError = ValidateMainNonResident(dto.Residency, dto.PassportNumber, dto.FBAId);
-        if (nonResidentError is not null) return nonResidentError;
+        if (validateIdentity)
+        {
+            foreach (var issue in IdentificationErrors(dto.Residency, dto.JMBG, dto.PassportNumber, dto.FBAId, requireBoth: true))
+                yield return issue;
+        }
+        else if (InvalidFba(dto.FBAId))
+            yield return ("fbaId", BackendMessages.Message("validation.registry.fba.digits"));
 
-        return ValidateBusinessFields(dto.RelationBasis,
-            dto.SpecialRelationBasis, dto.IsIdentifiedStaff, dto.RelatedToPersonId,
-            dto.DateFrom, dto.DateTo);
+        foreach (var issue in BusinessFieldErrors(dto.RelationBasis, dto.SpecialRelationBasis, dto.IsIdentifiedStaff,
+                     dto.RelatedToPersonId, dto.DateFrom, dto.DateTo, validateStart, validateEnd, validateStaff, validateLink))
+            yield return issue;
     }
 
     /// <summary>
@@ -153,37 +163,56 @@ public static class RelatedPersonValidator
         return null;
     }
 
-    private static string? ValidatePersonFields(string? firstName, string? lastName, string? passportNumber)
+    private static string? ValidatePersonFields(string? firstName, string? lastName, string? passportNumber) =>
+        PersonFieldErrors(firstName, lastName, passportNumber).Select(issue => issue.Message).FirstOrDefault();
+
+    private static IEnumerable<(string Field, string Message)> PersonFieldErrors(
+        string? firstName, string? lastName, string? passportNumber)
     {
         const string personNamePattern = @"^[\p{L}][\p{L} '\-]{1,99}$";
-        if (string.IsNullOrWhiteSpace(firstName) || !System.Text.RegularExpressions.Regex.IsMatch(firstName.Trim(), personNamePattern))
-            return BackendMessages.Message("validation.person.first.name.format");
-        if (string.IsNullOrWhiteSpace(lastName) || !System.Text.RegularExpressions.Regex.IsMatch(lastName.Trim(), personNamePattern))
-            return BackendMessages.Message("validation.person.last.name.format");
+        if (string.IsNullOrWhiteSpace(firstName))
+            yield return ("firstName", BackendMessages.Message("validation.person.first.name.required"));
+        else if (!System.Text.RegularExpressions.Regex.IsMatch(firstName.Trim(), personNamePattern))
+            yield return ("firstName", BackendMessages.Message("validation.person.first.name.format"));
+        if (string.IsNullOrWhiteSpace(lastName))
+            yield return ("lastName", BackendMessages.Message("validation.person.last.name.required"));
+        else if (!System.Text.RegularExpressions.Regex.IsMatch(lastName.Trim(), personNamePattern))
+            yield return ("lastName", BackendMessages.Message("validation.person.last.name.format"));
         if (!string.IsNullOrWhiteSpace(passportNumber) && !System.Text.RegularExpressions.Regex.IsMatch(passportNumber.Trim(), @"^[A-Za-z0-9][A-Za-z0-9-]{4,19}$"))
-            return BackendMessages.Message("validation.person.passport.format");
-        return null;
+            yield return ("passportNumber", BackendMessages.Message("validation.person.passport.format"));
     }
 
-    private static string? ValidateBusinessFields(string? relationBasis,
+    private static string? ValidateBusinessFields(string? relationBasis, string? specialRelationBasis,
+        bool isIdentifiedStaff, long? relatedToPersonId, DateTime? dateFrom, DateTime? dateTo) =>
+        BusinessFieldErrors(relationBasis, specialRelationBasis, isIdentifiedStaff, relatedToPersonId, dateFrom, dateTo,
+            true, true, true, true).Select(issue => issue.Message).FirstOrDefault();
+
+    private static IEnumerable<(string Field, string Message)> BusinessFieldErrors(string? relationBasis,
         string? specialRelationBasis, bool isIdentifiedStaff, long? relatedToPersonId,
-        DateTime? dateFrom, DateTime? dateTo)
+        DateTime? dateFrom, DateTime? dateTo, bool validateStart, bool validateEnd, bool validateStaff, bool validateLink)
     {
-        if (relationBasis?.Length > 500 || specialRelationBasis?.Length > 500)
-            return BackendMessages.Message("validation.person.connection.bounds");
+        if (relationBasis?.Length > 500)
+            yield return ("relationBasis", BackendMessages.Message("validation.person.connection.bounds"));
+        if (specialRelationBasis?.Length > 500)
+            yield return ("specialRelationBasis", BackendMessages.Message("validation.person.connection.bounds"));
         if (string.IsNullOrWhiteSpace(relationBasis))
-            return BackendMessages.Message("validation.registry.connection.required");
+            yield return ("relationBasis", BackendMessages.Message("validation.registry.connection.required"));
         if (string.IsNullOrWhiteSpace(specialRelationBasis))
-            return BackendMessages.Message("validation.person.special.basis.required");
-        if (!IsImmediateFamily(specialRelationBasis) && !isIdentifiedStaff)
-            return BackendMessages.Message("validation.person.staff.required");
-        if (IsImmediateFamily(specialRelationBasis) && !relatedToPersonId.HasValue)
-            return BackendMessages.Message("validation.person.family.link.required");
-        if (!dateFrom.HasValue)
-            return BackendMessages.Message("validation.registry.start.required");
-        if (!dateTo.HasValue)
-            return BackendMessages.Message("validation.person.end.required");
-        return ValidateDateRange(dateFrom, dateTo);
+            yield return ("specialRelationBasis", BackendMessages.Message("validation.person.special.basis.required"));
+        else if (IsImmediateFamily(specialRelationBasis))
+        {
+            if (validateLink && !relatedToPersonId.HasValue)
+                yield return ("relatedToPersonId", BackendMessages.Message("validation.person.family.link.required"));
+        }
+        else if (validateStaff && !isIdentifiedStaff)
+            yield return ("isIdentifiedStaff", BackendMessages.Message("validation.person.staff.required"));
+
+        if (validateStart && !dateFrom.HasValue)
+            yield return ("dateFrom", BackendMessages.Message("validation.registry.start.required"));
+        if (validateEnd && !dateTo.HasValue)
+            yield return ("dateTo", BackendMessages.Message("validation.person.end.required"));
+        if (ValidateDateRange(dateFrom, dateTo) is { } dateError)
+            yield return ("dateTo", dateError);
     }
 
     public static bool IsImmediateFamily(string? value) =>

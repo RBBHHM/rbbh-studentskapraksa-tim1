@@ -176,6 +176,7 @@
     "import.empty-file": "Excel datoteka je prazna. Koristite propisani predložak.",
     "import.no-rows": "Datoteka nema redova podataka ispod zaglavlja.",
     "import.row-limit": "Datoteka ima {0} redova; dozvoljeno je najviše {1}.",
+    "import.row-detail": "Red {0}: {1}",
     "import.row-field-error": "Red {0}, {1}: {2}",
     "import.invalid-workbook": "Excel dokument nije prihvaćen. Provjerite format i ispravnost .xlsx datoteke.",
     "audit.title": "Audit evidencija",

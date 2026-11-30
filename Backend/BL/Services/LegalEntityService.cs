@@ -339,35 +339,52 @@ public partial class LegalEntityService : ILegalEntityService
         return group;
     }
 
-    private static void ValidateCreateDto(CreateLegalEntityDTO dto)
+    private static void ValidateCreateDto(CreateLegalEntityDTO dto, Action<string, Action>? check = null,
+        bool validateIdentity = true, bool validateStart = true)
     {
-        ValidateStoredFields(dto.Name, dto.MaticniBroj, dto.Matbroj, dto.BasisOfConnection);
-        if (dto.IsResident)
+        check ??= (_, validate) => validate();
+        check("name", () =>
         {
-            if (string.IsNullOrWhiteSpace(dto.TaxNumber))
-                throw new ValidationException("taxNumber", BackendMessages.Message("validation.registry.tax.resident.required"));
-
-            TaxNumberValidator.ValidateTaxNumber(dto.TaxNumber);
-        }
-        else
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                throw new ValidationException("name", BackendMessages.Message("validation.registry.name.required"));
+            if (dto.Name.Length > 100)
+                throw new ValidationException("name", BackendMessages.Message("validation.registry.name.length"));
+        });
+        check("basisOfConnection", () =>
         {
-            if (string.IsNullOrWhiteSpace(dto.FbaId))
-                throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.nonresident.required"));
-
-            if (dto.FbaId.Trim().Length > 10 || !dto.FbaId.Trim().All(char.IsAsciiDigit))
-                throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.digit.limit"));
+            if (string.IsNullOrWhiteSpace(dto.BasisOfConnection))
+                throw new ValidationException("basisOfConnection", BackendMessages.Message("validation.registry.connection.required"));
+            if (dto.BasisOfConnection.Length > 100)
+                throw new ValidationException("basisOfConnection", BackendMessages.Message("validation.registry.connection.length"));
+        });
+        check("maticniBroj", () => ValidateOptionalNumber(dto.MaticniBroj, "maticniBroj"));
+        check("matbroj", () => ValidateOptionalNumber(dto.Matbroj, "matbroj"));
+        if (validateIdentity)
+        {
+            if (dto.IsResident)
+                check("taxNumber", () =>
+                {
+                    if (string.IsNullOrWhiteSpace(dto.TaxNumber))
+                        throw new ValidationException("taxNumber", BackendMessages.Message("validation.registry.tax.resident.required"));
+                    TaxNumberValidator.ValidateTaxNumber(dto.TaxNumber);
+                });
+            else
+                check("fbaId", () =>
+                {
+                    if (string.IsNullOrWhiteSpace(dto.FbaId))
+                        throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.nonresident.required"));
+                    if (dto.FbaId.Trim().Length > 10 || !dto.FbaId.Trim().All(char.IsAsciiDigit))
+                        throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.digit.limit"));
+                });
         }
+        if (validateStart)
+            check("dateFrom", () => ValidateStartDate(dto.DateFrom));
 
-        if (string.IsNullOrWhiteSpace(dto.Name))
-            throw new ValidationException("name", BackendMessages.Message("validation.registry.name.required"));
-
-        if (string.IsNullOrWhiteSpace(dto.BasisOfConnection))
-            throw new ValidationException("basisOfConnection", BackendMessages.Message("validation.registry.connection.required"));
-
-        ValidateStartDate(dto.DateFrom);
-
-        if (dto.DateFrom.HasValue && dto.DateTo.HasValue && dto.DateTo < dto.DateFrom)
-            throw new ValidationException("dateTo", BackendMessages.Message("validation.registry.date.order"));
+        check("dateTo", () =>
+        {
+            if (dto.DateFrom.HasValue && dto.DateTo.HasValue && dto.DateTo < dto.DateFrom)
+                throw new ValidationException("dateTo", BackendMessages.Message("validation.registry.date.order"));
+        });
     }
 
     private static void ValidateUpdateDto(UpdateLegalEntityDTO dto)
@@ -410,8 +427,10 @@ public partial class LegalEntityService : ILegalEntityService
     {
         if (string.IsNullOrWhiteSpace(value)) return;
         var normalized = value.Trim();
-        if (normalized.Length > 50 || !normalized.All(char.IsAsciiDigit))
+        if (normalized.Length > 50)
             throw new ValidationException(field, BackendMessages.Message("validation.registry.registration.length"));
+        if (!normalized.All(char.IsAsciiDigit))
+            throw new ValidationException(field, BackendMessages.Message("validation.registry.registration.digits"));
     }
 
     private static void ValidateStartDate(DateTime? dateFrom)

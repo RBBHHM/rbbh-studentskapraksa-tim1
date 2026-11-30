@@ -47,7 +47,17 @@ public partial class LegalEntityService
 
         var result = new ImportResultDTO();
         var isV2 = ws.LastColumnUsed()?.ColumnNumber() == V2Columns.Length;
-        var schemaErrors = ExcelImportSchema.Validate(ws, isV2 ? V2Columns : ImportColumns);
+        var columns = isV2 ? V2Columns : ImportColumns;
+        var exportOrder = RegistryExportOrder.LegalColumns;
+        var isCurrentExport = ws.LastColumnUsed()?.ColumnNumber() == exportOrder.Count;
+        if (isCurrentExport)
+        {
+            columns = RegistryExportOrder.Legal<ExcelImportSchema.Column>([.. V2Columns,
+                new("Verifikovao", "Verifikovao", "Verified by"), new("Verifikovano", "Verifikovano", "Verified at")]);
+            isV2 = true;
+        }
+        int Column(int original) => isCurrentExport ? RegistryExportOrder.Position(exportOrder, original) : original;
+        var schemaErrors = ExcelImportSchema.Validate(ws, columns);
         if (schemaErrors.Count > 0)
         {
             result.Failed = Math.Max(lastRow - 1, 1);
@@ -75,21 +85,20 @@ public partial class LegalEntityService
             _actor?.HttpContext?.RequestAborted.ThrowIfCancellationRequested();
             try
             {
-                var name           = ExcelImportSchema.CellText(ws.Cell(row, 1));
-                var tipStr         = ExcelImportSchema.CellText(ws.Cell(row, 2));
-                var taxNumber      = ExcelImportSchema.CellText(ws.Cell(row, 3));
-                var fbaId          = ExcelImportSchema.CellText(ws.Cell(row, 4));
-                var matbroj        = ExcelImportSchema.CellText(ws.Cell(row, 5));
-                var basisOfConn    = ExcelImportSchema.CellText(ws.Cell(row, 6));
-                var connBankStr    = ExcelImportSchema.CellText(ws.Cell(row, 8));
-                var dateFromStr    = ExcelImportSchema.CellText(ws.Cell(row, 9));
-                var dateToStr      = ExcelImportSchema.CellText(ws.Cell(row, 10));
+                var name           = ExcelImportSchema.CellText(ws.Cell(row, Column(1)));
+                var tipStr         = ExcelImportSchema.CellText(ws.Cell(row, Column(2)));
+                var taxNumber      = ExcelImportSchema.CellText(ws.Cell(row, Column(3)));
+                var fbaId          = ExcelImportSchema.CellText(ws.Cell(row, Column(4)));
+                var matbroj        = ExcelImportSchema.CellText(ws.Cell(row, Column(5)));
+                var basisOfConn    = ExcelImportSchema.CellText(ws.Cell(row, Column(6)));
+                var connBankStr    = ExcelImportSchema.CellText(ws.Cell(row, Column(8)));
+                var dateFromStr    = ExcelImportSchema.CellText(ws.Cell(row, Column(9)));
+                var dateToStr      = ExcelImportSchema.CellText(ws.Cell(row, Column(10)));
 
-                if (ws.Row(row).Cells(1, isV2 ? 14 : ImportColumns.Length).All(cell => string.IsNullOrWhiteSpace(cell.GetString())))
+                if (ws.Row(row).Cells(1, columns.Length).All(cell => string.IsNullOrWhiteSpace(cell.GetString())))
                     continue; // Ignore only entirely empty rows, never an incomplete record.
 
-                if (string.IsNullOrWhiteSpace(basisOfConn))
-                    throw new ValidationException(BackendMessages.Message("validation.registry.connection.required"));
+                var issues = new WorkbookRowValidation(result, row);
 
                 var isResident = tipStr.Equals("Rezident", StringComparison.OrdinalIgnoreCase) ||
                     tipStr.Equals("Resident", StringComparison.OrdinalIgnoreCase);
@@ -97,7 +106,7 @@ public partial class LegalEntityService
                     tipStr.Equals("Non-resident", StringComparison.OrdinalIgnoreCase) ||
                     tipStr.Equals("Nonresident", StringComparison.OrdinalIgnoreCase);
                 if (!isResident && !isNonResident)
-                    throw new ValidationException(BackendMessages.Message("validation.registry.legal.residency.import"));
+                    issues.Add("residency", BackendMessages.Message("validation.registry.legal.residency.import"));
 
                 bool? connectedWithBank = connBankStr.Equals("DA", StringComparison.OrdinalIgnoreCase) ? true
                     : connBankStr.Equals("YES", StringComparison.OrdinalIgnoreCase) ? true
@@ -106,10 +115,10 @@ public partial class LegalEntityService
                     : null;
 
                 if (connectedWithBank is null)
-                    throw new ValidationException(BackendMessages.Message("validation.registry.bank.relation.import"));
+                    issues.Add("connectedWithBank", BackendMessages.Message("validation.registry.bank.relation.import"));
 
-                DateTime? dateFrom = ParseOptionalDate(dateFromStr, "Datum od");
-                DateTime? dateTo   = ParseOptionalDate(dateToStr, "Datum do");
+                DateTime? dateFrom = issues.Read("dateFrom", () => ParseOptionalDate(dateFromStr, "Datum od"));
+                DateTime? dateTo   = issues.Read("dateTo", () => ParseOptionalDate(dateToStr, "Datum do"));
 
                 var dto = new CreateLegalEntityDTO
                 {
@@ -122,22 +131,43 @@ public partial class LegalEntityService
                     ConnectedWithBank  = connectedWithBank,
                     DateFrom           = dateFrom,
                     DateTo             = dateTo,
-                    MaticniBroj = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, 11)) : null,
-                    GccNumber = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, 12)) : null,
-                    IsLargeExposure = isV2 ? ParseExposure(ExcelImportSchema.CellText(ws.Cell(row, 14))) : null
+                    MaticniBroj = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, Column(11))) : null,
+                    GccNumber = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, Column(12))) : null,
+                    IsLargeExposure = isV2 ? issues.Read("isLargeExposure", () => ParseExposure(ExcelImportSchema.CellText(ws.Cell(row, Column(14))))) : null
                 };
-                ValidateCreateDto(dto);
-                choices.Check("OSNOV_POVEZANOSTI", dto.BasisOfConnection, "basisOfConnection");
-                var bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name);
-                var gcc = await ResolveGcc(dto.GccNumber);
-                if (dto.ConnectedWithBank is null)
-                    throw new ValidationException(BackendMessages.Message("validation.registry.bank.relation.import"));
+                ValidateCreateDto(dto, issues.Check, isResident || isNonResident,
+                    string.IsNullOrWhiteSpace(dateFromStr) || dateFrom.HasValue);
+                issues.Check("basisOfConnection", () => choices.Check("OSNOV_POVEZANOSTI", dto.BasisOfConnection, "basisOfConnection"));
                 var identifier = isResident ? taxNumber : fbaId;
                 var identifiers = isResident ? usedTaxNumbers : usedFbaIds;
-                if (!identifiers.Add(identifier))
-                    throw new ValidationException(isResident
+                if ((isResident || isNonResident) && identifiers.Contains(identifier))
+                    issues.Add(isResident ? "taxNumber" : "fbaId", isResident
                         ? BackendMessages.Message("validation.registry.legal.tax.duplicate")
                         : BackendMessages.Message("validation.registry.legal.fba.duplicate"));
+
+                BankGroup? gcc = null;
+                try { gcc = await ResolveGcc(dto.GccNumber); }
+                catch (BusinessRuleException exception) when (exception.Status < 500)
+                {
+                    issues.Add("gccNumber", exception.Message, exception.Code);
+                }
+
+                BankCustomer? bankCustomer = null;
+                if (!issues.HasIssue("residency", "name", "taxNumber", "maticniBroj"))
+                {
+                    try { bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name); }
+                    catch (BusinessRuleException exception) when (exception.Status < 500)
+                    {
+                        var field = exception.Code switch
+                        {
+                            "registry.bank_customer_not_found" => "maticniBroj",
+                            "registry.bank_tax_mismatch" => "taxNumber",
+                            _ => "name"
+                        };
+                        issues.Add(field, exception.Message, exception.Code);
+                    }
+                }
+                if (issues.Reject()) continue;
 
                 var entity = new LegalEntity
                 {
@@ -159,6 +189,7 @@ public partial class LegalEntityService
                 };
 
                 _context.LegalEntities.Add(entity);
+                identifiers.Add(identifier);
                 result.Imported++;
             }
             catch (ValidationException exception)
@@ -166,18 +197,6 @@ public partial class LegalEntityService
                 result.Failed++;
                 result.Errors.Add(BackendMessages.Message("workbook.row.error", row, exception.ErrorMessage));
                 result.Details.Add(new(row, exception.Field ?? "row", "validation.invalid", exception.ErrorMessage));
-            }
-            catch (BusinessRuleException exception) when (exception.Status < 500)
-            {
-                result.Failed++; result.Errors.Add(BackendMessages.Message("workbook.row.error", row, exception.Message));
-                var field = exception.Code switch
-                {
-                    "registry.bank_customer_not_found" => "maticniBroj",
-                    "registry.bank_tax_mismatch" => "taxNumber",
-                    "registry.bank_name_mismatch" => "name",
-                    _ => "gccNumber"
-                };
-                result.Details.Add(new(row, field, exception.Code, exception.Message));
             }
             catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException and not BusinessRuleException)
             {

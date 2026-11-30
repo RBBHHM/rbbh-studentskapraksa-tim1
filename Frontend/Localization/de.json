@@ -176,6 +176,7 @@
     "import.empty-file": "Die Arbeitsmappe ist leer. Verwenden Sie die vorgeschriebene Vorlage.",
     "import.no-rows": "Die Arbeitsmappe enthält keine Datenzeilen unter der Kopfzeile.",
     "import.row-limit": "Die Arbeitsmappe enthält {0} Zeilen; maximal zulässig sind {1}.",
+    "import.row-detail": "Zeile {0}: {1}",
     "import.row-field-error": "Zeile {0}, {1}: {2}",
     "import.invalid-workbook": "Die Arbeitsmappe wurde abgelehnt. Prüfen Sie Format und Integrität der .xlsx-Datei.",
     "audit.title": "Änderungsprotokoll",

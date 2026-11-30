@@ -81,6 +81,29 @@ public sealed class LegalImportValidationTests
         Assert.Equal("999", Assert.Single(db.LegalEntities).FbaId);
     }
 
+    [Fact]
+    public async Task ReportAllInvalidFieldsAndSaveOnlyTheValidRow()
+    {
+        using var db = InMemoryContextFactory.Create();
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance);
+        var invalid = Valid();
+        invalid.Name = "";
+        invalid.FbaId = "invalid";
+        invalid.Matbroj = "1A";
+        invalid.BasisOfConnection = "";
+        using var stream = Workbook(invalid, Valid());
+
+        var result = await service.ImportFromExcelAsync(stream, "fixture");
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(new[] { "basisOfConnection", "fbaId", "matbroj", "name" },
+            result.Details.Select(issue => issue.Field).Order());
+        Assert.All(result.Details, issue => Assert.Equal(2, issue.Row));
+        Assert.Contains(result.Details, issue => issue.Field == "matbroj" && issue.Message.Contains("samo cifre"));
+        Assert.Single(db.LegalEntities);
+    }
+
     [Theory]
     [InlineData("not-an-excel-file private-marker")]
     [InlineData("PK\u0003\u0004truncated private-marker")]

@@ -36,7 +36,12 @@ public sealed record PersonRequest(string FirstName, string LastName, int Reside
 public sealed record PersonTreeNode(long Id, string FirstName, string LastName, string PersonType,
     IReadOnlyList<PersonTreeNode> Children);
 public sealed record DuplicateIdentity(bool Exists, string? Field, string? Message);
-public sealed record ImportResult(int Imported, int Failed, IReadOnlyList<string> Errors);
+public sealed record ImportResult(int Imported, int Failed, IReadOnlyList<string> Errors)
+{
+    public IReadOnlyList<RegistryImportIssue> Details { get; init; } = [];
+}
+
+public sealed record RegistryImportIssue(int Row, string Field, string Code, string Message);
 public sealed record ReferenceOption(string Kod, string Naziv, string? Opis);
 
 public sealed record PeoplePage(IReadOnlyList<RelatedPerson> Items, int Total, int Page, int PageSize);

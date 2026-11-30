@@ -13,7 +13,7 @@ namespace UnitTests.RelatedPersons;
 public sealed class PhysicalImportValidationTests
 {
     [Fact]
-    public async Task NonemptyRowWithoutBothNamesIsReportedInsteadOfSilentlyIgnored()
+    public async Task ReportsIndependentErrorsOnTheSameRowOnlyCountingItOnce()
     {
         await using var db = InMemoryContextFactory.Create();
         var service = new RelatedPersonService(db, Mock.Of<IEmailService>(), Options.Create(new EmailSettings()));
@@ -29,7 +29,11 @@ public sealed class PhysicalImportValidationTests
         var result = await service.ImportFromExcelAsync(stream, "fixture");
         Assert.Equal(0, result.Imported);
         Assert.Equal(1, result.Failed);
-        Assert.Contains("Ime je obavezno", Assert.Single(result.Errors));
+        Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "firstName" && issue.Message.Contains("Ime je obavezno"));
+        Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "lastName");
+        Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "dateFrom");
+        Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "dateTo");
+        Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "connectedWithBank");
         Assert.Empty(db.RelatedPersons);
     }
 

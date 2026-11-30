@@ -1,11 +1,44 @@
 using System.Text.RegularExpressions;
+using RBBH.RelatedPartiesRegister.Web.Api;
 
 namespace RBBH.RelatedPartiesRegister.Web.Components.Registry;
 
-// Presentation adapter for the existing string-only import result. Never echo
-// an upstream header, exception or SQL message. No workbook parsing happens here.
+// Formats registry validation responses for the import result dialog.
 public static class ImportFeedback
 {
+    public static string Format(RegistryImportIssue issue, AppText text)
+    {
+        var field = issue.Field switch
+        {
+            "name" => "legal.name",
+            "taxNumber" => "legal.tax",
+            "maticniBroj" or "matbroj" => "legal.registration",
+            "gccNumber" => "legal.gcc",
+            "isLargeExposure" => "legal.large-exposure",
+            "firstName" => "person.first-name",
+            "lastName" => "person.last-name",
+            "residency" => "person.residency",
+            "jmbg" => "person.jmbg",
+            "passportNumber" => "person.passport",
+            "fbaId" => "person.fba",
+            "basisOfConnection" or "relationBasis" => "person.basis",
+            "specialRelationBasis" => "person.special-basis",
+            "dateFrom" => "person.from",
+            "dateTo" => "person.to",
+            "declarationNoFamilyMembers" => "person.no-family",
+            "connectedWithBank" => "person.connected-bank",
+            "specialRelationshipWithBank" => "person.special-bank",
+            "specialContract" => "person.contract",
+            "malusClawback" => "person.malus",
+            "isIdentifiedStaff" => "person.staff",
+            "relatedToPersonId" => "person.related-to",
+            _ => null
+        };
+        return field is null
+            ? text.Format("import.row-detail", issue.Row, issue.Message)
+            : text.Format("import.row-field-error", issue.Row, text[field], issue.Message);
+    }
+
     public static string Format(string error, AppText text, IReadOnlyList<string> columnKeys)
     {
         error ??= string.Empty;

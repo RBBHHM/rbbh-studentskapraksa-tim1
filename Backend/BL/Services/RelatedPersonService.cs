@@ -680,6 +680,16 @@ public class RelatedPersonService(
         // imports identify linked people and legal bases using the existing identifiers.
         var columns = isV4 ? V4Columns : isV3 ? V3Columns : isV2 ? V2Columns : ImportColumns;
         if (isV2 && !hasLegacyDescription) columns = columns.Where((_, index) => index != 15).ToArray();
+        var exportOrder = RegistryExportOrder.PhysicalColumns;
+        var isCurrentExport = ws.LastColumnUsed()?.ColumnNumber() == exportOrder.Count;
+        if (isCurrentExport)
+        {
+            columns = RegistryExportOrder.Physical<ExcelImportSchema.Column>([.. V4Columns.Where((_, index) => index != 15),
+                new("Verifikovao", "Verifikovao", "Verified by"), new("Verifikovano", "Verifikovano", "Verified at")]);
+            isV2 = true;
+        }
+        if (isCurrentExport) staffColumn = 16;
+        int Column(int original) => isCurrentExport ? RegistryExportOrder.Position(exportOrder, original) : original;
         var schemaErrors = ExcelImportSchema.Validate(ws, columns);
         if (schemaErrors.Count > 0)
         {
@@ -688,60 +698,59 @@ public class RelatedPersonService(
             return result;
         }
         var choices = await Helpers.CodebookChoices.Load(_dbContext, actor?.HttpContext?.RequestAborted ?? default, "OSNOV_POVEZANOSTI", "OSNOV_POSEBNOG_ODNOSA");
-        var existing = await _dbContext.RelatedPersons.AsNoTracking().Select(person => new { person.Id, person.JMBG, person.PassportNumber, person.FBAId }).ToListAsync(actor?.HttpContext?.RequestAborted ?? default);
+        var existing = await _dbContext.RelatedPersons.AsNoTracking().Select(person => new { person.Id, person.JMBG, person.PassportNumber, person.FBAId, person.IsActive }).ToListAsync(actor?.HttpContext?.RequestAborted ?? default);
         var usedJmbgs = existing.Where(person => person.JMBG != null).Select(person => person.JMBG!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var usedPassports = existing.Where(person => person.PassportNumber != null).Select(person => person.PassportNumber!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var usedFbaIds = existing.Where(person => person.FBAId != null).Select(person => person.FBAId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var parentIds = existing.SelectMany(person => WorkbookRelationships.Keys(person.JMBG, person.PassportNumber, person.FBAId).Select(key => (key, person.Id)))
+        var parentIds = existing.Where(person => person.IsActive).SelectMany(person => WorkbookRelationships.Keys(person.JMBG, person.PassportNumber, person.FBAId).Select(key => (key, person.Id)))
             .GroupBy(item => item.key).ToDictionary(group => group.Key, group => group.Select(item => item.Id).Distinct().ToList());
-        var order = isV2 ? WorkbookRelationships.ParentFirst(ws, lastRow, parentIds.Keys.ToHashSet(), staffColumn + 1)
+        var importedParents = new Dictionary<string, RelatedPerson>();
+        var order = isV2 ? WorkbookRelationships.ParentFirst(ws, lastRow, parentIds.Keys.ToHashSet(), staffColumn + 1, Column, columns.Length,
+            row => RelatedPersonValidator.IsImmediateFamily(ExcelImportSchema.CellText(ws.Cell(row, Column(8)))))
             : (Ordered: Enumerable.Range(2, Math.Max(0, lastRow - 1)).ToList(), Blocked: new List<int>());
-        foreach (var blocked in order.Blocked)
-        {
-            result.Failed++; result.Errors.Add(BackendMessages.Message("workbook.row.family.cycle", blocked));
-            result.Details.Add(new(blocked, "relatedToPersonId", "import.relationship_cycle", BackendMessages.Message("validation.family.import.links")));
-        }
+        var blockedRows = order.Blocked.ToHashSet();
 
-        foreach (var row in order.Ordered)
+        foreach (var row in order.Ordered.Concat(order.Blocked))
         {
             actor?.HttpContext?.RequestAborted.ThrowIfCancellationRequested();
             try
             {
-                var firstName = ExcelImportSchema.CellText(ws.Cell(row, 1));
-                var lastName = ExcelImportSchema.CellText(ws.Cell(row, 2));
-                var residencyStr = ExcelImportSchema.CellText(ws.Cell(row, 3));
-                var jmbg = ExcelImportSchema.CellText(ws.Cell(row, 4));
-                var passport = ExcelImportSchema.CellText(ws.Cell(row, 5));
-                var fbaId = ExcelImportSchema.CellText(ws.Cell(row, 6));
-                var relationBasis = ExcelImportSchema.CellText(ws.Cell(row, 7));
-                var specialBasis = ExcelImportSchema.CellText(ws.Cell(row, 8));
-                var dateFromStr = ExcelImportSchema.CellText(ws.Cell(row, 9));
-                var dateToStr = ExcelImportSchema.CellText(ws.Cell(row, 10));
-                var noFamilyStr = ExcelImportSchema.CellText(ws.Cell(row, 11));
-                var connBankStr = ExcelImportSchema.CellText(ws.Cell(row, 12));
-                var specialRelStr = ExcelImportSchema.CellText(ws.Cell(row, 13));
-                var specContStr = ExcelImportSchema.CellText(ws.Cell(row, 14));
-                var malusStr = ExcelImportSchema.CellText(ws.Cell(row, 15));
+                var firstName = ExcelImportSchema.CellText(ws.Cell(row, Column(1)));
+                var lastName = ExcelImportSchema.CellText(ws.Cell(row, Column(2)));
+                var residencyStr = ExcelImportSchema.CellText(ws.Cell(row, Column(3)));
+                var jmbg = ExcelImportSchema.CellText(ws.Cell(row, Column(4)));
+                var passport = ExcelImportSchema.CellText(ws.Cell(row, Column(5)));
+                var fbaId = ExcelImportSchema.CellText(ws.Cell(row, Column(6)));
+                var relationBasis = ExcelImportSchema.CellText(ws.Cell(row, Column(7)));
+                var specialBasis = ExcelImportSchema.CellText(ws.Cell(row, Column(8)));
+                var dateFromStr = ExcelImportSchema.CellText(ws.Cell(row, Column(9)));
+                var dateToStr = ExcelImportSchema.CellText(ws.Cell(row, Column(10)));
+                var noFamilyStr = ExcelImportSchema.CellText(ws.Cell(row, Column(11)));
+                var connBankStr = ExcelImportSchema.CellText(ws.Cell(row, Column(12)));
+                var specialRelStr = ExcelImportSchema.CellText(ws.Cell(row, Column(13)));
+                var specContStr = ExcelImportSchema.CellText(ws.Cell(row, Column(14)));
+                var malusStr = ExcelImportSchema.CellText(ws.Cell(row, Column(15)));
 
-                if (ws.Row(row).Cells(1, isV2 ? staffColumn + 3 : ImportColumns.Length).All(cell => string.IsNullOrWhiteSpace(cell.GetString())))
+                if (ws.Row(row).Cells(1, columns.Length).All(cell => string.IsNullOrWhiteSpace(cell.GetString())))
                     continue; // Only entirely empty rows may be ignored.
 
-                if (string.IsNullOrWhiteSpace(firstName))
-                    throw new RBBH.ConnectedParties.Exceptions.ValidationException(BackendMessages.Message("validation.person.first.name.required"));
-                if (string.IsNullOrWhiteSpace(lastName))
-                    throw new RBBH.ConnectedParties.Exceptions.ValidationException(BackendMessages.Message("validation.person.last.name.required"));
-
+                var issues = new WorkbookRowValidation(result, row);
+                var isFamily = RelatedPersonValidator.IsImmediateFamily(specialBasis);
                 var isResident = residencyStr.Equals("Rezident", StringComparison.OrdinalIgnoreCase) ||
                     residencyStr.Equals("Resident", StringComparison.OrdinalIgnoreCase);
                 var isNonResident = residencyStr.Equals("Nerezident", StringComparison.OrdinalIgnoreCase) ||
                     residencyStr.Equals("Non-resident", StringComparison.OrdinalIgnoreCase) ||
                     residencyStr.Equals("Nonresident", StringComparison.OrdinalIgnoreCase);
                 if (!isResident && !isNonResident)
-                    throw new RBBH.ConnectedParties.Exceptions.ValidationException(BackendMessages.Message("validation.person.residency.import"));
+                    issues.Add("residency", BackendMessages.Message("validation.person.residency.import"));
                 var residency = isResident ? ResidencyType.Resident : ResidencyType.NonResident;
 
-                DateTime? dateFrom = ParseOptionalDate(dateFromStr, "Datum od");
-                DateTime? dateTo = ParseOptionalDate(dateToStr, "Datum do");
+                DateTime? dateFrom = issues.Read("dateFrom", () => ParseOptionalDate(dateFromStr, "Datum od"));
+                DateTime? dateTo = issues.Read("dateTo", () => ParseOptionalDate(dateToStr, "Datum do"));
+
+                bool ReadFlag(string value, string field, string label) =>
+                    !(isFamily && string.IsNullOrWhiteSpace(value)) && issues.Read(field, () => ParseRequiredBool(value, label));
+                var staffValue = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, Column(staffColumn))) : string.Empty;
 
                 var dto = new CreateRelatedPersonDTO
                 {
@@ -755,44 +764,63 @@ public class RelatedPersonService(
                     SpecialRelationBasis = string.IsNullOrWhiteSpace(specialBasis) ? null : specialBasis,
                     DateFrom = dateFrom,
                     DateTo = dateTo,
-                    IsIdentifiedStaff = !isV2 || ParseRequiredBool(ExcelImportSchema.CellText(ws.Cell(row, staffColumn)), "Identifikovani zaposlenik"),
-                    DeclarationNoFamilyMembers = ParseRequiredBool(noFamilyStr, "Izjava o nepostojanju članova porodice"),
-                    ConnectedWithBank = ParseRequiredBool(connBankStr, "Povezano lice sa Bankom"),
-                    SpecialRelationshipWithBank = ParseRequiredBool(specialRelStr, "Lice u posebnom odnosu sa Bankom"),
-                    SpecialContract = ParseRequiredBool(specContStr, "Poseban ugovor"),
-                    MalusClawback = ParseRequiredBool(malusStr, "Malus & Clawback")
+                    IsIdentifiedStaff = !isV2 || ReadFlag(staffValue, "isIdentifiedStaff", "Identifikovani zaposlenik"),
+                    DeclarationNoFamilyMembers = ReadFlag(noFamilyStr, "declarationNoFamilyMembers", "Izjava o nepostojanju članova porodice"),
+                    ConnectedWithBank = ReadFlag(connBankStr, "connectedWithBank", "Povezano lice sa Bankom"),
+                    SpecialRelationshipWithBank = ReadFlag(specialRelStr, "specialRelationshipWithBank", "Lice u posebnom odnosu sa Bankom"),
+                    SpecialContract = ReadFlag(specContStr, "specialContract", "Poseban ugovor"),
+                    MalusClawback = ReadFlag(malusStr, "malusClawback", "Malus & Clawback")
                 };
-                if (isV2)
+                RelatedPerson? importedParent = null;
+                var checkedLink = false;
+                if (blockedRows.Contains(row))
                 {
-                    var links = WorkbookRelationships.Keys(ExcelImportSchema.CellText(ws.Cell(row, staffColumn + 1)), ExcelImportSchema.CellText(ws.Cell(row, staffColumn + 2)), ExcelImportSchema.CellText(ws.Cell(row, staffColumn + 3)));
-                    if (links.Length > 0)
+                    checkedLink = true;
+                    issues.Add("relatedToPersonId", BackendMessages.Message("validation.family.import.links"), "import.relationship_cycle");
+                }
+                else if (isV2 && isFamily)
+                {
+                    var links = WorkbookRelationships.Keys(ExcelImportSchema.CellText(ws.Cell(row, Column(staffColumn + 1))), ExcelImportSchema.CellText(ws.Cell(row, Column(staffColumn + 2))), ExcelImportSchema.CellText(ws.Cell(row, Column(staffColumn + 3))));
+                    checkedLink = links.Length > 0;
+                    if (checkedLink)
                     {
-                        var resolved = links.Where(parentIds.ContainsKey).SelectMany(key => parentIds[key]).Distinct().ToArray();
-                        if (links.Any(key => !parentIds.ContainsKey(key)) || resolved.Length != 1)
-                            throw new RBBH.ConnectedParties.Exceptions.ValidationException("relatedToPersonId", BackendMessages.Message("validation.person.link.ambiguous"));
-                        dto.RelatedToPersonId = resolved[0];
+                        var existingMatches = links.Where(parentIds.ContainsKey).SelectMany(key => parentIds[key]).Distinct().ToArray();
+                        var importedMatches = links.Where(importedParents.ContainsKey).Select(key => importedParents[key]).Distinct().ToArray();
+                        if (links.Any(key => !parentIds.ContainsKey(key) && !importedParents.ContainsKey(key)) ||
+                            existingMatches.Length + importedMatches.Length != 1)
+                            issues.Add("relatedToPersonId", BackendMessages.Message("validation.person.link.ambiguous"));
+                        else if (existingMatches.Length == 1)
+                            dto.RelatedToPersonId = existingMatches[0];
+                        else
+                            importedParent = importedMatches[0];
                     }
                 }
                 ImmediateFamilyPolicy.Apply(dto);
-                choices.Check("OSNOV_POVEZANOSTI", dto.RelationBasis, "relationBasis");
-                choices.Check("OSNOV_POSEBNOG_ODNOSA", dto.SpecialRelationBasis, "specialRelationBasis");
-                var validationError = RelatedPersonValidator.Validate(dto);
-                if (validationError is not null) throw new RBBH.ConnectedParties.Exceptions.ValidationException(validationError);
-                if (!string.IsNullOrWhiteSpace(dto.JMBG) && usedJmbgs.Contains(dto.JMBG))
-                    throw new RBBH.ConnectedParties.Exceptions.ValidationException("jmbg", BackendMessages.Message("validation.person.jmbg.duplicate"));
-                if (!string.IsNullOrWhiteSpace(dto.PassportNumber) && usedPassports.Contains(dto.PassportNumber))
-                    throw new RBBH.ConnectedParties.Exceptions.ValidationException("passportNumber", BackendMessages.Message("validation.person.passport.duplicate"));
-                if (!string.IsNullOrWhiteSpace(dto.FBAId) && usedFbaIds.Contains(dto.FBAId))
-                    throw new RBBH.ConnectedParties.Exceptions.ValidationException("fbaId", BackendMessages.Message("validation.person.fba.duplicate"));
+                issues.Check("relationBasis", () => choices.Check("OSNOV_POVEZANOSTI", dto.RelationBasis, "relationBasis"));
+                issues.Check("specialRelationBasis", () => choices.Check("OSNOV_POSEBNOG_ODNOSA", dto.SpecialRelationBasis, "specialRelationBasis"));
+                foreach (var (field, message) in RelatedPersonValidator.ValidateFields(dto,
+                             isResident || isNonResident, string.IsNullOrWhiteSpace(dateFromStr) || dateFrom.HasValue,
+                             string.IsNullOrWhiteSpace(dateToStr) || dateTo.HasValue,
+                             validateStaff: !isV2 || IsBoolean(staffValue), validateLink: !checkedLink))
+                    issues.Add(field, message);
+
+                if (dto.JMBG is not null && usedJmbgs.Contains(dto.JMBG))
+                    issues.Add("jmbg", BackendMessages.Message("validation.person.jmbg.duplicate"));
+                if (dto.PassportNumber is not null && usedPassports.Contains(dto.PassportNumber))
+                    issues.Add("passportNumber", BackendMessages.Message("validation.person.passport.duplicate"));
+                if (dto.FBAId is not null && usedFbaIds.Contains(dto.FBAId))
+                    issues.Add("fbaId", BackendMessages.Message("validation.person.fba.duplicate"));
+                if (issues.Reject()) continue;
 
                 var entity = new RelatedPerson
                 {
                     RelatedToPersonId = dto.RelatedToPersonId,
+                    RelatedToPerson = importedParent,
                     FirstName = dto.FirstName,
                     LastName = dto.LastName,
                     Residency = dto.Residency,
                     JMBG = dto.JMBG,
-                    PassportNumber = dto.PassportNumber,
+                    PassportNumber = dto.PassportNumber?.ToUpperInvariant(),
                     FBAId = dto.FBAId,
                     RelationBasis = dto.RelationBasis,
                     SpecialRelationBasis = dto.SpecialRelationBasis,
@@ -814,7 +842,7 @@ public class RelatedPersonService(
                 if (dto.JMBG is not null) usedJmbgs.Add(dto.JMBG);
                 if (dto.PassportNumber is not null) usedPassports.Add(dto.PassportNumber);
                 if (dto.FBAId is not null) usedFbaIds.Add(dto.FBAId);
-                foreach (var key in WorkbookRelationships.Keys(dto.JMBG, dto.PassportNumber, dto.FBAId)) parentIds[key] = [entity.Id];
+                foreach (var key in WorkbookRelationships.Keys(dto.JMBG, dto.PassportNumber, dto.FBAId)) importedParents[key] = entity;
                 result.Imported++;
             }
             catch (RBBH.ConnectedParties.Exceptions.ValidationException exception)
@@ -841,16 +869,18 @@ public class RelatedPersonService(
         return result;
     }
 
-    private static bool ParseRequiredBool(string value, string field)
+    private static bool IsBoolean(string value) => ParseBoolean(value).HasValue;
+
+    private static bool? ParseBoolean(string value) => value.ToUpperInvariant() switch
     {
-        if (value.Equals("DA", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("YES", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("true", StringComparison.OrdinalIgnoreCase)) return true;
-        if (value.Equals("NE", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("NO", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("false", StringComparison.OrdinalIgnoreCase)) return false;
-        throw new RBBH.ConnectedParties.Exceptions.ValidationException(BackendMessages.Message("workbook.column.boolean.invalid", field));
-    }
+        "DA" or "YES" or "TRUE" => true,
+        "NE" or "NO" or "FALSE" => false,
+        _ => null
+    };
+
+    private static bool ParseRequiredBool(string value, string field) =>
+        ParseBoolean(value) ?? throw new RBBH.ConnectedParties.Exceptions.ValidationException(
+            BackendMessages.Message("workbook.column.boolean.invalid", field));
 
     private static DateTime? ParseOptionalDate(string value, string field)
     {
