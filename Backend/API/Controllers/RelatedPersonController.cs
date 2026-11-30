@@ -86,10 +86,11 @@ public class RelatedPersonController(
         var result = await _relatedPersonService.ExportData(HttpContext.RequestAborted);
         if (!result.IsSuccessful) return HTTPExceptiontFromResult(result).Result!;
         var bytes = RegistryExcelExporter.Create(
-            "Fizička lica",
+            RegistryExcelExporter.PhysicalTitle,
             RegistryExportOrder.Physical<string>(["Ime", "Prezime", "Rezidentnost", "JMBG", "Broj pasoša", "FBA ID", "Osnov povezanosti", "Osnov posebnog odnosa", "Datum od", "Datum do", "Izjava bez članova porodice", "Povezano lice s Bankom", "Poseban odnos s Bankom", "Poseban ugovor", "Malus & Clawback", "Identifikovani zaposlenik", "JMBG povezanog lica", "Pasoš povezanog lica", "FBA ID povezanog lica", "Status", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno", "Opis osnova posebnog odnosa", "Ime i prezime povezanog lica", "Opis zakona za osnov povezanosti", "Verifikovao", "Verifikovano"]),
             result.Value.Select(item => RegistryExportOrder.Physical<object?>(
-            [item.FirstName, item.LastName, item.ResidencyLabel, item.JMBG, item.PassportNumber, item.FBAId, item.RelationBasis, item.SpecialRelationBasis, item.DateFrom, item.DateTo, item.DeclarationNoFamilyMembers, item.ConnectedWithBank, item.SpecialRelationshipWithBank, item.SpecialContract, item.MalusClawback, item.IsIdentifiedStaff, item.RelatedToPersonJmbg, item.RelatedToPersonPassport, item.RelatedToPersonFbaId, item.StatusLabel, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt, item.SpecialRelationBasisDescription, item.RelatedToPersonName, item.RelationBasisDescription, item.VerifiedBy, item.VerifiedAt])));
+            [item.FirstName, item.LastName, item.ResidencyLabel, item.JMBG, item.PassportNumber, item.FBAId, item.RelationBasis, item.SpecialRelationBasis, item.DateFrom, item.DateTo, item.DeclarationNoFamilyMembers, item.ConnectedWithBank, item.SpecialRelationshipWithBank, item.SpecialContract, item.MalusClawback, item.IsIdentifiedStaff, item.RelatedToPersonJmbg, item.RelatedToPersonPassport, item.RelatedToPersonFbaId, item.StatusLabel, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt, item.SpecialRelationBasisDescription, item.RelatedToPersonName, item.RelationBasisDescription, item.VerifiedBy, item.VerifiedAt])),
+            includeTitle: true);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"fizicka-lica-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 

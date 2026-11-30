@@ -43,24 +43,28 @@ public partial class LegalEntityService
     {
         using var wb = ExcelImportSchema.OpenWorkbook(stream);
         var ws = wb.Worksheets.First();
+        var headerRow = ExcelImportSchema.FindRegistryHeaderRow(ws, RegistryExcelExporter.LegalTitle);
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
 
         var result = new ImportResultDTO();
-        var isV2 = ws.LastColumnUsed()?.ColumnNumber() == V2Columns.Length;
+        var columnCount = ws.LastColumnUsed()?.ColumnNumber();
+        var exportOrder = columnCount == RegistryExportOrder.LegalColumnsWithRegistration.Count
+            ? RegistryExportOrder.LegalColumnsWithRegistration : RegistryExportOrder.LegalColumns;
+        var isGroupedExport = columnCount == exportOrder.Count;
+        var isV2 = columnCount == V2Columns.Length || isGroupedExport;
         var columns = isV2 ? V2Columns : ImportColumns;
-        var exportOrder = RegistryExportOrder.LegalColumns;
-        var isCurrentExport = ws.LastColumnUsed()?.ColumnNumber() == exportOrder.Count;
-        if (isCurrentExport)
+        if (isGroupedExport)
         {
-            columns = RegistryExportOrder.Legal<ExcelImportSchema.Column>([.. V2Columns,
-                new("Verifikovao", "Verifikovao", "Verified by"), new("Verifikovano", "Verifikovano", "Verified at")]);
-            isV2 = true;
+            ExcelImportSchema.Column[] originalColumns = [.. V2Columns,
+                new("Verifikovao", "Verifikovao", "Verified by"), new("Verifikovano", "Verifikovano", "Verified at")];
+            columns = exportOrder.Select(column => originalColumns[column - 1]).ToArray();
         }
-        int Column(int original) => isCurrentExport ? RegistryExportOrder.Position(exportOrder, original) : original;
-        var schemaErrors = ExcelImportSchema.Validate(ws, columns);
+        var hasRegistrationColumn = isV2 && (!isGroupedExport || exportOrder.Contains(11));
+        int Column(int original) => isGroupedExport ? RegistryExportOrder.Position(exportOrder, original) : original;
+        var schemaErrors = ExcelImportSchema.Validate(ws, columns, headerRow);
         if (schemaErrors.Count > 0)
         {
-            result.Failed = Math.Max(lastRow - 1, 1);
+            result.Failed = Math.Max(lastRow - headerRow, 1);
             result.Errors.AddRange(schemaErrors);
             return result;
         }
@@ -80,7 +84,7 @@ public partial class LegalEntityService
             if (!string.IsNullOrEmpty(item.FbaId)) usedFbaIds.Add(item.FbaId);
         }
 
-        for (int row = 2; row <= lastRow; row++)
+        for (int row = headerRow + 1; row <= lastRow; row++)
         {
             _actor?.HttpContext?.RequestAborted.ThrowIfCancellationRequested();
             try
@@ -131,7 +135,7 @@ public partial class LegalEntityService
                     ConnectedWithBank  = connectedWithBank,
                     DateFrom           = dateFrom,
                     DateTo             = dateTo,
-                    MaticniBroj = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, Column(11))) : null,
+                    MaticniBroj = hasRegistrationColumn ? ExcelImportSchema.CellText(ws.Cell(row, Column(11))) : null,
                     GccNumber = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, Column(12))) : null,
                     IsLargeExposure = isV2 ? issues.Read("isLargeExposure", () => ParseExposure(ExcelImportSchema.CellText(ws.Cell(row, Column(14))))) : null
                 };

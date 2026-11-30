@@ -59,10 +59,16 @@ public class LegalEntityController : ControllerBase
     {
         var items = await _legalEntityService.GetAllForExportAsync();
         var bytes = RegistryExcelExporter.Create(
-            "Pravna lica",
-            RegistryExportOrder.Legal<string>(["Naziv", "Rezidentnost", "Porezni broj", "FBA ID", "Matbroj", "Osnov povezanosti", "Opis povezanosti", "Povezano lice s Bankom", "Datum od", "Datum do", "Matični broj registracije", "GCC broj", "GCC naziv", "Velika izloženost", "Status", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno", "Verifikovao", "Verifikovano"]),
-            items.Select(item => RegistryExportOrder.Legal<object?>(
-            [item.Name, item.IsResident ? "Rezident" : "Nerezident", item.TaxNumber, item.FbaId, item.Matbroj, item.BasisOfConnection, item.ConnectionDescription, item.ConnectedWithBank, item.DateFrom, item.DateTo, item.MaticniBroj, item.GccNumber, item.GccName, item.IsLargeExposure, item.Status, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt, item.VerifiedBy, item.VerifiedAt])));
+            RegistryExcelExporter.LegalTitle,
+            ["Naziv", "Rezidentnost", "Porezni broj", "FBA ID", "Matbroj", "GCC broj", "GCC naziv", "Velika izloženost",
+                "Osnov povezanosti", "Opis povezanosti", "Povezano lice s Bankom", "Datum od", "Datum do", "Status",
+                "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno", "Verifikovao", "Verifikovano"],
+            items.Select(item => (IReadOnlyList<object?>)
+            [item.Name, item.IsResident ? "Rezident" : "Nerezident", item.TaxNumber, item.FbaId, item.Matbroj,
+                item.GccNumber, item.GccName, item.IsLargeExposure, item.BasisOfConnection, item.ConnectionDescription,
+                item.ConnectedWithBank, item.DateFrom, item.DateTo, item.Status, item.CreatedBy, item.CreatedAt,
+                item.ModifiedBy, item.ModifiedAt, item.VerifiedBy, item.VerifiedAt]),
+            includeTitle: true);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"pravna-lica-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 

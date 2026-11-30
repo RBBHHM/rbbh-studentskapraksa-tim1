@@ -33,7 +33,14 @@ public static class ExcelImportSchema
 
     public sealed record Column(string DisplayName, params string[] AcceptedHeaders);
 
-    public static IReadOnlyList<string> Validate(IXLWorksheet worksheet, IReadOnlyList<Column> columns)
+    internal static int FindRegistryHeaderRow(IXLWorksheet worksheet, string title)
+    {
+        var firstCell = worksheet.Cell(1, 1);
+        return !firstCell.HasFormula && CellText(firstCell).Equals(title, StringComparison.OrdinalIgnoreCase) &&
+            worksheet.Row(1).CellsUsed().Count() == 1 ? RegistryExcelExporter.TitledHeaderRow : 1;
+    }
+
+    public static IReadOnlyList<string> Validate(IXLWorksheet worksheet, IReadOnlyList<Column> columns, int headerRow = 1)
     {
         var errors = new List<string>();
         var lastUsedColumn = worksheet.LastColumnUsed()?.ColumnNumber() ?? 0;
@@ -50,7 +57,7 @@ public static class ExcelImportSchema
 
         for (var index = 0; index < columns.Count; index++)
         {
-            var header = worksheet.Cell(1, index + 1);
+            var header = worksheet.Cell(headerRow, index + 1);
             if (header.HasFormula) { errors.Add(BackendMessages.Message("workbook.header.formula")); continue; }
             var actual = header.GetString().Trim();
             var expected = columns[index];
@@ -61,13 +68,13 @@ public static class ExcelImportSchema
                 BackendMessages.Message("workbook.schema.header", XLHelper.GetColumnLetterFromNumber(index + 1), expected.DisplayName, actual.Length == 0 ? BackendMessages.Message("workbook.value.empty") : actual));
         }
 
-        var dataRows = Math.Max(lastUsedRow - 1, 0);
+        var dataRows = Math.Max(lastUsedRow - headerRow, 0);
         if (dataRows == 0)
             errors.Add(BackendMessages.Message("workbook.data.empty"));
         else if (dataRows > MaximumDataRows)
             errors.Add(BackendMessages.Message("workbook.data.limit", dataRows, MaximumDataRows));
 
-        if (lastUsedRow <= MaximumDataRows + 1 && lastUsedColumn <= columns.Count &&
+        if (lastUsedRow <= MaximumDataRows + headerRow && lastUsedColumn <= columns.Count &&
             worksheet.CellsUsed().Any(cell => cell.HasFormula))
             errors.Add(BackendMessages.Message("workbook.data.formula"));
         return errors;

@@ -18,7 +18,7 @@ namespace UnitTests.Helpers;
 public sealed class RegistryWorkbookRoundTripTests
 {
     [Fact]
-    public async Task LegalExportGroupsRegistrationAndAuditFieldsAndCanBeImported()
+    public async Task LegalExportOmitsExtraRegistrationColumnAndCanBeImported()
     {
         using var source = InMemoryContextFactory.Create();
         using var target = InMemoryContextFactory.Create();
@@ -41,11 +41,13 @@ public sealed class RegistryWorkbookRoundTripTests
         using (var workbook = new XLWorkbook(stream))
         {
             var sheet = workbook.Worksheet(1);
-            Assert.Equal("Matični broj registracije", sheet.Cell("F1").GetString());
-            Assert.Equal("00200", sheet.Cell("F2").GetString());
-            Assert.Equal("Velika izloženost", sheet.Cell("I1").GetString());
-            Assert.Equal("creator", sheet.Cell("P2").GetString());
-            Assert.Equal("Verifikovano", sheet.Cell("U1").GetString());
+            AssertTitleAndFont(sheet, "Pravna lica");
+            Assert.DoesNotContain(sheet.Row(2).CellsUsed(), cell => cell.GetString() == "Matični broj registracije");
+            Assert.Equal("Matbroj", sheet.Cell("E2").GetString());
+            Assert.Equal("100", sheet.Cell("E3").GetString());
+            Assert.Equal("Velika izloženost", sheet.Cell("H2").GetString());
+            Assert.Equal("creator", sheet.Cell("O3").GetString());
+            Assert.Equal("Verifikovano", sheet.Cell("T2").GetString());
         }
 
         stream.Position = 0;
@@ -55,9 +57,45 @@ public sealed class RegistryWorkbookRoundTripTests
         Assert.Equal(1, result.Imported);
         var item = Assert.Single(target.LegalEntities);
         Assert.Equal("00012", item.FbaId);
-        Assert.Equal("00200", item.MaticniBroj);
+        Assert.Null(item.MaticniBroj);
+        Assert.Equal("100", item.Matbroj);
         Assert.True(item.IsLargeExposure);
         Assert.Equal("importer", item.CreatedBy);
+    }
+
+    [Fact]
+    public async Task LegalImportAcceptsThePreviousGroupedExportWithRegistrationColumn()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("Pravna lica");
+        string[] headers =
+        [
+            "Naziv", "Rezidentnost", "Porezni broj", "FBA ID", "Matbroj", "Matični broj registracije",
+            "GCC broj", "GCC naziv", "Velika izloženost", "Osnov povezanosti", "Opis povezanosti",
+            "Povezano lice s Bankom", "Datum od", "Datum do", "Status", "Kreirao", "Kreirano",
+            "Izmijenio", "Izmijenjeno", "Verifikovao", "Verifikovano"
+        ];
+        for (var column = 0; column < headers.Length; column++)
+            sheet.Cell(1, column + 1).Value = headers[column];
+        sheet.Cell("A2").Value = "Company";
+        sheet.Cell("B2").Value = "Nerezident";
+        sheet.Cell("D2").Value = "00012";
+        sheet.Cell("E2").Value = "100";
+        sheet.Cell("F2").Value = "00200";
+        sheet.Cell("J2").Value = "VL";
+        sheet.Cell("L2").Value = "Da";
+        sheet.Cell("M2").Value = new DateTime(2026, 1, 1);
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        using var target = InMemoryContextFactory.Create();
+        var service = new LegalEntityService(target, NullLogger<LegalEntityService>.Instance);
+        var result = await service.ImportFromExcelAsync(stream, "importer");
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(1, result.Imported);
+        Assert.Equal("00200", Assert.Single(target.LegalEntities).MaticniBroj);
     }
 
     [Fact]
@@ -82,11 +120,12 @@ public sealed class RegistryWorkbookRoundTripTests
         using (var workbook = new XLWorkbook(stream))
         {
             var sheet = workbook.Worksheet(1);
-            Assert.Equal("Opis zakona za osnov povezanosti", sheet.Cell("H1").GetString());
-            Assert.Equal("Opis osnova posebnog odnosa", sheet.Cell("J1").GetString());
-            Assert.Equal("Ime i prezime povezanog lica", sheet.Cell("K1").GetString());
-            Assert.Equal("Zulu Example", sheet.Cell("K2").GetString());
-            Assert.Equal("Verifikovano", sheet.Cell("AC1").GetString());
+            AssertTitleAndFont(sheet, "Fizička lica");
+            Assert.Equal("Opis zakona za osnov povezanosti", sheet.Cell("H2").GetString());
+            Assert.Equal("Opis osnova posebnog odnosa", sheet.Cell("J2").GetString());
+            Assert.Equal("Ime i prezime povezanog lica", sheet.Cell("K2").GetString());
+            Assert.Equal("Zulu Example", sheet.Cell("K3").GetString());
+            Assert.Equal("Verifikovano", sheet.Cell("AC2").GetString());
         }
 
         stream.Position = 0;
@@ -97,6 +136,14 @@ public sealed class RegistryWorkbookRoundTripTests
         var importedChild = target.RelatedPersons.Single(row => row.FirstName == "Alpha");
         var importedParent = target.RelatedPersons.Single(row => row.FirstName == "Zulu");
         Assert.Equal(importedParent.Id, importedChild.RelatedToPersonId);
+    }
+
+    private static void AssertTitleAndFont(IXLWorksheet sheet, string title)
+    {
+        Assert.Equal(title, sheet.Cell("A1").GetString());
+        Assert.True(sheet.Cell("A1").IsMerged());
+        Assert.All(sheet.CellsUsed(), cell => Assert.Equal("Amalia", cell.Style.Font.FontName));
+        Assert.Equal(2, sheet.AutoFilter.Range!.RangeAddress.FirstAddress.RowNumber);
     }
 
     private static CreateRelatedPersonDTO Person(string firstName, string passport, string fba, string specialBasis) => new()

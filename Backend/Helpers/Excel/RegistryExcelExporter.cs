@@ -5,18 +5,40 @@ namespace RBBH.ConnectedParties.Helpers.Excel;
 /// <summary>Creates consistently styled RBI workbooks for registry exports.</summary>
 public static class RegistryExcelExporter
 {
+    internal const string LegalTitle = "Pravna lica";
+    internal const string PhysicalTitle = "Fizička lica";
+    internal const int TitledHeaderRow = 2;
+
     public static byte[] Create(
         string sheetName,
         IReadOnlyList<string> headers,
-        IEnumerable<IReadOnlyList<object?>> rows)
+        IEnumerable<IReadOnlyList<object?>> rows,
+        bool includeTitle = false)
     {
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add(SafeSheetName(sheetName));
 
-        for (var column = 0; column < headers.Count; column++)
-            sheet.Cell(1, column + 1).Value = headers[column];
+        var headerRow = includeTitle ? TitledHeaderRow : 1;
+        sheet.Style.Font.FontName = includeTitle ? "Amalia" : "Arial";
+        sheet.Style.Font.FontSize = 10;
 
-        var rowNumber = 2;
+        if (includeTitle)
+        {
+            var title = sheet.Range(1, 1, 1, headers.Count).Merge();
+            title.FirstCell().Value = sheetName;
+            title.Style.Fill.BackgroundColor = XLColor.FromHtml("#1B1B1B");
+            title.Style.Font.FontColor = XLColor.White;
+            title.Style.Font.FontSize = 20;
+            title.Style.Font.Bold = true;
+            title.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            title.Style.Alignment.Indent = 1;
+            sheet.Row(1).Height = 38;
+        }
+
+        for (var column = 0; column < headers.Count; column++)
+            sheet.Cell(headerRow, column + 1).Value = headers[column];
+
+        var rowNumber = headerRow + 1;
         foreach (var row in rows)
         {
             for (var column = 0; column < headers.Count; column++)
@@ -24,17 +46,15 @@ public static class RegistryExcelExporter
             rowNumber++;
         }
 
-        var header = sheet.Range(1, 1, 1, headers.Count);
+        var header = sheet.Range(headerRow, 1, headerRow, headers.Count);
         header.Style.Fill.BackgroundColor = XLColor.FromHtml("#FFE600");
         header.Style.Font.Bold = true;
         header.Style.Font.FontColor = XLColor.FromHtml("#1B1B1B");
         header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        sheet.Row(1).Height = 26;
-        sheet.SheetView.FreezeRows(1);
-        sheet.RangeUsed()?.SetAutoFilter();
+        sheet.Row(headerRow).Height = 26;
+        sheet.SheetView.FreezeRows(headerRow);
+        sheet.Range(headerRow, 1, rowNumber - 1, headers.Count).SetAutoFilter();
         sheet.Columns().AdjustToContents(12, 48);
-        sheet.Style.Font.FontName = "Arial";
-        sheet.Style.Font.FontSize = 10;
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);

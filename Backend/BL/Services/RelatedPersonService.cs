@@ -665,13 +665,14 @@ public class RelatedPersonService(
     {
         using var wb = ExcelImportSchema.OpenWorkbook(stream);
         var ws = wb.Worksheets.First();
+        var headerRow = ExcelImportSchema.FindRegistryHeaderRow(ws, RegistryExcelExporter.PhysicalTitle);
         var lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
 
         var result = new ImportResultDTO();
         var columnCount = ws.LastColumnUsed()?.ColumnNumber();
         var hasLegacyDescription = columnCount is 25 or 26 or 27 or 28 &&
-            !ExcelImportSchema.CellText(ws.Cell(1, 16)).Contains("zaposlenik", StringComparison.OrdinalIgnoreCase) &&
-            !ExcelImportSchema.CellText(ws.Cell(1, 16)).Contains("staff", StringComparison.OrdinalIgnoreCase);
+            !ExcelImportSchema.CellText(ws.Cell(headerRow, 16)).Contains("zaposlenik", StringComparison.OrdinalIgnoreCase) &&
+            !ExcelImportSchema.CellText(ws.Cell(headerRow, 16)).Contains("staff", StringComparison.OrdinalIgnoreCase);
         var staffColumn = hasLegacyDescription ? 17 : 16;
         var isV3 = columnCount == V3Columns.Length - (hasLegacyDescription ? 0 : 1);
         var isV4 = columnCount == V4Columns.Length - (hasLegacyDescription ? 0 : 1);
@@ -690,10 +691,10 @@ public class RelatedPersonService(
         }
         if (isCurrentExport) staffColumn = 16;
         int Column(int original) => isCurrentExport ? RegistryExportOrder.Position(exportOrder, original) : original;
-        var schemaErrors = ExcelImportSchema.Validate(ws, columns);
+        var schemaErrors = ExcelImportSchema.Validate(ws, columns, headerRow);
         if (schemaErrors.Count > 0)
         {
-            result.Failed = Math.Max(lastRow - 1, 1);
+            result.Failed = Math.Max(lastRow - headerRow, 1);
             result.Errors.AddRange(schemaErrors);
             return result;
         }
@@ -705,9 +706,9 @@ public class RelatedPersonService(
         var parentIds = existing.Where(person => person.IsActive).SelectMany(person => WorkbookRelationships.Keys(person.JMBG, person.PassportNumber, person.FBAId).Select(key => (key, person.Id)))
             .GroupBy(item => item.key).ToDictionary(group => group.Key, group => group.Select(item => item.Id).Distinct().ToList());
         var importedParents = new Dictionary<string, RelatedPerson>();
-        var order = isV2 ? WorkbookRelationships.ParentFirst(ws, lastRow, parentIds.Keys.ToHashSet(), staffColumn + 1, Column, columns.Length,
+        var order = isV2 ? WorkbookRelationships.ParentFirst(ws, headerRow, lastRow, parentIds.Keys.ToHashSet(), staffColumn + 1, Column, columns.Length,
             row => RelatedPersonValidator.IsImmediateFamily(ExcelImportSchema.CellText(ws.Cell(row, Column(8)))))
-            : (Ordered: Enumerable.Range(2, Math.Max(0, lastRow - 1)).ToList(), Blocked: new List<int>());
+            : (Ordered: Enumerable.Range(headerRow + 1, Math.Max(0, lastRow - headerRow)).ToList(), Blocked: new List<int>());
         var blockedRows = order.Blocked.ToHashSet();
 
         foreach (var row in order.Ordered.Concat(order.Blocked))
