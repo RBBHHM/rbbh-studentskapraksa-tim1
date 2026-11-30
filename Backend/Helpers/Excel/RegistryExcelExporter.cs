@@ -9,17 +9,23 @@ public static class RegistryExcelExporter
     internal const string PhysicalTitle = "Fizička lica";
     internal const int TitledHeaderRow = 2;
 
+    internal const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    internal static byte[] CreateTemplate(string sheetName, IReadOnlyList<string> headers, params int[] textColumns) =>
+        Create(sheetName, headers, [], textColumns: textColumns);
+
     public static byte[] Create(
         string sheetName,
         IReadOnlyList<string> headers,
         IEnumerable<IReadOnlyList<object?>> rows,
-        bool includeTitle = false)
+        bool includeTitle = false,
+        IReadOnlyList<int>? textColumns = null)
     {
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add(SafeSheetName(sheetName));
 
         var headerRow = includeTitle ? TitledHeaderRow : 1;
-        sheet.Style.Font.FontName = includeTitle ? "Amalia" : "Arial";
+        sheet.Style.Font.FontName = includeTitle || textColumns is not null ? "Amalia" : "Arial";
         sheet.Style.Font.FontSize = 10;
 
         if (includeTitle)
@@ -55,6 +61,9 @@ public static class RegistryExcelExporter
         sheet.SheetView.FreezeRows(headerRow);
         sheet.Range(headerRow, 1, rowNumber - 1, headers.Count).SetAutoFilter();
         sheet.Columns().AdjustToContents(12, 48);
+
+        foreach (var column in textColumns ?? [])
+            sheet.Column(column).Style.NumberFormat.Format = "@";
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);

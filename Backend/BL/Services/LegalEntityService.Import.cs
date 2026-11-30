@@ -38,6 +38,14 @@ public partial class LegalEntityService
         new("Izmijenio", "Izmijenio", "Modified by"), new("Izmijenjeno", "Izmijenjeno", "Modified at")
     ];
 
+    private static readonly int[] TemplateOrder = [1, 2, 3, 4, 11, 12, 14, 6, 8, 9, 10];
+    private static readonly ExcelImportSchema.Column[] TemplateColumns = TemplateOrder
+        .Select(column => column == 11 ? new ExcelImportSchema.Column("Matbroj", "Matbroj", "Matični broj")
+            : V2Columns[column - 1]).ToArray();
+
+    internal static byte[] CreateImportTemplate() => RegistryExcelExporter.CreateTemplate(
+        RegistryExcelExporter.LegalTitle, TemplateColumns.Select(column => column.AcceptedHeaders[0]).ToArray(), 3, 4, 5, 6);
+
     /// <inheritdoc />
     public async Task<ImportResultDTO> ImportFromExcelAsync(Stream stream, string createdBy)
     {
@@ -51,8 +59,9 @@ public partial class LegalEntityService
         var exportOrder = columnCount == RegistryExportOrder.LegalColumnsWithRegistration.Count
             ? RegistryExportOrder.LegalColumnsWithRegistration : RegistryExportOrder.LegalColumns;
         var isGroupedExport = columnCount == exportOrder.Count;
-        var isV2 = columnCount == V2Columns.Length || isGroupedExport;
-        var columns = isV2 ? V2Columns : ImportColumns;
+        var isTemplate = columnCount == TemplateColumns.Length;
+        var isV2 = columnCount == V2Columns.Length || isGroupedExport || isTemplate;
+        var columns = isTemplate ? TemplateColumns : isV2 ? V2Columns : ImportColumns;
         if (isGroupedExport)
         {
             ExcelImportSchema.Column[] originalColumns = [.. V2Columns,
@@ -60,7 +69,9 @@ public partial class LegalEntityService
             columns = exportOrder.Select(column => originalColumns[column - 1]).ToArray();
         }
         var hasRegistrationColumn = isV2 && (!isGroupedExport || exportOrder.Contains(11));
-        int Column(int original) => isGroupedExport ? RegistryExportOrder.Position(exportOrder, original) : original;
+        int Column(int original) => isGroupedExport || isTemplate
+            ? RegistryExportOrder.Position(isTemplate ? TemplateOrder : exportOrder, original)
+            : original;
         var schemaErrors = ExcelImportSchema.Validate(ws, columns, headerRow);
         if (schemaErrors.Count > 0)
         {
@@ -93,7 +104,7 @@ public partial class LegalEntityService
                 var tipStr         = ExcelImportSchema.CellText(ws.Cell(row, Column(2)));
                 var taxNumber      = ExcelImportSchema.CellText(ws.Cell(row, Column(3)));
                 var fbaId          = ExcelImportSchema.CellText(ws.Cell(row, Column(4)));
-                var matbroj        = ExcelImportSchema.CellText(ws.Cell(row, Column(5)));
+                var matbroj        = isTemplate ? string.Empty : ExcelImportSchema.CellText(ws.Cell(row, Column(5)));
                 var basisOfConn    = ExcelImportSchema.CellText(ws.Cell(row, Column(6)));
                 var connBankStr    = ExcelImportSchema.CellText(ws.Cell(row, Column(8)));
                 var dateFromStr    = ExcelImportSchema.CellText(ws.Cell(row, Column(9)));

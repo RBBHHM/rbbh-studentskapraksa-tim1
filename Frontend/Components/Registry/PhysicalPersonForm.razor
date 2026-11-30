@@ -73,8 +73,8 @@
                 </RbiRadioGroup>
                 <RbiField TValue="DateTime?" Id="person-from" Label="@T["person.from"]" Required For="@(() => Model.DateFrom)"><InputDate TValue="DateTime?" id="person-from" class="rbi-control" @bind-Value="Model.DateFrom" ParsingErrorMessage="@T["validation.date"]" /></RbiField>
                 <RbiField TValue="DateTime?" Id="person-to" Label="@T["person.to"]" Required For="@(() => Model.DateTo)"><InputDate TValue="DateTime?" id="person-to" class="rbi-control" @bind-Value="Model.DateTo" ParsingErrorMessage="@T["validation.date"]" /></RbiField>
-                <RbiRadioGroup TValue="bool?" Label="@T["person.no-family"]" Required Disabled="Model.IsFamily" @bind-Value="Model.DeclarationNoFamilyMembers">
-                    <RbiRadio TValue="bool?" Value="@((bool?)true)">@T["common.yes"]</RbiRadio><RbiRadio TValue="bool?" Value="@((bool?)false)">@T["common.no"]</RbiRadio>
+                <RbiRadioGroup TValue="bool?" Label="@T["person.family-members"]" Required Disabled="Model.IsFamily" @bind-Value="Model.DeclarationNoFamilyMembers">
+                    <RbiRadio TValue="bool?" Value="@((bool?)false)">@T["common.yes"]</RbiRadio><RbiRadio TValue="bool?" Value="@((bool?)true)">@T["common.no"]</RbiRadio>
                 </RbiRadioGroup>
             </div>
         }

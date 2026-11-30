@@ -57,6 +57,7 @@ public interface IRelatedPersonsApi
     Task<RelatedPerson> SaveAsync(long? id, PersonRequest request, CancellationToken token = default);
     Task VerifyAsync(long id, CancellationToken token = default);
     Task DeleteAsync(long id, CancellationToken token = default);
+    Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default);
     Task<RbiApiFile> ExportAsync(CancellationToken token = default);
     Task<ImportResult> ImportAsync(Stream file, string fileName, CancellationToken token = default);
 }
@@ -90,6 +91,9 @@ public sealed class RelatedPersonsApi(IRbiApiFileTransport transport) : IRelated
         token.ThrowIfCancellationRequested();
         if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode);
     }
+    public async Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default) =>
+        Value(await transport.DownloadAsync("api/related-persons/import/template", cancellationToken: token), token);
+
     public async Task<RbiApiFile> ExportAsync(CancellationToken token = default) =>
         Value(await transport.DownloadAsync("api/related-persons/export", cancellationToken: token), token);
     public async Task<ImportResult> ImportAsync(Stream file, string fileName, CancellationToken token = default)
@@ -120,6 +124,7 @@ internal sealed class UnconfiguredRelatedPersonsApi : IRelatedPersonsApi
     public Task<RelatedPerson> SaveAsync(long? id, PersonRequest request, CancellationToken token = default) => Unavailable<RelatedPerson>();
     public Task VerifyAsync(long id, CancellationToken token = default) => Unavailable<object>();
     public Task DeleteAsync(long id, CancellationToken token = default) => Unavailable<object>();
+    public Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default) => Unavailable<RbiApiFile>();
     public Task<RbiApiFile> ExportAsync(CancellationToken token = default) => Unavailable<RbiApiFile>();
     public Task<ImportResult> ImportAsync(Stream file, string fileName, CancellationToken token = default) { file.Dispose(); return Unavailable<ImportResult>(); }
 }

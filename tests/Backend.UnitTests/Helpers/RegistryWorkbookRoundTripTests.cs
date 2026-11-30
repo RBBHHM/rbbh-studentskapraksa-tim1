@@ -12,6 +12,7 @@ using RBBH.ConnectedParties.DL.DTO.RelatedPersons;
 using RBBH.ConnectedParties.DL.Entities.RelatedPersons;
 using RBBH.ConnectedParties.DL.Mapper;
 using UnitTests.Mocks.DB;
+using UnitTests.Mocks.DB.Limiti;
 
 namespace UnitTests.Helpers;
 
@@ -136,6 +137,88 @@ public sealed class RegistryWorkbookRoundTripTests
         var importedChild = target.RelatedPersons.Single(row => row.FirstName == "Alpha");
         var importedParent = target.RelatedPersons.Single(row => row.FirstName == "Zulu");
         Assert.Equal(importedParent.Id, importedChild.RelatedToPersonId);
+    }
+
+    [Fact]
+    public async Task LegalTemplateImportsMatbrojAndKeepsLeadingZeros()
+    {
+        using var target = InMemoryContextFactory.Create();
+        var service = new LegalEntityService(target, NullLogger<LegalEntityService>.Instance);
+        var controller = new LegalEntityController(service, Mock.Of<IAuditService>());
+        using var stream = FillTemplate(controller.DownloadImportTemplate(), new Dictionary<string, string>
+        {
+            ["Naziv"] = "Example Company", ["Tip"] = "Nerezident", ["FBA ID"] = "00012",
+            ["Matbroj"] = "00200", ["Osnov povezanosti"] = "VL", ["Pov. lice sa Bankom"] = "Da",
+            ["Datum od"] = "01.01.2026"
+        });
+
+        var result = await service.ImportFromExcelAsync(stream, "importer");
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(1, result.Imported);
+        var item = Assert.Single(target.LegalEntities);
+        Assert.Equal("00200", item.MaticniBroj);
+        Assert.Equal("00012", item.FbaId);
+    }
+
+    [Theory]
+    [InlineData("Da", false)]
+    [InlineData("Ne", true)]
+    public async Task PhysicalTemplateTranslatesFamilyAnswerToStoredDeclaration(string answer, bool expectedDeclaration)
+    {
+        using var target = InMemoryContextFactory.Create();
+        var service = new RelatedPersonService(target, Mock.Of<IEmailService>(), Options.Create(new EmailSettings()));
+        var controller = new RelatedPersonController(service, Mock.Of<IAuditService>());
+        using var stream = FillTemplate(controller.DownloadImportTemplate(), new Dictionary<string, string>
+        {
+            ["Ime"] = "Example", ["Prezime"] = "Person", ["Rezidentnost"] = "Nerezident",
+            ["Broj pasoša"] = "BA123", ["FBA ID"] = "00012", ["Osnov povezanosti"] = "VL",
+            ["Osnov posebnog odnosa"] = "UPRAVA", ["Datum od"] = "01.01.2026", ["Datum do"] = "31.12.2026",
+            ["Članovi porodice"] = answer, ["Pov. lice sa Bankom"] = "Da", ["Lice u posebnom odnosu sa Bankom"] = "Da",
+            ["Poseban ugovor"] = "Ne", ["Malus & Clawback"] = "Ne", ["Identifikovani zaposlenik"] = "Da"
+        });
+
+        var result = await service.ImportFromExcelAsync(stream, "importer");
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(1, result.Imported);
+        Assert.Equal(expectedDeclaration, Assert.Single(target.RelatedPersons).DeclarationNoFamilyMembers);
+    }
+
+    [Fact]
+    public async Task LimitsTemplateImportsWithoutExportOnlyColumns()
+    {
+        var fixture = new LimitFixture();
+        using var target = fixture._dbContext;
+        var service = new LimitService(target);
+        var controller = new LimitController(service, Mock.Of<IAuditService>());
+        using var stream = FillTemplate(controller.DownloadImportTemplate(), new Dictionary<string, string>
+        {
+            ["FBA ID"] = "9001", ["Tip limita"] = LimitFixture.ValidTipLimita,
+            ["Odobreni limit"] = "1000", ["Maksimalna očekivana utilizacija"] = "500"
+        });
+
+        var result = await service.Import(stream, "importer", default);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(1, result.Imported);
+        Assert.Contains(target.Limiti, limit => limit.LegalEntityId == fixture.ValidLegalEntityId2 && limit.CreatedBy == "importer");
+    }
+
+    private static MemoryStream FillTemplate(IActionResult template, IReadOnlyDictionary<string, string> values)
+    {
+        var file = Assert.IsType<FileContentResult>(template);
+        using var downloaded = new MemoryStream(file.FileContents);
+        using var workbook = new XLWorkbook(downloaded);
+        var sheet = workbook.Worksheet(1);
+        Assert.Equal(1, sheet.LastRowUsed()!.RowNumber());
+        var columns = sheet.Row(1).CellsUsed().ToDictionary(cell => cell.GetString(), cell => cell.Address.ColumnNumber);
+        foreach (var (header, value) in values)
+            sheet.Cell(2, columns[header]).Value = value;
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        return stream;
     }
 
     private static void AssertTitleAndFont(IXLWorksheet sheet, string title)

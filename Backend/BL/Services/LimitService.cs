@@ -184,12 +184,17 @@ public class LimitService(ConnectedPartiesDbContext dbContext, IHttpContextAcces
     }
 
     private static readonly string[] ImportHeaders = ["Naziv", "Rezidentnost", "FBA ID", "Porezni broj", "Matični broj", "Matbroj", "Tip limita", "Odobreni limit", "Maksimalna očekivana utilizacija", "Rok očekivane utilizacije", "Komentar", "Regulatorni kapital", "Osnovni kapital", "Datum kapitala", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno"];
+    private const int TemplateColumnCount = 11;
+
+    internal static byte[] CreateImportTemplate() => RegistryExcelExporter.CreateTemplate(
+        "Limiti", ImportHeaders[..TemplateColumnCount], 3, 4, 5, 6);
+
     public async Task<ImportResultDTO> Import(Stream stream, string korisnik, CancellationToken ct)
     {
         using var workbook = ExcelImportSchema.OpenWorkbook(stream); var sheet = workbook.Worksheet(1);
         var lastRow = sheet.LastRowUsed()?.RowNumber() ?? 1; var count = sheet.LastColumnUsed()?.ColumnNumber() ?? 0;
         var result = new ImportResultDTO();
-        var columns = ImportHeaders.Take(count == 14 ? 14 : 18).Select(header => new ExcelImportSchema.Column(header, header)).ToArray();
+        var columns = ImportHeaders.Take(count is TemplateColumnCount or 14 ? count : ImportHeaders.Length).Select(header => new ExcelImportSchema.Column(header, header)).ToArray();
         var errors = ExcelImportSchema.Validate(sheet, columns);
         if (errors.Count > 0) { result.Failed = Math.Max(1, lastRow - 1); result.Errors.AddRange(errors); return result; }
         var identity = await ImportPartyMatchesAsync(sheet, lastRow, ct);

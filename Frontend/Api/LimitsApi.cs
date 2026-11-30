@@ -23,6 +23,7 @@ public interface ILimitsApi
     Task<LimitEntityData> EntityDataAsync(long id, CancellationToken token = default);
     Task<LimitRecord> SaveAsync(int? id, LimitRequest request, CancellationToken token = default);
     Task DeleteAsync(int id, CancellationToken token = default);
+    Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default);
     Task<RbiApiFile> ExportAsync(long? entity = null, CancellationToken token = default);
     /// <summary>Workbook import (needs the limits create permission; blocked with 423 while the period is locked). Always inspect Imported/Failed: HTTP 200 does not mean every row was imported.</summary>
     Task<ImportResult> ImportAsync(Stream file, string name, CancellationToken token = default);
@@ -53,6 +54,9 @@ public sealed class LimitsApi(IRbiApiFileTransport transport) : ILimitsApi
         token.ThrowIfCancellationRequested();
         if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode);
     }
+    public async Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default) =>
+        Value(await transport.DownloadAsync("api/limiti/import/template", cancellationToken: token), token);
+
     public async Task<RbiApiFile> ExportAsync(long? entity = null, CancellationToken token = default) =>
         Value(await transport.DownloadAsync("api/limiti/export" + Filter(entity), cancellationToken: token), token);
     public async Task<ImportResult> ImportAsync(Stream file, string name, CancellationToken token = default)
@@ -80,6 +84,7 @@ internal sealed class UnconfiguredLimitsApi : ILimitsApi
     public Task<LimitEntityData> EntityDataAsync(long id, CancellationToken token = default) => Unavailable<LimitEntityData>();
     public Task<LimitRecord> SaveAsync(int? id, LimitRequest request, CancellationToken token = default) => Unavailable<LimitRecord>();
     public Task DeleteAsync(int id, CancellationToken token = default) => Unavailable<object>();
+    public Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default) => Unavailable<RbiApiFile>();
     public Task<RbiApiFile> ExportAsync(long? entity = null, CancellationToken token = default) => Unavailable<RbiApiFile>();
     public Task<ImportResult> ImportAsync(Stream file, string name, CancellationToken token = default) { file.Dispose(); return Unavailable<ImportResult>(); }
 }

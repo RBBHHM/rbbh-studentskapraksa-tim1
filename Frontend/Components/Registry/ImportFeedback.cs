@@ -25,6 +25,7 @@ public static class ImportFeedback
             "specialRelationBasis" => "person.special-basis",
             "dateFrom" => "person.from",
             "dateTo" => "person.to",
+            "hasFamilyMembers" => "person.family-members",
             "declarationNoFamilyMembers" => "person.no-family",
             "connectedWithBank" => "person.connected-bank",
             "specialRelationshipWithBank" => "person.special-bank",

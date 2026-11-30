@@ -62,6 +62,19 @@ public class RelatedPersonService(
         new("Ime i prezime povezanog lica", "Ime i prezime povezanog lica", "Related person's full name"),
         new("Opis zakona za osnov povezanosti", "Opis zakona za osnov povezanosti", "Relationship basis legal description")
     ];
+    private const string FamilyMembersHeader = "Članovi porodice";
+    private static readonly ExcelImportSchema.Column[] TemplateColumns =
+    [
+        .. ImportColumns.Take(10),
+        new(FamilyMembersHeader, FamilyMembersHeader, "Family members", "Familienangehörige"),
+        .. ImportColumns.Skip(11),
+        .. V2Columns.Skip(16).Take(4)
+    ];
+
+    internal static byte[] CreateImportTemplate() => RegistryExcelExporter.CreateTemplate(
+        RegistryExcelExporter.PhysicalTitle, TemplateColumns.Select(column => column.AcceptedHeaders[0]).ToArray(),
+        4, 5, 6, 17, 18, 19);
+
     private readonly ConnectedPartiesDbContext _dbContext = dbContext;
     private readonly IEmailService _emailService = emailService;
     private readonly EmailSettings _emailSettings = emailSettings.Value;
@@ -691,6 +704,12 @@ public class RelatedPersonService(
         }
         if (isCurrentExport) staffColumn = 16;
         int Column(int original) => isCurrentExport ? RegistryExportOrder.Position(exportOrder, original) : original;
+        var isTemplate = columnCount == TemplateColumns.Length;
+        if (isTemplate)
+        {
+            columns = TemplateColumns;
+            isV2 = true;
+        }
         var schemaErrors = ExcelImportSchema.Validate(ws, columns, headerRow);
         if (schemaErrors.Count > 0)
         {
@@ -766,7 +785,9 @@ public class RelatedPersonService(
                     DateFrom = dateFrom,
                     DateTo = dateTo,
                     IsIdentifiedStaff = !isV2 || ReadFlag(staffValue, "isIdentifiedStaff", "Identifikovani zaposlenik"),
-                    DeclarationNoFamilyMembers = ReadFlag(noFamilyStr, "declarationNoFamilyMembers", "Izjava o nepostojanju članova porodice"),
+                    DeclarationNoFamilyMembers = isTemplate
+                        ? !ReadFlag(noFamilyStr, "hasFamilyMembers", FamilyMembersHeader)
+                        : ReadFlag(noFamilyStr, "declarationNoFamilyMembers", "Izjava o nepostojanju članova porodice"),
                     ConnectedWithBank = ReadFlag(connBankStr, "connectedWithBank", "Povezano lice sa Bankom"),
                     SpecialRelationshipWithBank = ReadFlag(specialRelStr, "specialRelationshipWithBank", "Lice u posebnom odnosu sa Bankom"),
                     SpecialContract = ReadFlag(specContStr, "specialContract", "Poseban ugovor"),
