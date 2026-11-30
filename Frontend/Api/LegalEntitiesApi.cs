@@ -37,6 +37,7 @@ public interface ILegalEntitiesApi
     Task<LegalEntity> SaveAsync(long? id, LegalEntityRequest request, CancellationToken token = default);
     Task VerifyAsync(long id, CancellationToken token = default);
     Task DeleteAsync(long id, CancellationToken token = default);
+    Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default);
     Task<RbiApiFile> ExportAsync(CancellationToken token = default);
     Task<ImportResult> ImportAsync(Stream file, string name, CancellationToken token = default);
     /// <summary>Paged bank GCC list; 503 means the bank source is not configured or reachable (no placeholder rows are ever returned).</summary>
@@ -64,6 +65,9 @@ public sealed class LegalEntitiesApi(IRbiApiFileTransport transport) : ILegalEnt
         token.ThrowIfCancellationRequested();
         if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode);
     }
+    public async Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default) =>
+        Value(await transport.DownloadAsync("api/legal-entities/import/template", cancellationToken: token), token);
+
     public async Task<RbiApiFile> ExportAsync(CancellationToken token = default) =>
         Value(await transport.DownloadAsync("api/legal-entities/export", cancellationToken: token), token);
     public async Task<ImportResult> ImportAsync(Stream file, string name, CancellationToken token = default)
@@ -99,6 +103,7 @@ internal sealed class UnconfiguredLegalEntitiesApi : ILegalEntitiesApi
     public Task<LegalEntity> SaveAsync(long? id, LegalEntityRequest request, CancellationToken token = default) => Unavailable<LegalEntity>();
     public Task VerifyAsync(long id, CancellationToken token = default) => Unavailable<object>();
     public Task DeleteAsync(long id, CancellationToken token = default) => Unavailable<object>();
+    public Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default) => Unavailable<RbiApiFile>();
     public Task<RbiApiFile> ExportAsync(CancellationToken token = default) => Unavailable<RbiApiFile>();
     public Task<ImportResult> ImportAsync(Stream file, string name, CancellationToken token = default) { file.Dispose(); return Unavailable<ImportResult>(); }
     public Task<GccPage> GccAsync(string search = "", CancellationToken token = default) => Unavailable<GccPage>();

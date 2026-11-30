@@ -252,14 +252,12 @@ public class RelatedPersonController(
 
     // ─── Import ───────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Uvozi fizička lica iz Excel fajla (.xlsx).
-    /// Kolone: Ime, Prezime, Rezidentnost, JMBG, Broj pasoša, FBA ID,
-    /// Osnov povezanosti, Osnov posebnog odnosa, Datum od, Datum do,
-    /// Izjava bez clanova porodice (DA/NE), Pov. lice sa Bankom (DA/NE),
-    /// Lice u posebnom odnosu (DA/NE), Poseban ugovor (DA/NE), Malus &amp; Clawback (DA/NE).
-    /// Red 1 je zaglavlje i preskače se.
-    /// </summary>
+    [HttpGet("import/template")]
+    [Authorize(Policy = ApplicationPolicies.PhysicalPersonsCreate)]
+    public IActionResult DownloadImportTemplate() => File(
+        BL.Services.RelatedPersonService.CreateImportTemplate(), RegistryExcelExporter.WorkbookContentType, "predlozak-fizicka-lica.xlsx");
+
+    /// <summary>Uvozi evidenciju lica iz Excel predloška ili podržanog exporta.</summary>
     [HttpPost("import")]
     [Authorize(Policy = ApplicationPolicies.PhysicalPersonsCreate)]
     [Consumes("multipart/form-data")]

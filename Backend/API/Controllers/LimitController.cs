@@ -117,6 +117,11 @@ public class LimitController(ILimitService limitService, IAuditService auditServ
         return HTTPExceptiontFromResult(result);
     }
 
+    [HttpGet("import/template")]
+    [Authorize(Policy = ApplicationPolicies.LimitsCreate)]
+    public IActionResult DownloadImportTemplate() => File(
+        BL.Services.LimitService.CreateImportTemplate(), RegistryExcelExporter.WorkbookContentType, "predlozak-limiti.xlsx");
+
     [HttpPost("import"), Authorize(Policy = ApplicationPolicies.LimitsCreate), Consumes("multipart/form-data")]
     public async Task<IActionResult> Import(IFormFile file, CancellationToken ct)
     {

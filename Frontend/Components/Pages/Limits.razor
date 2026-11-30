@@ -16,7 +16,11 @@
         @if (_authenticated && _canRead && !_loading && _error is null)
         {
 
-            <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="ExportAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["common.export"]</RbiButton>
+            <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync()" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["common.export"]</RbiButton>
+            @if (_canCreate)
+            {
+                <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync(template: true)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["import.download-template"]</RbiButton>
+            }
             @if (_canCreate) { <label class="registry-file-button registry-file-button--secondary"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["common.import"]</span><InputFile @key="_fileKey" id="limit-import" accept=".xlsx" OnChange="ChooseImport" disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" /></label> }
             @if (_canCreate) { <RbiButton Disabled="@(_busy || _refreshing || _periodLocked)" Loading="_openingEditor" LoadingLabel="@T["state.loading"]" OnClick="() => Edit(null)"><RbiIcon Name="RbiIconName.Plus" />@T["common.new"]</RbiButton> }
         }
@@ -243,10 +247,15 @@ else
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _busy = false; }
     }
-    private async Task ExportAsync()
+    private async Task DownloadAsync(bool template = false)
     {
-        if (!_authenticated || !_canRead || _busy) return; _busy = true;
-        try { await Files.DownloadAsync(await Api.ExportAsync(_filter, _token), _token); }
+        if (!_authenticated || !_canRead || _busy || (template && !_canCreate)) return;
+        _busy = true;
+        try
+        {
+            var file = template ? await Api.DownloadImportTemplateAsync(_token) : await Api.ExportAsync(_filter, _token);
+            await Files.DownloadAsync(file, _token);
+        }
         catch (RegistryApiException exception) { _error = exception.MessageKey; }
         catch (JSDisconnectedException) { }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

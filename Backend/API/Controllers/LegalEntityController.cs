@@ -198,12 +198,12 @@ public class LegalEntityController : ControllerBase
         return Ok(new { message = BackendMessages.Message("messages.registry.legal.deactivated") });
     }
 
-    /// <summary>
-    /// Uvozi pravna lica iz Excel fajla (.xlsx).
-    /// Kolone: Naziv, Tip (Rezident/Nerezident), Porezni broj, FBA ID,
-    /// Matbroj, Osnov povezanosti, Opis povezanosti, Pov. lice sa Bankom (DA/NE), Datum od, Datum do.
-    /// Red 1 je zaglavlje i preskače se.
-    /// </summary>
+    [HttpGet("import/template")]
+    [Authorize(Policy = ApplicationPolicies.LegalPersonsCreate)]
+    public IActionResult DownloadImportTemplate() => File(
+        BL.Services.LegalEntityService.CreateImportTemplate(), RegistryExcelExporter.WorkbookContentType, "predlozak-pravna-lica.xlsx");
+
+    /// <summary>Uvozi evidenciju lica iz Excel predloška ili podržanog exporta.</summary>
     [HttpPost("import")]
     [Authorize(Policy = ApplicationPolicies.LegalPersonsCreate)]
     [Consumes("multipart/form-data")]
