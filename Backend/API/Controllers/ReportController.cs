@@ -175,6 +175,6 @@ public class ReportController : ControllerBase
 
         });
 
-        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"izvjestaj_{reportId:N}.xlsx");
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"izvjestaj_{reportId}.xlsx");
     }
 }

@@ -29,6 +29,43 @@ namespace UnitTests.Services.ReportServiceTests
     /// </summary>
     public class ExcelExportTests
     {
+        [Fact]
+        public async Task MonthlyFinrepExportUsesSavedGrossComponentsAndRegistryMatbroj()
+        {
+            using var db = InMemoryContextFactory.Create();
+            var entity = NewEntity("Finance fixture", maticni: "0000123");
+            db.LegalEntities.Add(entity);
+            await db.SaveChangesAsync();
+            db.Limiti.Add(NewLimit(entity.Id));
+            db.Capitals.Add(new Capital
+            {
+                CapitalDate = new DateTime(2026, 9, 1), ValidTill = new DateTime(2026, 9, 30),
+                RegulatoryCapital = 1500m, CoreCapital = 1000m, CreatedBy = "fixture"
+            });
+            await db.SaveChangesAsync();
+            var finance = new Mock<IFinanceMonthlySource>();
+            finance.SetupGet(source => source.Enabled).Returns(true);
+            finance.Setup(source => source.Read(2026, 9,
+                    It.Is<IReadOnlyCollection<string>>(keys => keys.SequenceEqual(new[] { "0000123" })),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[] { new FinanceExposure("0000123", 107m, 23m) });
+            var service = new ReportService(db, Mock.Of<ILogger<ReportService>>(), finance: finance.Object);
+
+            var report = await service.GenerateMonthlyReportAsync(2026, 9, "fixture");
+            using var stream = new MemoryStream(await service.ExportGeneratedReportAsync(report.Id));
+            using var workbook = new XLWorkbook(stream);
+            var sheet = workbook.Worksheet(1);
+
+            Assert.Equal(130m, report.TotalExposure);
+            Assert.Equal("Regulatorno izvještavanje", sheet.Cell("C3").GetString());
+            Assert.Equal(130m, sheet.Cell("C4").GetValue<decimal>());
+            Assert.Equal("0000123", sheet.Cell("H4").GetString());
+            Assert.Equal(107m, sheet.Cell("I4").GetValue<decimal>());
+            Assert.Equal(23m, sheet.Cell("J4").GetValue<decimal>());
+            finance.Verify(source => source.Read(2026, 9, It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         private const int HeaderRow = 1;
         private const int FirstDataRow = 2;
 

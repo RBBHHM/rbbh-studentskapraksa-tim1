@@ -147,7 +147,7 @@ public class ReportService : IReportService
         var snapshot = string.IsNullOrWhiteSpace(report.DataSnapshot)
             ? []
             : JsonSerializer.Deserialize<List<ExposureSnapshotRow>>(report.DataSnapshot) ?? [];
-        return GenerateExposureExcel(snapshot, BackendMessages.Message("workbook.report.title", BackendMessages.Message(report.ReportType == "DAILY" ? "labels.report.daily" : "labels.report.monthly"), report.ReportDate));
+        return GenerateExposureExcel(snapshot, report.DataSource == "finance.monthlyhistory", BackendMessages.Message("workbook.report.title", BackendMessages.Message(report.ReportType == "DAILY" ? "labels.report.daily" : "labels.report.monthly"), report.ReportDate));
     }
 
     // ─── Privatne metode ────────────────────────────────────────────────────
@@ -166,7 +166,7 @@ public class ReportService : IReportService
             join entity in _context.LegalEntities.AsNoTracking() on limit.LegalEntityId equals entity.Id
             orderby entity.Name, entity.Id
             select new { Metadata = limit.TipLimita == DL.Entities.Limiti.Limit.LegacyExposureType ? limit.Komentar : null,
-            Row = new ExposureSnapshotRow { Naziv = entity.Name, Matbroj = entity.Matbroj,
+            Row = new ExposureSnapshotRow { Naziv = entity.Name, Matbroj = entity.Matbroj ?? entity.MaticniBroj,
                 GccNumber = entity.GccNumber, GccName = entity.GccName, IsLargeExposure = entity.IsLargeExposure,
                 ExposureLimit = limit.OdobreniLimit ?? 0,
                 CurrentExposure = limit.TipLimita == DL.Entities.Limiti.Limit.LegacyExposureType
@@ -181,6 +181,8 @@ public class ReportService : IReportService
         if (rows.Count > 20_000) throw new BusinessRuleException(503, "report.resource_limit");
         if (year.HasValue && month.HasValue && _finance?.Enabled == true)
         {
+            foreach (var row in rows)
+                row.Matbroj = row.Matbroj?.Trim();
             if (rows.Any(row => string.IsNullOrWhiteSpace(row.Matbroj) || row.Currency != "BAM") || rows.GroupBy(row => row.Matbroj).Any(group => group.Count() > 1))
                 throw new BusinessRuleException(409, "finance.registry_reconciliation");
             var exposures = await _finance.Read(year.Value, month.Value, rows.Select(row => row.Matbroj!).ToArray(), Cancellation);
@@ -191,7 +193,11 @@ public class ReportService : IReportService
             if (rows.Count > 0 && capital is null) throw new BusinessRuleException(409, "finance.capital_missing");
             foreach (var row in rows)
             {
-                row.CurrentExposure = map[row.Matbroj!].TotalExposure; row.IsLimitBreached = row.CurrentExposure > row.ExposureLimit;
+                var exposure = map[row.Matbroj!];
+                row.BalanceExposure = exposure.BalanceExposure;
+                row.OffBalanceExposure = exposure.OffBalanceExposure;
+                row.CurrentExposure = exposure.TotalExposure;
+                row.IsLimitBreached = row.CurrentExposure > row.ExposureLimit;
                 row.RegulatoryCapital = capital!.RegulatoryCapital; row.CoreCapital = capital.CoreCapital;
             }
         }
@@ -222,7 +228,7 @@ public class ReportService : IReportService
         const decimal maximum = 9_999_999_999_999_999.99m;
         try
         {
-            if (rows.Any(row => new[] { row.CurrentExposure, row.ExposureLimit, row.RegulatoryCapital, row.CoreCapital }
+            if (rows.Any(row => new[] { row.CurrentExposure, row.ExposureLimit, row.RegulatoryCapital, row.CoreCapital, row.BalanceExposure ?? 0, row.OffBalanceExposure ?? 0 }
                     .Any(value => Math.Abs(value) > maximum || decimal.Round(value, 2) != value)))
                 throw new OverflowException();
             var total = rows.Sum(row => row.CurrentExposure);
@@ -273,7 +279,7 @@ public class ReportService : IReportService
             rows.Select(r => (IReadOnlyList<object?>)
             [r.Naziv, r.IsResident ? "Rezident" : "Nerezident", r.FbaId, r.TaxNumber, r.MaticniBroj, r.Matbroj, r.TipLimita, r.OdobreniLimit, r.MaksimalnaOcekivanaUtilizacija, r.RokOcekivaneUtilizacije, r.Komentar, r.RegulatorniKapital, r.OsnovniKapital]));
 
-    private static byte[] GenerateExposureExcel(List<ExposureSnapshotRow> rows, string sheetTitle)
+    private static byte[] GenerateExposureExcel(List<ExposureSnapshotRow> rows, bool isFinrep, string sheetTitle)
     {
         using var workbook = new XLWorkbook();
         var ws = workbook.Worksheets.Add("Izvještaj");
@@ -285,19 +291,26 @@ public class ReportService : IReportService
         ws.Cell(1, 1).Style.Font.FontColor = XLColor.FromArgb(0x18, 0x18, 0x18);
         ws.Cell(1, 1).Style.Fill.BackgroundColor = XLColor.FromArgb(0xFF, 0xE6, 0x00);
         ws.Row(1).Height = 34;
-        ws.Range(1, 1, 1, 7).Merge();
+        var columnCount = isFinrep ? 10 : 7;
+        ws.Range(1, 1, 1, columnCount).Merge();
 
         ws.Cell(2, 1).Value = BackendMessages.Message("workbook.generated.at", DateTime.Now);
         ws.Cell(2, 1).Style.Font.Italic = true;
         ws.Cell(2, 1).Style.Font.FontName = "Amalia";
         ws.Cell(2, 1).Style.Font.FontColor = XLColor.FromArgb(0x55, 0x55, 0x55);
-        ws.Range(2, 1, 2, 7).Merge();
+        ws.Range(2, 1, 2, columnCount).Merge();
 
         string[] headers =
         [
             "Naziv", "Limit izloženosti", "Trenutna izloženost", "Valuta",
             "Regulatorni kapital", "Osnovni kapital", "Kreirao"
         ];
+
+        if (isFinrep)
+        {
+            headers[2] = "Regulatorno izvještavanje";
+            headers = [.. headers, "Matbroj", "Bilans_exponiranost_bez_Ulaganja_sredstava_poreza", "VB_Ukupno"];
+        }
 
         for (int i = 0; i < headers.Length; i++)
         {
@@ -327,7 +340,14 @@ public class ReportService : IReportService
             SetNum(ws.Cell(row, 6), r.CoreCapital, rowBg);
             ws.Cell(row, 7).Value = r.CreatedBy;
 
-            for (int c = 1; c <= 7; c++)
+            if (isFinrep)
+            {
+                ws.Cell(row, 8).Value = r.Matbroj;
+                if (r.BalanceExposure is { } balance) SetNum(ws.Cell(row, 9), balance, rowBg);
+                if (r.OffBalanceExposure is { } offBalance) SetNum(ws.Cell(row, 10), offBalance, rowBg);
+            }
+
+            for (int c = 1; c <= columnCount; c++)
             {
                 ws.Cell(row, c).Style.Font.FontName = "Amalia";
                 if (c is not (2 or 3 or 5 or 6))
@@ -335,13 +355,13 @@ public class ReportService : IReportService
             }
         }
 
-        var tableRange = ws.Range(3, 1, Math.Max(3, 3 + rows.Count), 7);
+        var tableRange = ws.Range(3, 1, Math.Max(3, 3 + rows.Count), columnCount);
         tableRange.Style.Border.InsideBorder = XLBorderStyleValues.Hair;
         tableRange.Style.Border.InsideBorderColor = XLColor.FromArgb(0xDD, 0xDD, 0xDD);
         tableRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
         tableRange.SetAutoFilter();
         ws.Columns().AdjustToContents();
-        ws.Columns(1, 7).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        ws.Columns(1, columnCount).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
         ws.Column(1).Width = Math.Max(ws.Column(1).Width, 28);
         ws.SheetView.FreezeRows(3);
 
@@ -387,6 +407,8 @@ public class ReportService : IReportService
         public string Naziv { get; set; } = string.Empty;
         public decimal ExposureLimit { get; set; }
         public decimal CurrentExposure { get; set; }
+        public decimal? BalanceExposure { get; set; }
+        public decimal? OffBalanceExposure { get; set; }
         public string Currency { get; set; } = "BAM";
         public bool IsLimitBreached { get; set; }
         public decimal RegulatoryCapital { get; set; }

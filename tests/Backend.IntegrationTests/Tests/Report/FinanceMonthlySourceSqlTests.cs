@@ -32,6 +32,33 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         var batch = await Source().Read(2026, 9, keys, default); Assert.Equal(501, batch.Count); Assert.All(batch, row => Assert.Equal(3, row.TotalExposure));
     }
     [SqlServerFact]
+    public async Task RawFinrepRowsUseApprovedGrossComponentsWithoutDoubleCountingOrNetting()
+    {
+        await _db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE FinrepFixture (Maticni_broj varchar(50), Finrep_Bs varchar(7), FBA_BS varchar(3), saldo decimal(18,2) NULL);
+            INSERT FinrepFixture VALUES
+                ('001', '1020100', '100', 100.25), ('001', '1020105', '100', -5.25),
+                ('001', '1020106', '100', 2), ('001', '1120100', '100', 9),
+                ('001', '1010202', '100', 1), ('001', '1010201', '100', 700),
+                ('001', '1040100', '100', 300), ('001', '1080100', '100', 400),
+                ('001', '1070300', '100', 500),
+                ('001', '4010100', '100', 20), ('001', '4010103', '100', 3),
+                ('001', '4010103', '720', 999), ('001', '2080100', '100', 12),
+                ('002', '4010100', '100', NULL), ('003', '9999999', '100', 1);
+            """);
+        _options.MonthlyTables["2026-09"] = "dbo.FinrepFixture";
+        _options.CustomerKeyColumn = "Maticni_broj";
+        _options.AmountColumn = "saldo";
+
+        var rows = await Source().Read(2026, 9, ["001", "003"], default);
+
+        Assert.Equal(new FinanceExposure("001", 107, 23), rows[0]);
+        Assert.Equal(new FinanceExposure("003", 0, 0), rows[1]);
+        Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Source().Read(2026, 9, ["002"], default))).Status);
+    }
+
+    [SqlServerFact]
     public async Task MissingNullDuplicateAndUnmappedPeriodNeverBecomeZeroOrLocalFallback()
     {
         Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, new[] { "999" }, default))).Status);
