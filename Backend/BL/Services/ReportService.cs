@@ -49,10 +49,7 @@ public class ReportService : IReportService
             .ToDictionary(group => group.Key, group => group.Sum(row => row.Balance + row.OffBalance));
         var breached = dailyTotals is null
             ? snapshot.Count(row => row.IsLimitBreached)
-            : snapshot.Where(row => row.Currency == "BAM" && !string.IsNullOrWhiteSpace(row.Matbroj))
-                .GroupBy(row => row.Matbroj!.Trim(), StringComparer.Ordinal)
-                .Count(group => group.Count() == 1 && dailyTotals.TryGetValue(("PL", group.Key), out var total)
-                    && total > group.Single().ExposureLimit);
+            : CountBankLimitBreaches(snapshot, dailyTotals);
 
         var report = new Report
         {
@@ -80,6 +77,9 @@ public class ReportService : IReportService
     {
         if (year < 2000 || year > DateTime.UtcNow.Year) throw new ValidationException("year", BackendMessages.Message("errors.report.year.invalid"));
         if (month is < 1 or > 12) throw new ValidationException("month", BackendMessages.Message("errors.report.month.range"));
+        if (string.Equals(_configuration?["FinanceMonthly:InternalByParty"], "true", StringComparison.OrdinalIgnoreCase))
+            return await GenerateInternalMonthlyAsync(year, month, createdBy);
+
         var reportDate = new DateTime(year, month, 1);
         var snapshot = await BuildExposureSnapshotAsync(year, month);
 
@@ -169,6 +169,14 @@ public class ReportService : IReportService
     {
         var report = await _context.Reports.AsNoTracking().FirstOrDefaultAsync(item => item.Id == reportId && item.IsActive)
             ?? throw new ValidationException("reportId", BackendMessages.Message("validation.report.missing"));
+        if (report.DataSource == InternalMonthlySource)
+        {
+            if (!await CanReadDailyFinanceAsync())
+                throw new BusinessRuleException(403, "errors.forbidden");
+            var monthly = JsonSerializer.Deserialize<MonthlyPartySnapshot>(report.DataSnapshot ?? "")
+                ?? throw new BusinessRuleException(503, "finance.incomplete_period");
+            return CreateInternalMonthlyWorkbook(monthly);
+        }
         if (report.DataSource == DailyFinanceSource)
         {
             if (!await CanReadDailyFinanceAsync())
@@ -278,30 +286,9 @@ public class ReportService : IReportService
             date.Year < 2000 || date >= DateTime.UtcNow.Date)
             throw new BusinessRuleException(503, "finance.source_unavailable");
 
-        const int maximumRows = 20_000;
-        var legal = await _context.LegalEntities.AsNoTracking()
-            .Where(person => person.IsActive && person.Status.ToUpper() == "VERIFIED")
-            .Where(person => (!person.DateFrom.HasValue || person.DateFrom.Value < date.AddDays(1)) && (!person.DateTo.HasValue || person.DateTo.Value >= date))
-            .Select(person => new { Key = person.Matbroj ?? person.MaticniBroj, person.Name }).Take(maximumRows + 1).ToListAsync(Cancellation);
-        var individuals = await _context.Set<RelatedPerson>().AsNoTracking()
-            .Where(person => person.IsActive && person.Status == RelatedPersonStatus.Verified)
-            .Where(person => (!person.DateFrom.HasValue || person.DateFrom.Value < date.AddDays(1)) && (!person.DateTo.HasValue || person.DateTo.Value >= date))
-            .Select(person => new { Key = person.JMBG, Name = person.FirstName + " " + person.LastName }).Take(maximumRows + 1).ToListAsync(Cancellation);
-        if (legal.Count + individuals.Count > maximumRows)
-            throw new BusinessRuleException(503, "report.resource_limit");
-
-        var keys = legal.Select(person => new DailyFinanceKey("PL", person.Key?.Trim() ?? "", person.Name))
-            .Concat(individuals.Select(person => new DailyFinanceKey("FL", person.Key?.Trim() ?? "", person.Name.Trim())))
-            .Distinct()
-            .OrderBy(key => key.Type, StringComparer.Ordinal).ThenBy(key => key.Customer, StringComparer.Ordinal)
-            .ToArray();
-
-        if (keys.Any(key => key.Customer.Length is 0 or > 50 || key.Customer.Any(ch => ch is < '0' or > '9')) ||
-            keys.GroupBy(key => (key.Type, key.Customer)).Any(group => group.Count() > 1))
-            throw new BusinessRuleException(409, "finance.registry_reconciliation");
-
+        var keys = await GetFinanceRegistryAsync(date);
         var parties = new List<DailyPartyAmount>();
-        if (keys.Length == 0) return new DailyFinanceSnapshot(date, legal.Count + individuals.Count, parties);
+        if (keys.Length == 0) return new DailyFinanceSnapshot(date, keys.Length, parties);
 
         var names = keys.ToDictionary(key => (key.Type, key.Customer), key => key.Name);
         try
@@ -323,7 +310,7 @@ public class ReportService : IReportService
                     command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = key.Customer;
                 }
                 command.Parameters.Add("@date", SqlDbType.Date).Value = date;
-                command.CommandText = BuildDailyFinanceSelect(string.Join(", ", values), maximumRows + 1 - parties.Count);
+                command.CommandText = BuildDailyFinanceSelect(string.Join(", ", values), MaximumFinanceRows + 1 - parties.Count);
                 await using var reader = await command.ExecuteReaderAsync(Cancellation);
                 while (await reader.ReadAsync(Cancellation))
                 {
@@ -336,7 +323,7 @@ public class ReportService : IReportService
                     var customer = reader.GetString(1);
                     parties.Add(new DailyPartyAmount(type, customer, names[(type, customer)], reader.GetString(2),
                         reader.GetDecimal(3), reader.GetDecimal(4), wcv));
-                    if (parties.Count > maximumRows) throw new BusinessRuleException(503, "report.resource_limit");
+                    if (parties.Count > MaximumFinanceRows) throw new BusinessRuleException(503, "report.resource_limit");
                 }
             }
         }
@@ -350,6 +337,33 @@ public class ReportService : IReportService
             throw new BusinessRuleException(503, "finance.incomplete_period");
 
         return new DailyFinanceSnapshot(date, keys.Length, parties);
+    }
+
+    private const int MaximumFinanceRows = 20_000;
+
+    private async Task<DailyFinanceKey[]> GetFinanceRegistryAsync(DateTime date)
+    {
+        var legal = await _context.LegalEntities.AsNoTracking()
+            .Where(person => person.IsActive && person.Status.ToUpper() == "VERIFIED")
+            .Where(person => (!person.DateFrom.HasValue || person.DateFrom.Value < date.AddDays(1)) && (!person.DateTo.HasValue || person.DateTo.Value >= date))
+            .Select(person => new { Key = person.Matbroj ?? person.MaticniBroj, person.Name }).Take(MaximumFinanceRows + 1).ToListAsync(Cancellation);
+        var individuals = await _context.Set<RelatedPerson>().AsNoTracking()
+            .Where(person => person.IsActive && person.Status == RelatedPersonStatus.Verified)
+            .Where(person => (!person.DateFrom.HasValue || person.DateFrom.Value < date.AddDays(1)) && (!person.DateTo.HasValue || person.DateTo.Value >= date))
+            .Select(person => new { Key = person.JMBG, Name = person.FirstName + " " + person.LastName }).Take(MaximumFinanceRows + 1).ToListAsync(Cancellation);
+        if (legal.Count + individuals.Count > MaximumFinanceRows)
+            throw new BusinessRuleException(503, "report.resource_limit");
+
+        var keys = legal.Select(person => new DailyFinanceKey("PL", person.Key?.Trim() ?? "", person.Name))
+            .Concat(individuals.Select(person => new DailyFinanceKey("FL", person.Key?.Trim() ?? "", person.Name.Trim())))
+            .Distinct()
+            .OrderBy(key => key.Type, StringComparer.Ordinal).ThenBy(key => key.Customer, StringComparer.Ordinal)
+            .ToArray();
+
+        if (keys.Any(key => key.Customer.Length is 0 or > 50 || key.Customer.Any(ch => ch is < '0' or > '9')) ||
+            keys.GroupBy(key => (key.Type, key.Customer)).Any(group => group.Count() > 1))
+            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+        return keys;
     }
 
     private static string BuildDailyFinanceSelect(string values, int rowLimit) => $"""
@@ -440,6 +454,258 @@ public class ReportService : IReportService
         return output.ToArray();
     }
 
+
+    private const string InternalMonthlySource = "finance.monthly.parties";
+    private sealed record MonthlyPartySnapshot(DateTime Date, int RegistryClients, List<MonthlyParty> Parties);
+    private sealed record MonthlyParty(string Type, string Customer, string Name, string Party, decimal[] Amounts, decimal? Wcv);
+    private sealed record MonthlyMetric(string Header, string Codes, bool Exclude720 = false);
+
+    // Financial mapping V2 ISPRAVNO, Sheet3. Keep the workbook's component order.
+    private static readonly MonthlyMetric[] InternalMonthlyMetrics =
+    [
+        new("Krediti", "'1020100', '1020101', '1020102', '1020108'"),
+        new("AVR_PVR_Krediti", "'1020105', '1020104'"),
+        new("Efekti_Modifikacija", "'1020106'"),
+        new("IV_FV", "'1020110', '1020204'"),
+        new("Gotovina_gotovinski_ekvivalenti_OR", "'1010100', '1010200', '1010202', '1010204', '1010300', '1010400'"),
+        new("Vrijednosni_papiri", "'1030100', '1030101'"),
+        new("Kamate_Naknade", "'1010206', '1010302', '1020200', '1020201', '1020300', '1030200', '1020202'"),
+        new("Ulaganja_FV", "'1040100', '1040101', '1040200', '1040201'"),
+        new("Ostala_finansijska_imovina", "'1020400'"),
+        new("Ukupna_Fin_imovina", ""),
+        new("Unaprijed_placeni_porez_na_dobit", "'1080100'"),
+        new("Odgodjena_poreska_imovina", "'1080101'"),
+        new("Stalna_Sredstva", "'1090100', '1090101', '1090102', '1090200', '1090201', '1090300', '1090301', '1090302', '1100200', '1100201', '1110100'"),
+        new("Ulaganja_u_zavisna_drustva", "'1070300', '1070200', '1070301'"),
+        new("Ostala_nefinansijska_imovina", "'1120100', '1120102'"),
+        new("Ukupna_Nefin_imovina", ""),
+        new("Bilans_exponiranost", ""),
+        new("Bilans_exponiranost_bez_Ulaganja", ""),
+        new("Bilans_IV", "'1010201', '1010203', '1010301', '1010304', '1020103', '1020109', '1020203', '1020301', '1020401', '1030102', '1030203'"),
+        new("Bilans_Neto", ""),
+        new("VB_Potencijalne_obaveze", "'4010100', '4010101', '4010102', '4010104', '4010109'", true),
+        new("VB_Neiskoristeni_limiti", "'4010103', '4010105', '4010106'", true),
+        new("VB_Ukupno", ""),
+        new("VB_IV", "'2080100'", true),
+        new("VB_Neto", ""),
+        new("Ukupno_Bilans_VB", ""),
+        new("Ukupno_IV", ""),
+        new("Bilans_VB_Neto", "")
+    ];
+
+    private async Task<ReportDTO> GenerateInternalMonthlyAsync(int year, int month, string createdBy)
+    {
+        if (!await CanReadDailyFinanceAsync())
+            throw new BusinessRuleException(403, "errors.forbidden");
+
+        var date = new DateTime(year, month, DateTime.DaysInMonth(year, month));
+        if (date >= DateTime.UtcNow.Date)
+            throw new BusinessRuleException(400, "report.invalid_period");
+
+        var monthly = await ReadInternalMonthlyAsync(date);
+        var clientTotals = monthly.Parties.GroupBy(row => (row.Type, row.Customer))
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.Amounts[25]));
+        var limits = await BuildExposureSnapshotAsync();
+        var total = SnapshotTotal(monthly.Parties.Select(row => new ExposureSnapshotRow
+        {
+            CurrentExposure = row.Amounts[25]
+        }).ToArray());
+
+        var report = new Report
+        {
+            ReportType = "MONTHLY",
+            ReportDate = date,
+            TotalClients = clientTotals.Count,
+            ClientsWithBreachedLimit = CountBankLimitBreaches(limits, clientTotals),
+            TotalExposure = total,
+            DataSnapshot = JsonSerializer.Serialize(monthly),
+            DataSource = InternalMonthlySource,
+            CreatedBy = createdBy,
+            CreatedAt = DateTime.UtcNow,
+            IsActive = true
+        };
+        _context.Reports.Add(report);
+        _context.AuditLogs.Add(Helpers.BusinessAudit.Create("Report", "GENERATE", createdBy, _actor,
+            newValues: new { report.ReportType, report.ReportDate, report.DataSource, report.TotalClients, report.TotalExposure }));
+        await _context.SaveChangesAsync(Cancellation);
+        return MapReportToDto(report);
+    }
+
+    private async Task<MonthlyPartySnapshot> ReadInternalMonthlyAsync(DateTime date)
+    {
+        var connectionString = _configuration?["FinanceMonthly:ConnectionString"];
+        var tableName = _configuration?[$"FinanceMonthly:MonthlyTables:{date:yyyy-MM}"];
+        if (string.IsNullOrWhiteSpace(connectionString) || string.IsNullOrWhiteSpace(tableName) ||
+            _configuration?["FinanceMonthly:Currency"] != "BAM")
+            throw new BusinessRuleException(503, "finance.source_unavailable");
+
+        var parts = tableName.Split('.');
+        if (parts.Length is < 1 or > 3 || parts.Any(part => part.Length is 0 or > 128))
+            throw new BusinessRuleException(503, "finance.source_unavailable");
+
+        using var builder = new SqlCommandBuilder();
+        var table = string.Join(".", parts.Select(part => builder.QuoteIdentifier(part)));
+        var keys = await GetFinanceRegistryAsync(date);
+        // The FinRep archive uses one identifier column for both types.
+        if (keys.GroupBy(key => key.Customer).Any(group => group.Count() > 1))
+            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+
+        var parties = new List<MonthlyParty>();
+        if (keys.Length == 0) return new MonthlyPartySnapshot(date, 0, parties);
+
+        var names = keys.ToDictionary(key => (key.Type, key.Customer), key => key.Name);
+        var directMetrics = InternalMonthlyMetrics.Select((metric, index) => (Metric: metric, Index: index))
+            .Where(item => item.Metric.Codes.Length > 0).ToArray();
+
+        try
+        {
+            var options = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
+            await using var connection = new SqlConnection(options.ConnectionString);
+            await connection.OpenAsync(Cancellation);
+            foreach (var batch in keys.Chunk(500))
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandTimeout = 30;
+                var values = new string[batch.Length];
+                for (var i = 0; i < batch.Length; i++)
+                {
+                    var parameter = $"@customer{i}";
+                    values[i] = $"('{batch[i].Type}', {parameter})";
+                    command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = batch[i].Customer;
+                }
+                command.Parameters.Add("@date", SqlDbType.Date).Value = date;
+                var selection = string.Join(", ", directMetrics.Select(item =>
+                    $"SUM(CASE WHEN a.Finrep_BS IN ({item.Metric.Codes})"
+                    + (item.Metric.Exclude720 ? " AND a.FBA_BS <> '720'" : "")
+                    + $" THEN a.Amount ELSE 0 END) AS M{item.Index}"));
+                var allCodes = string.Join(", ", directMetrics.Select(item => item.Metric.Codes));
+                var vbCodes = string.Join(", ", directMetrics.Where(item => item.Metric.Exclude720).Select(item => item.Metric.Codes));
+                var outputColumns = string.Join(", ", directMetrics.Select(item => $"p.M{item.Index}"));
+                var rowLimit = MaximumFinanceRows + 1 - parties.Count;
+
+                command.CommandText = $"""
+                    WITH Klijenti AS (
+                        SELECT Tip, Klijent FROM (VALUES {string.Join(", ", values)}) AS v(Tip, Klijent)
+                    ),
+                    Stavke AS (
+                        SELECT c.Tip, c.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
+                            a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
+                            TRY_CONVERT(decimal(38,12), a.saldo) AS Amount
+                        FROM {table} AS a
+                        JOIN Klijenti AS c
+                          ON TRIM(CONVERT(varchar(50), a.Maticni_broj)) = c.Klijent
+                        WHERE a.Finrep_BS IN ({allCodes})
+                    ),
+                    PoPartiji AS (
+                        SELECT a.Tip, a.Klijent, a.Partija, {selection},
+                            COUNT_BIG(CASE WHEN a.Amount IS NULL
+                                OR (a.Finrep_BS IN ({vbCodes}) AND a.FBA_BS IS NULL) THEN 1 END) AS InvalidRows
+                        FROM Stavke AS a
+                        WHERE a.Finrep_BS NOT IN ({vbCodes}) OR a.FBA_BS <> '720' OR a.FBA_BS IS NULL
+                        GROUP BY a.Tip, a.Klijent, a.Partija
+                    )
+                    SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, w.Wcv, {outputColumns}
+                    FROM PoPartiji AS p
+                    OUTER APPLY (
+                        SELECT TOP (1) SUM(COALESCE(a.WCV_Hfx, 0)) AS Wcv
+                        FROM glava.dbo.alokacijaKolaterala_M AS a
+                        WHERE a.matbroj = p.Klijent AND a.partija = p.Partija
+                          AND a.Datum_izvjestaja < DATEADD(day, 1, @date)
+                        GROUP BY CAST(a.Datum_izvjestaja AS date)
+                        ORDER BY CAST(a.Datum_izvjestaja AS date) DESC
+                    ) AS w
+                    ORDER BY p.Tip, p.Klijent, p.Partija;
+                    """;
+
+                await using var reader = await command.ExecuteReaderAsync(Cancellation);
+                while (await reader.ReadAsync(Cancellation))
+                {
+                    if (reader.IsDBNull(2) || reader.GetInt64(3) > 0)
+                        throw new BusinessRuleException(409, "finance.registry_reconciliation");
+
+                    var amounts = new decimal[InternalMonthlyMetrics.Length];
+                    for (var i = 0; i < directMetrics.Length; i++)
+                        amounts[directMetrics[i].Index] = reader.GetDecimal(5 + i);
+                    CalculateMonthlyTotals(amounts);
+
+                    decimal? wcv = reader.IsDBNull(4) ? null : reader.GetDecimal(4);
+                    if (amounts.Any(value => decimal.Round(value, 2) != value) ||
+                        (wcv is { } collateral && decimal.Round(collateral, 2) != collateral))
+                        throw new BusinessRuleException(409, "report.amount_out_of_range");
+                    var type = reader.GetString(0);
+                    var client = reader.GetString(1);
+                    parties.Add(new MonthlyParty(type, client, names[(type, client)], reader.GetString(2), amounts, wcv));
+                    if (parties.Count > MaximumFinanceRows) throw new BusinessRuleException(503, "report.resource_limit");
+                }
+            }
+        }
+        catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
+        {
+            _logger.LogWarning("Internal monthly finance source unavailable. FailureType {FailureType}", error.GetType().Name);
+            throw new BusinessRuleException(503, "finance.source_unavailable");
+        }
+
+        if (parties.Count == 0) throw new BusinessRuleException(503, "finance.incomplete_period");
+        return new MonthlyPartySnapshot(date, keys.Length, parties);
+    }
+
+    private static void CalculateMonthlyTotals(decimal[] amount)
+    {
+        amount[9] = amount[..9].Sum();                                      // J: ukupna finansijska imovina
+        amount[15] = amount[10..15].Sum();                                  // P: ukupna nefinansijska imovina
+        amount[16] = amount[9] + amount[15];                                // Q: bilans izloženost
+        amount[17] = amount[9] + amount[10] + amount[11] + amount[12] + amount[14];
+        amount[19] = amount[16] - amount[18];                               // T: bilans neto
+        amount[22] = amount[20] + amount[21];                               // W: vanbilans ukupno
+        amount[24] = amount[22] - amount[23];                               // Y: vanbilans neto
+        amount[25] = amount[16] + amount[22];                               // Z: ukupno bilans i vanbilans
+        amount[26] = amount[18] + amount[23];                               // AA: ukupno ispravke vrijednosti
+        amount[27] = amount[25] - amount[26];                               // AB: neto izloženost
+    }
+
+    private static byte[] CreateInternalMonthlyWorkbook(MonthlyPartySnapshot monthly)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Interni mjesečni izvještaj");
+        sheet.Style.Font.FontName = "Amalia";
+        sheet.Cell(1, 1).Value = $"Interni mjesečni izvještaj na dan {monthly.Date:dd.MM.yyyy.}";
+        string[] headers =
+        [
+            "Datum", "Vrsta lica", "Matbroj / JMBG", "Ime i prezime / Naziv", "Partija",
+            .. InternalMonthlyMetrics.Select(metric => metric.Header), "WCV (BAM)"
+        ];
+        sheet.Range(1, 1, 1, headers.Length).Merge().Style.Font.Bold = true;
+        sheet.Cell(2, 1).Value = $"Klijenata s obračunom: {monthly.Parties.Select(row => (row.Type, row.Customer)).Distinct().Count()} od {monthly.RegistryClients}. Iznosi su u BAM.";
+        sheet.Range(2, 1, 2, headers.Length).Merge();
+        for (var index = 0; index < headers.Length; index++)
+            sheet.Cell(3, index + 1).Value = headers[index];
+        sheet.Range(3, 1, 3, headers.Length).Style.Font.Bold = true;
+        for (var index = 0; index < monthly.Parties.Count; index++)
+        {
+            var item = monthly.Parties[index];
+            var row = index + 4;
+            sheet.Cell(row, 1).Value = monthly.Date;
+            sheet.Cell(row, 2).Value = item.Type;
+            sheet.Cell(row, 3).Value = item.Customer;
+            sheet.Cell(row, 4).Value = item.Name;
+            sheet.Cell(row, 5).Value = item.Party;
+            for (var metric = 0; metric < item.Amounts.Length; metric++)
+                sheet.Cell(row, metric + 6).Value = item.Amounts[metric];
+            if (item.Wcv is { } wcv) sheet.Cell(row, headers.Length).Value = wcv;
+        }
+        if (monthly.Parties.Count > 0)
+        {
+            sheet.Range(4, 1, monthly.Parties.Count + 3, 1).Style.DateFormat.Format = "dd.MM.yyyy.";
+            sheet.Range(4, 6, monthly.Parties.Count + 3, headers.Length).Style.NumberFormat.Format = "#,##0.00";
+            sheet.Range(3, 1, monthly.Parties.Count + 3, headers.Length).SetAutoFilter();
+        }
+        sheet.Columns(1, headers.Length).AdjustToContents();
+        sheet.SheetView.FreezeRows(3);
+        using var output = new MemoryStream();
+        workbook.SaveAs(output);
+        return output.ToArray();
+    }
+
     private sealed record LegacyExposure(string? Currency, bool? IsLimitBreached, decimal? RegulatoryCapital, decimal? CoreCapital, bool IsActive = true);
 
     private static ExposureSnapshotRow? ApplyLegacyExposure(ExposureSnapshotRow row, string? metadata)
@@ -458,6 +724,13 @@ public class ReportService : IReportService
         }
         catch (JsonException) { return row; }
     }
+
+    private static int CountBankLimitBreaches(IReadOnlyList<ExposureSnapshotRow> limits,
+        IReadOnlyDictionary<(string Type, string Customer), decimal> exposures) =>
+        limits.Where(row => row.Currency == "BAM" && !string.IsNullOrWhiteSpace(row.Matbroj))
+            .GroupBy(row => row.Matbroj!.Trim(), StringComparer.Ordinal)
+            .Count(group => group.Count() == 1 && exposures.TryGetValue(("PL", group.Key), out var exposure)
+                && exposure > group.Single().ExposureLimit);
 
     private static decimal SnapshotTotal(IReadOnlyList<ExposureSnapshotRow> rows)
     {
