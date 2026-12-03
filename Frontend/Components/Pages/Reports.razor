@@ -30,7 +30,7 @@ else if (_authenticated)
             <div class="registry-field"><label for="report-month">@T["reports.month"]</label>
             <input id="report-month" type="number" class="rbi-control rbi-input registry-number" min="1" max="12" step="1" @bind="_month" disabled="@(_busy || _refreshing)" /></div>
             <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true)"><RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-monthly"]</RbiButton>
-            <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true, true)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.FileText" />FBA Excel</RbiButton>
+            <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true, true)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-fba"]</RbiButton>
         }
         <RbiButton Disabled="@(_busy || _refreshing)" OnClick="ExportAllAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.all-clients"]</RbiButton>
         <div class="registry-field registry-field--grow"><label for="report-identifier">@T["reports.identifier"]</label>
@@ -87,7 +87,7 @@ else { <div role="status">@T["state.loading"]</div> }
     // The origin flag says where the numbers came from; it is not a statement that the report was reconciled with the bank.
     private string SourceLabel(ReportEntry report) => report.DataSource switch
     {
-        "finance.monthly.fba" => "FBA",
+        "finance.monthly.fba" => T["reports.source.fba"],
         "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" => T["reports.source.finance"],
         "local.clientlimits" => T["reports.source.local"],
         _ => T["reports.source.unknown"]
@@ -149,12 +149,21 @@ else { <div role="status">@T["state.loading"]</div> }
         }
         catch (RegistryApiException exception)
         {
-            _actionError = exception.StatusCode is null || (int)exception.StatusCode >= 500 ? "reports.generation-unknown" : exception.MessageKey;
+            _actionError = ReportErrorKey(exception);
             if (!fba && exception.StatusCode == HttpStatusCode.Forbidden) _canGenerate = false;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _busy = false; }
     }
+    private static string ReportErrorKey(RegistryApiException exception) => exception.Code switch
+    {
+        "finance.source_unavailable" or "finance.incomplete_period" or "finance.registry_reconciliation"
+            or "finance.ambiguous_customer" or "finance.capital_missing" or "report.invalid_period"
+            or "report.amount_out_of_range" or "report.resource_limit" => "errors." + exception.Code.Replace('_', '.'),
+        _ when exception.StatusCode is null || (int)exception.StatusCode >= 500 => "reports.generation-unknown",
+        _ => exception.MessageKey
+    };
+
     private Task ExportAllAsync() => DownloadFileAsync(token => Api.ExportAllAsync(token));
     private Task DownloadSnapshotAsync(long id) => DownloadFileAsync(token => Api.DownloadAsync(id, token));
     private Task ExportClientAsync() => ValidIdentifier ? DownloadFileAsync(token => Api.ExportClientAsync(_identifier!, token)) : Task.CompletedTask;
