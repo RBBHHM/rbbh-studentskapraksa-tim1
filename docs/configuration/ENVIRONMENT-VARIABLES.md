@@ -37,11 +37,6 @@ for local identity credentials. See root README for seeded demo versus real app 
 | `BankReference__User`, `BankReference__Password` | Optional temporary SQL credentials for DataHub only. Supply both. Removing both restores the normal database authentication settings for DataHub. |
 | `BankReference__Customers__Table`, `BankReference__Customers__Columns__{TaxNumber,RegistrationNumber,Name}` | Overrides for `dbo.komitent` and its `porez_broj`, `matbroj` and `naziv` mappings. |
 | `BankReference__Gcc__Table`, `BankReference__Gcc__Columns__{Number,Name}` | Overrides for `glava.dbo.grupekom`, `brojg` and `naziv_grupe`. |
-| `FinanceMonthly__Enabled`, `FinanceMonthly__ConnectionString`, `FinanceMonthly__CustomerKeyColumn`, `FinanceMonthly__Currency` | Approved source connection/key and confirmed BAM currency. Disabled local snapshots remain explicitly non-authoritative. |
-| `FinanceMonthly:MonthlyTables` | Exact approved YYYY-MM to fully qualified monthly-table dictionary through approved configuration. Never guess suffixes. |
-| `FinanceMonthly__BalanceColumn`, `FinanceMonthly__OffBalanceColumn` | Documented components Bilans_exponiranost_bez_Ulaganja_sredstava_poreza and VB_Ukupno. Real samples/spreadsheet totals must reconcile before production use. |
-| `FinanceMonthly__AmountColumn` | Set to `saldo` for the raw Finrep layout documented in the `sql` worksheet of `Mapiranje finansijskih kolona - out (1).xlsx`, and set `CustomerKeyColumn` to `Maticni_broj`. Leave empty when the monthly table or view already exposes the two calculated components. |
-| `FinanceMonthly__FinrepCodeColumn`, `FinanceMonthly__FbaCodeColumn` | Raw source column names, defaulting to `Finrep_Bs` and `FBA_BS`. The approved calculation uses gross off-balance amounts and excludes FBA code 720. |
 
 DataHub reuses `Database__IntegratedSecurity` and, for SQL authentication, `Database__User` and `Database__Password` from the environment. The account needs SELECT access to the configured source tables. The legal entity form searches by name, registration number or tax number inside its Name field. The source column `matbroj` supplies the registration number shown in the form. When the source is enabled, saving or importing checks that value using an exact lookup. For residents without a registration number it checks an exact tax-number match and fills the registration number when found. The legacy Matbroj column remains available to existing exports and reports.
 
@@ -95,7 +90,8 @@ Deployment prerequisites remain in [production readiness](../PRODUCTION-READINES
 | --- | --- |
 | `FinanceDaily__Enabled` | Uključuje obračun iz DataHuba u redovnom dnevnom izvještaju. Bez ove postavke ostaje dostupan postojeći pregled lokalnih limita. |
 | `FinanceDaily__ReportDate` | Potvrđeni datum stanja u formatu `yyyy-MM-dd`. Upisuje se u izvještaj i određuje granicu knjiženja. |
-| `FinanceMonthly__ConnectionString`, `FinanceMonthly__Currency` | Postojeća DataHub konekcija s pravom čitanja nad `glava.dbo.analitika`, `kontplan` i `alokacijaKolaterala_M`, uz valutu `BAM`. |
+
+Dnevni obračun koristi `FinanceMonthly.ConnectionString` i `FinanceMonthly.Currency` iz backend `appsettings`. Konekcija mora imati pravo čitanja nad `glava.dbo.analitika`, `glava.dbo.kontplan` i `glava.dbo.alokacijaKolaterala_M`.
 
 Dnevni obračun koristi aktivna, verifikovana lica s važećim periodom povezanosti i povezuje matični broj pravnog lica ili JMBG fizičkog lica s analitikom. Evidencija bez potvrđenog ključa za povezivanje zaustavlja generisanje. Za generisanje i preuzimanje DataHub izvještaja potrebna su postojeća prava pregleda fizičkih i pravnih lica uz prava za izvještaje.
 
@@ -103,7 +99,7 @@ Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke se prikazuju po p
 
 ### Interni mjesečni izvještaj po partiji
 
-Za interni mjesečni export postavi `FinanceMonthly__InternalByParty=true`. Za odabrani mjesec konfiguriraj tačnu tabelu iz `FinanceMonthly:MonthlyTables`. Ovaj obračun čita sirovu mjesečnu arhivu s kolonama `Maticni_broj`, `Partija`, `Finrep_BS`, `FBA_BS` i `saldo`. Koristi istu DataHub konekciju i potvrđenu valutu `BAM`. Datum izvještaja je posljednji dan odabranog mjeseca.
+Za interni mjesečni export po partiji postavi `FinanceMonthly.InternalByParty` na `true` u odgovarajućem backend `appsettings` fajlu. Za odabrani mjesec konfiguriraj tačnu tabelu iz `FinanceMonthly:MonthlyTables`. Ovaj obračun čita sirovu mjesečnu arhivu s kolonama `Maticni_broj`, `Partija`, `Finrep_BS`, `FBA_BS` i `saldo`. Koristi istu DataHub konekciju i potvrđenu valutu `BAM`. Datum izvještaja je posljednji dan odabranog mjeseca.
 
 Excel prikazuje finansijske kolone iz mapiranja V2 ISPRAVNO, identifikaciju klijenta, partiju i WCV. Za vanbilansne kolone primjenjuje izuzetak `720`. WCV je s posljednjeg presjeka po klijentu i partiji do kraja mjeseca. Nedostajući finansijski iznosi, FBA klasifikacija na vanbilansnom redu ili partija za uključenu stavku zaustavljaju generisanje.
 
@@ -113,9 +109,12 @@ Za pregled i generisanje potrebne su dozvole za izvještaje i pregled fizičkih 
 
 Na stranici **Izvještaji** odaberi godinu i mjesec i klikni **FBA Excel**. Fajl se sačuva kao poseban mjesečni izvještaj i može se ponovo preuzeti iz arhive. Generisanje i preuzimanje zahtijevaju dozvole za izvještaje i pregled fizičkih i pravnih lica.
 
-Ako aplikacija prikaže poruku da FinRep izvor nije podešen, u lokalnom `Backend/.env` postavi `FinanceMonthly__Enabled=true` i popuni `FinanceMonthly__ConnectionString` odobrenom SQL konekcijom. `.env.example` sadrži postavke za sirovu FinRep tabelu za oktobar 2026. Konekcija mora moći čitati konfiguriranu mjesečnu tabelu i `defaults.dbo.KasnjenjaPL_Dnevna`. Ponovo pokreni backend nakon izmjene konfiguracije.
+Sekcija `FinanceMonthly` u `Backend/appsettings.json` već sadrži DataHub konekciju s Windows autentikacijom, valutu BAM, nazive izvornih kolona i mapiranje za oktobar 2026. `Backend/appsettings.Development.json` uključuje taj izvor za pokretanje backenda kroz Development profil u Visual Studiju. Windows račun koji pokreće backend mora imati pravo čitanja mjesečne tabele i `defaults.dbo.KasnjenjaPL_Dnevna`.
 
-U UAT-u i produkciji postavi iste ključeve kroz konfiguraciju okruženja. Za svaki naredni mjesec dodaj potvrđenu tabelu kao `FinanceMonthly__MonthlyTables__YYYY-MM`.
+Za sljedeći potvrđeni mjesec dodaj par `YYYY-MM` i puni naziv tabele u `FinanceMonthly.MonthlyTables`. Za ranije pripremljeni agregirani izvor ostavi `AmountColumn` prazno i podesi `BalanceColumn` i `OffBalanceColumn`. U UAT-u i produkciji izvor je po osnovnoj konfiguraciji isključen. Uključi ga u odgovarajućem backend `appsettings.<okruženje>.json` nakon potvrde konekcije i presjeka.
+
+Ako si ranije dodala `FinanceMonthly__…` u svoj `.env` ili u varijable okruženja, ukloni te unose jer imaju prednost nad `appsettings`. Nakon izmjene ponovo pokreni backend.
+
 - DPD je najveći `Dani` za fizička, odnosno najveći `DaniPrag` za pravna lica, na tačan datum kraja mjeseca. Ako za konkretno lice nedostaje vrijednost, DPD ostaje prazan. Ako nedostaje cijeli presjek, generisanje se zaustavlja.
 - ID / FBA se preuzima iz registra i prikazuje samo za nerezidente. Ako nerezident nema matični broj odnosno JMBG koji se može koristiti za finansijski izvor, vlasnik podataka treba konfigurirati potvrđenu vezu u `FinanceFba:NonResidentFinancialKeys:FL:<FBA-ID>` ili `FinanceFba:NonResidentFinancialKeys:PL:<FBA-ID>`. Vrijednost je ključ prepoznat u FinRepu i DPD izvoru. Klijentske veze pripadaju zaštićenoj konfiguraciji, izvan repozitorija. Bez potvrđene veze generisanje se zaustavlja.
 - Oznake koje registar pravnih lica ne vodi ostaju prazne. UIKR koristi bruto komponente iz potvrđenog mjesečnog izvora.
