@@ -88,3 +88,17 @@ Production requires real SQL, Keycloak audience/claims/redirects, `email_verifie
 subject-link backfill approval, trusted CA chains and mail delivery verification.
 Do not enable first-link fallback or relax validation to bypass those checks.
 Deployment prerequisites remain in [production readiness](../PRODUCTION-READINESS.md).
+
+### Testni DataHub list u dnevnom Excelu
+
+| Varijabla | Namjena |
+| --- | --- |
+| `FinanceDailyPreview__Enabled` | Postavi na `true` u testnom okruženju da se dodatni list spremi prilikom generisanja novog dnevnog izvještaja. |
+| `FinanceDailyPreview__ReportDate` | Datum stanja u formatu `yyyy-MM-dd`, npr. `2026-12-02`. |
+| `FinanceMonthly__ConnectionString`, `FinanceMonthly__Currency` | DataHub konekcija s pravom čitanja nad `glava.dbo.analitika`, `kontplan` i `alokacijaKolaterala_M`, uz valutu `BAM`. |
+
+List **DataHub - testni obračun** koristi aktivne klijente iz registra i prikazuje bilans, vanbilans i WCV po partiji. Za generisanje i preuzimanje lista korisnik mora imati i prava pregleda fizičkih i pravnih lica. Sažetak izvještaja i prvi list prikazuju lokalne limite. Datum stanja DataHuba je naveden na testnom listu.
+
+Po datumima valute se uključuju knjiženja zaključno s datumom stanja. Vanbilans koristi pozicije iz mapiranja za mjesečni FinRep i iznose iz analitike. WCV je zbir `WCV_Hfx` s posljednjeg dostupnog presjeka po klijentu i partiji. Ako presjek nije pronađen, ćelija ostaje prazna. Broj klijenata s obračunom prikazuje se uz broj aktivnih klijenata, jer neke klijente nije moguće spojiti ili nemaju odgovarajuća knjiženja.
+
+Dnevni SQL za provjeru izvora nalazi se u [FBA-DNEVNI-OBRACUN-PREVIEW.sql](FBA-DNEVNI-OBRACUN-PREVIEW.sql).
