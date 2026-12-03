@@ -30,7 +30,10 @@ else if (_authenticated)
             <div class="registry-field"><label for="report-month">@T["reports.month"]</label>
             <input id="report-month" type="number" class="rbi-control rbi-input registry-number" min="1" max="12" step="1" @bind="_month" disabled="@(_busy || _refreshing)" /></div>
             <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true)"><RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-monthly"]</RbiButton>
-            <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true, true)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-fba"]</RbiButton>
+            <RbiButton Disabled="@(_busy || _refreshing || !ValidFbaPeriod)" OnClick="() => GenerateAsync(true, true)"
+                       Variant="RbiButtonVariant.Secondary" aria-describedby="@(!ValidFbaPeriod ? "report-fba-period-help" : null)">
+                <RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-fba"]
+            </RbiButton>
         }
         <RbiButton Disabled="@(_busy || _refreshing)" OnClick="ExportAllAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.all-clients"]</RbiButton>
         <div class="registry-field registry-field--grow"><label for="report-identifier">@T["reports.identifier"]</label>
@@ -38,6 +41,10 @@ else if (_authenticated)
                   aria-invalid="@(!string.IsNullOrEmpty(_identifier) && !ValidIdentifier ? "true" : null)" aria-describedby="report-identifier-help" /></div>
         <RbiButton Disabled="@(_busy || _refreshing || !ValidIdentifier)" OnClick="ExportClientAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.client-download"]</RbiButton>
     </div>
+    @if (_canGenerate && !ValidFbaPeriod)
+    {
+        <p id="report-fba-period-help" class="registry-help" role="status">@T["reports.generate-fba"]: @T["errors.report.invalid.period"]</p>
+    }
     @if (_canGenerate) { <p class="registry-help app-visually-hidden">@T["reports.persist-help"]</p> }
     <p id="report-identifier-help" class="registry-help app-visually-hidden">@T["reports.identifier-help"]</p>
     @if (_refreshing) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
@@ -81,6 +88,14 @@ else { <div role="status">@T["state.loading"]</div> }
     private int DailyPages => Math.Max(1, (int)Math.Ceiling(_daily.Total / (double)Math.Max(1, _daily.PageSize)));
     private int MonthlyPages => Math.Max(1, (int)Math.Ceiling(_monthly.Total / (double)Math.Max(1, _monthly.PageSize)));
     private bool ValidPeriod => _year >= 2000 && _year <= DateTime.UtcNow.Year && _month is >= 1 and <= 12;
+    private bool ValidFbaPeriod
+    {
+        get
+        {
+            var today = DateTime.UtcNow.Date;
+            return ValidPeriod && (_year < today.Year || (_year == today.Year && _month < today.Month));
+        }
+    }
     private bool ValidIdentifier => ReportsApi.ValidIdentifier(_identifier);
     private string TypeLabel(string? value) => value?.ToUpperInvariant() switch { "DAILY" => T["reports.daily"], "MONTHLY" => T["reports.monthly"], _ => string.IsNullOrWhiteSpace(value) ? "—" : value };
     private IEnumerable<ReportEntry> Records => _daily.Items.Concat(_monthly.Items).OrderByDescending(item => item.CreatedAt);
@@ -135,7 +150,8 @@ else { <div role="status">@T["state.loading"]</div> }
 
     private async Task GenerateAsync(bool monthly, bool fba = false)
     {
-        if (!_authenticated || !_canRead || !_canGenerate || _busy || _refreshing || (monthly && !ValidPeriod)) return;
+        if (!_authenticated || !_canRead || !_canGenerate || _busy || _refreshing) return;
+        if (fba ? !ValidFbaPeriod : monthly && !ValidPeriod) return;
         _busy = true; _actionError = _notice = null;
         try
         {

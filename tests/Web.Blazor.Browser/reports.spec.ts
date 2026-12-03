@@ -26,6 +26,24 @@ test("daily generation persists real snapshot and automatically downloads withou
   expect(state.records[0].totalClients).toBe(1); expect(state.records[0].clientsWithBreachedLimit).toBe(1); expect(state.records[0].totalExposure).toBe(125.5); expect(state.records[0].snapshotLength).toBeGreaterThan(20);
   await page.reload(); await interactive(page); await expect(page.getByRole("row", { name: /Dnevni/ })).toBeVisible();
 });
+test("FBA generation requires a completed month independently of internal monthly generation", async ({ page }) => {
+  await open(page);
+  const fba = page.getByRole("button", { name: "Generiši FBA Excel", exact: true });
+  const internal = page.getByRole("button", { name: "Generiši mjesečni", exact: true });
+  const help = page.locator("#report-fba-period-help");
+  await expect(fba).toBeDisabled();
+  await expect(internal).toBeEnabled();
+  await expect(help).toContainText("Odaberite važeći, završeni izvještajni period.");
+
+  const now = new Date();
+  const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  await page.getByLabel("Godina", { exact: true }).fill(String(previous.getUTCFullYear()));
+  const month = page.getByLabel("Mjesec", { exact: true });
+  await month.fill(String(previous.getUTCMonth() + 1));
+  await month.blur();
+  await expect(fba).toBeEnabled();
+  await expect(help).toHaveCount(0);
+});
 test("monthly generation respects actual backend year bounds and persists the selected period", async ({ page, request }) => {
   await open(page); await page.getByLabel("Godina", { exact: true }).fill("2000"); await page.getByLabel("Mjesec", { exact: true }).fill("12");
   const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Generiši mjesečni", exact: true }).click(); await pending;

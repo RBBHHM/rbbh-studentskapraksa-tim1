@@ -77,13 +77,25 @@ public class ReportController : ControllerBase
         if (month < 1 || month > 12)
             return BadRequest(new { errors = new[] { new { field = "month", message = BackendMessages.Message("errors.report.month.range") } } });
 
-        if (year < 2000 || year > DateTime.UtcNow.Year)
+        var today = DateTime.UtcNow.Date;
+        if (year < 2000 || year > today.Year)
             return BadRequest(new { errors = new[] { new { field = "year", message = BackendMessages.Message("errors.report.year.invalid") } } });
 
-        var currentUser = CurrentUser();
-        if (format is not null && !string.Equals(format, "fba", StringComparison.OrdinalIgnoreCase))
-            return BadRequest();
+        if (format is not null)
+        {
+            if (!string.Equals(format, "fba", StringComparison.OrdinalIgnoreCase))
+                return BadRequest();
 
+            if (year == today.Year && month >= today.Month)
+                return BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = BackendMessages.Message("errors.report.invalid.period"),
+                    Extensions = { ["code"] = "report.invalid_period" }
+                });
+        }
+
+        var currentUser = CurrentUser();
         var report = format is null
             ? await _reportService.GenerateMonthlyReportAsync(year, month, currentUser)
             : await _reportService.GenerateFbaMonthlyAsync(year, month, currentUser);

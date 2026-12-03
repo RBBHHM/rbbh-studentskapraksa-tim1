@@ -88,6 +88,38 @@ namespace UnitTests.Controllers
             service.Verify(s => s.GenerateMonthlyReportAsync(2026, 6, "tester"), Times.Once);
         }
 
+        [Fact]
+        public async Task GenerateMonthlyReport_WithCurrentFbaPeriod_ReturnsCoded400WithoutCallingService()
+        {
+            var service = new Mock<IReportService>(MockBehavior.Strict);
+            var controller = CreateController(service);
+            var today = DateTime.UtcNow;
+
+            var result = await controller.GenerateMonthlyReport(today.Year, today.Month, "fba");
+
+            var badRequest = result.Should().BeOfType<BadRequestObjectResult>().Which;
+            var problem = badRequest.Value.Should().BeOfType<ProblemDetails>().Which;
+            problem.Status.Should().Be(StatusCodes.Status400BadRequest);
+            problem.Extensions["code"].Should().Be("report.invalid_period");
+            service.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task GenerateMonthlyReport_WithCompletedFbaPeriod_CallsFbaService()
+        {
+            var previousMonth = DateTime.UtcNow.AddMonths(-1);
+            var service = new Mock<IReportService>(MockBehavior.Strict);
+            service.Setup(s => s.GenerateFbaMonthlyAsync(previousMonth.Year, previousMonth.Month, "tester"))
+                .ReturnsAsync(new ReportDTO { ReportType = "MONTHLY" });
+            var controller = CreateController(service);
+
+            var result = await controller.GenerateMonthlyReport(previousMonth.Year, previousMonth.Month, "fba");
+
+            result.Should().BeOfType<CreatedAtActionResult>();
+            service.Verify(s => s.GenerateFbaMonthlyAsync(previousMonth.Year, previousMonth.Month, "tester"), Times.Once);
+            service.VerifyNoOtherCalls();
+        }
+
         // ── Dnevni izvještaj ────────────────────────────────────────────────────
 
         // Dnevni izvještaj - kreiranje vraća 201 Created
