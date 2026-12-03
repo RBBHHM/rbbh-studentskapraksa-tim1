@@ -192,22 +192,37 @@ public partial class ReportService
         var sheet = workbook.Worksheets.Add(monthly.Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture));
         sheet.Style.Font.FontName = "Amalia";
         sheet.Cell(1, 1).Value = "Registar povezanih lica i lica u posebnom odnosu sa Bankom";
-        sheet.Range(1, 1, 1, 5).Merge().Style.Font.Bold = true;
+        sheet.Range(1, 1, 1, 5).Merge();
         sheet.Cell(2, 1).Value = monthly.Date;
-        sheet.Range(2, 1, 2, 5).Merge().Style.DateFormat.Format = "dd.MM.yyyy.";
+        sheet.Range(2, 1, 2, 5).Merge().Style.DateFormat.Format = "dd.mm.yyyy.";
+        var title = sheet.Range(1, 1, 2, 5);
+        title.Style.Font.Bold = true;
+        title.Style.Font.FontColor = XLColor.White;
+        title.Style.Fill.BackgroundColor = XLColor.FromArgb(0x1F, 0x4E, 0x78);
+        title.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        sheet.Row(1).Height = 15;
+        sheet.Row(2).Height = 16;
         string[] headers =
         [
             "Redni broj", "ID / FBA", "Identifikacijski/matični broj", "Naziv / Ime i prezime",
-            $"{monthly.Date:dd.MM.yyyy}_UIKR (Ukupna izloženost kreditnom riziku, u BAM)",
+            "Regulatorno izvještavanje",
             "Osnov povezanosti prema novom ZoB-u i pratećim Odlukama", "Povezano lice sa Bankom",
             "Lice u posebnom odnosu sa bankom", "NKF", "Prokuristi", "Izjava o nepostojanju članova obitelji",
             "Poseban ugovor (8)", "DPD", "Malus & Clawback", "Sadržaj referentnih članova ZoB"
         ];
         for (var i = 0; i < headers.Length; i++)
             sheet.Cell(3, i + 1).Value = headers[i];
-        sheet.Range(3, 1, 3, headers.Length).Style.Font.Bold = true;
-        sheet.Range(3, 1, 3, headers.Length).Style.Fill.BackgroundColor = XLColor.FromArgb(0x1A, 0x1A, 0x1A);
-        sheet.Range(3, 1, 3, headers.Length).Style.Font.FontColor = XLColor.White;
+        var header = sheet.Range(3, 1, 3, headers.Length);
+        header.Style.Font.Bold = true;
+        header.Style.Fill.BackgroundColor = XLColor.FromArgb(0x2E, 0x62, 0x86);
+        header.Style.Font.FontColor = XLColor.White;
+        header.Style.Alignment.WrapText = true;
+        header.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        sheet.Row(3).Height = 54;
+        double[] widths = [11, 17, 32, 30, 21, 50, 17, 14, 16, 17, 29, 12, 31, 16, 33];
+        for (var i = 0; i < widths.Length; i++)
+            sheet.Column(i + 1).Width = widths[i];
         static string Flag(bool? value) => value is null ? "" : value.Value ? "DA" : "NE";
         for (var index = 0; index < monthly.Rows.Count; index++)
         {
@@ -235,10 +250,10 @@ public partial class ReportService
         if (monthly.Rows.Count > 0)
         {
             sheet.Range(4, 5, monthly.Rows.Count + 3, 5).Style.NumberFormat.Format = "#,##0.00";
-            sheet.Range(3, 1, monthly.Rows.Count + 3, headers.Length).SetAutoFilter();
+            sheet.Range(4, 13, monthly.Rows.Count + 3, 13).Style.NumberFormat.Format = "0";
         }
-        sheet.SheetView.FreezeRows(3);
-        sheet.Columns(1, headers.Length).AdjustToContents();
+        sheet.Range(3, 1, monthly.Rows.Count + 3, headers.Length).SetAutoFilter();
+        sheet.SheetView.Freeze(3, 3);
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();

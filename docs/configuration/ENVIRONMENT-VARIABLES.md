@@ -88,18 +88,18 @@ Deployment prerequisites remain in [production readiness](../PRODUCTION-READINES
 
 | Varijabla | Namjena |
 | --- | --- |
-| `FinanceDaily__Enabled` | Uključuje obračun iz DataHuba u redovnom dnevnom izvještaju. Bez ove postavke ostaje dostupan postojeći pregled lokalnih limita. |
-| `FinanceDaily__ReportDate` | Potvrđeni datum stanja u formatu `yyyy-MM-dd`. Upisuje se u izvještaj i određuje granicu knjiženja. |
+| `FinanceDaily.Enabled` | Uključuje DataHub obračun iz backend `appsettings`. |
+| Izvještajni datum | Posljednji raniji dan označen za izvještavanje u `glava.dbo.RBBH_Kalendar` s `Izvjestavanje = 1`. |
 
-Dnevni obračun koristi `FinanceMonthly.ConnectionString` i `FinanceMonthly.Currency` iz backend `appsettings`. Konekcija mora imati pravo čitanja nad `glava.dbo.analitika`, `glava.dbo.kontplan` i `glava.dbo.alokacijaKolaterala_M`.
+Dnevni obračun koristi `FinanceMonthly.ConnectionString` i `FinanceMonthly.Currency` iz backend `appsettings`. Konekcija mora imati pravo čitanja nad `glava.dbo.RBBH_Kalendar`, `glava.dbo.analitika`, `glava.dbo.kontplan` i `glava.dbo.alokacijaKolaterala_M`.
 
 Dnevni obračun koristi aktivna, verifikovana lica s važećim periodom povezanosti i povezuje matični broj pravnog lica ili JMBG fizičkog lica s analitikom. Evidencija bez potvrđenog ključa za povezivanje zaustavlja generisanje. Za generisanje i preuzimanje DataHub izvještaja potrebna su postojeća prava pregleda fizičkih i pravnih lica uz prava za izvještaje.
 
-Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke se prikazuju po partiji, a ukupna izloženost je zbir bilansa i vanbilansa. WCV koristi posljednji presjek do izvještajnog datuma. Prazna ćelija označava da presjek kolaterala za partiju nije pronađen. Status prekoračenja koristi jednoznačne lokalne limite u BAM-u i ukupnu izloženost po pravnom licu.
+Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke po partiji koriste redoslijed finansijskih kolona iz V2 mapiranja, kao i interni mjesečni izvještaj. Dnevni obračun koristi izvorna knjiženja analitike i mapiranje FinRep pozicija iz kontnog plana. Mjesečni obračun primjenjuje klasifikaciju 720 iz FinRep arhive. WCV koristi posljednji presjek do izvještajnog datuma. Prazna ćelija označava da presjek kolaterala za partiju nije pronađen. Status prekoračenja koristi jednoznačne lokalne limite u BAM-u i ukupnu izloženost po pravnom licu.
 
 ### Interni mjesečni izvještaj po partiji
 
-Za interni mjesečni export po partiji postavi `FinanceMonthly.InternalByParty` na `true` u odgovarajućem backend `appsettings` fajlu. Za odabrani mjesec konfiguriraj tačnu tabelu iz `FinanceMonthly:MonthlyTables`. Ovaj obračun čita sirovu mjesečnu arhivu s kolonama `Maticni_broj`, `Partija`, `Finrep_BS`, `FBA_BS` i `saldo`. Koristi istu DataHub konekciju i potvrđenu valutu `BAM`. Datum izvještaja je posljednji dan odabranog mjeseca.
+Za interni mjesečni export po partiji postavi `FinanceMonthly.InternalByParty` na `true` u odgovarajućem backend `appsettings` fajlu. Za odabrani mjesec aplikacija traži presjek za posljednji dan mjeseca u FinRep arhivi. Ovaj obračun čita sirovu mjesečnu arhivu s kolonama `Maticni_broj`, `Partija`, `Finrep_BS`, `FBA_BS` i `saldo`. Koristi istu DataHub konekciju i potvrđenu valutu `BAM`. Datum izvještaja je posljednji dan odabranog mjeseca.
 
 Excel prikazuje finansijske kolone iz mapiranja V2 ISPRAVNO, identifikaciju klijenta, partiju i WCV. Za vanbilansne kolone primjenjuje izuzetak `720`. WCV je s posljednjeg presjeka po klijentu i partiji do kraja mjeseca. Nedostajući finansijski iznosi, FBA klasifikacija na vanbilansnom redu ili partija za uključenu stavku zaustavljaju generisanje.
 
@@ -109,12 +109,12 @@ Za pregled i generisanje potrebne su dozvole za izvještaje i pregled fizičkih 
 
 Na stranici **Izvještaji** odaberi godinu i mjesec i klikni **FBA Excel**. Fajl se sačuva kao poseban mjesečni izvještaj i može se ponovo preuzeti iz arhive. Generisanje i preuzimanje zahtijevaju dozvole za izvještaje i pregled fizičkih i pravnih lica.
 
-Sekcija `FinanceMonthly` u `Backend/appsettings.json` već sadrži DataHub konekciju s Windows autentikacijom, valutu BAM, nazive izvornih kolona i mapiranje za oktobar 2026. `Backend/appsettings.Development.json` uključuje taj izvor za pokretanje backenda kroz Development profil u Visual Studiju. Windows račun koji pokreće backend mora imati pravo čitanja mjesečne tabele i `defaults.dbo.KasnjenjaPL_Dnevna`.
+Sekcija `FinanceMonthly` u `Backend/appsettings.json` sadrži DataHub konekciju s Windows autentikacijom, valutu BAM, nazive izvornih kolona i pravilo imenovanja arhive. Uz postojeću shemu i prefiks, aplikacija učitava čitljive FinRep tabele čiji datum u nazivu odgovara posljednjem danu završenog mjeseca. Novi presjeci se pojavljuju pri ponovnom otvaranju stranice Izvještaji.
 
-Za sljedeći potvrđeni mjesec dodaj par `YYYY-MM` i puni naziv tabele u `FinanceMonthly.MonthlyTables`. Za ranije pripremljeni agregirani izvor ostavi `AmountColumn` prazno i podesi `BalanceColumn` i `OffBalanceColumn`. U UAT-u i produkciji izvor je po osnovnoj konfiguraciji isključen. Uključi ga u odgovarajućem backend `appsettings.<okruženje>.json` nakon potvrde konekcije i presjeka.
+Development profil uključuje finansijske izvore. Windows račun koji pokreće backend mora imati pravo čitanja FinRep arhive i `defaults.dbo.KasnjenjaPL_Dnevna`. U drugim okruženjima izvore uključi u odgovarajućem backend `appsettings.<okruženje>.json`. Za posebno odobreno odstupanje od šeme imenovanja postojeća postavka `FinanceMonthly.MonthlyTables` podržava pojedinačno alternativno mapiranje. Za agregirani izvor koristi prazni `AmountColumn` i podesi `BalanceColumn` i `OffBalanceColumn`.
 
 Ako si ranije dodala `FinanceMonthly__…` u svoj `.env` ili u varijable okruženja, ukloni te unose jer imaju prednost nad `appsettings`. Nakon izmjene ponovo pokreni backend.
 
 - DPD je najveći `Dani` za fizička, odnosno najveći `DaniPrag` za pravna lica, na tačan datum kraja mjeseca. Ako za konkretno lice nedostaje vrijednost, DPD ostaje prazan. Ako nedostaje cijeli presjek, generisanje se zaustavlja.
 - ID / FBA se preuzima iz registra i prikazuje samo za nerezidente. Ako nerezident nema matični broj odnosno JMBG koji se može koristiti za finansijski izvor, vlasnik podataka treba konfigurirati potvrđenu vezu u `FinanceFba:NonResidentFinancialKeys:FL:<FBA-ID>` ili `FinanceFba:NonResidentFinancialKeys:PL:<FBA-ID>`. Vrijednost je ključ prepoznat u FinRepu i DPD izvoru. Klijentske veze pripadaju zaštićenoj konfiguraciji, izvan repozitorija. Bez potvrđene veze generisanje se zaustavlja.
-- Oznake koje registar pravnih lica ne vodi ostaju prazne. UIKR koristi bruto komponente iz potvrđenog mjesečnog izvora.
+- Oznake koje registar pravnih lica ne vodi ostaju prazne. Kolona „Regulatorno izvještavanje“ koristi bruto komponente iz potvrđenog mjesečnog izvora.

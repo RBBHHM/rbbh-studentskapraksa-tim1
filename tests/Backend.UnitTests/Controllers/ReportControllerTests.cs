@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
 using RBBH.ConnectedParties.BL.Services;
 using FluentAssertions;
 using RBBH.ConnectedParties.API.Controllers;
@@ -141,25 +140,15 @@ namespace UnitTests.Controllers
         }
 
         [Fact]
-        public void GetFbaPeriods_ReturnsOnlyCompletedConfiguredMonths()
+        public async Task GetFbaPeriods_ReturnsThePeriodsDiscoveredByTheSource()
         {
-            var options = Options.Create(new FinanceMonthlyOptions
-            {
-                Enabled = true,
-                ConnectionString = "fixture",
-                Currency = "BAM",
-                MonthlyTables = new()
-                {
-                    ["2000-01"] = "dbo.FixtureJanuary",
-                    ["2000-02"] = "dbo.FixtureFebruary",
-                    ["2000-03"] = "",
-                    ["2099-01"] = "dbo.Future",
-                    ["invalid"] = "dbo.Invalid"
-                }
-            });
+            var source = new Mock<IFinanceMonthlySource>(MockBehavior.Strict);
+            source.SetupGet(finance => finance.IsConfigured).Returns(true);
+            source.Setup(finance => finance.ListPeriods(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new[] { "2000-02", "2000-01" });
             var controller = CreateController(new Mock<IReportService>(MockBehavior.Strict));
 
-            var result = controller.GetFbaPeriods(options).Should().BeOfType<OkObjectResult>().Which;
+            var result = (await controller.GetFbaPeriods(source.Object, default)).Should().BeOfType<OkObjectResult>().Which;
             var body = JsonSerializer.SerializeToElement(result.Value);
             body.GetProperty("configured").GetBoolean().Should().BeTrue();
             body.GetProperty("periods").Deserialize<string[]>().Should().Equal("2000-02", "2000-01");

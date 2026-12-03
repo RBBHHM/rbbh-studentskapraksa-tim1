@@ -77,7 +77,7 @@ else if (_authenticated)
             <thead><tr><th scope="col">@T["reports.type"]</th><th scope="col">@T["reports.date"]</th><th scope="col">@T["reports.clients"]</th><th scope="col">@T["reports.breached"]</th><th scope="col">@T["reports.exposure"]</th><th scope="col">@T["reports.author"]</th><th scope="col">@T["reports.source"]</th><th scope="col">@T["reports.file"]</th></tr></thead>
             <tbody>@foreach (var report in Records)
             {
-                <tr @key="report.Id"><td>@TypeLabel(report.ReportType)</td><td>@AppFormat.RawTimestamp(report.ReportDate)</td><td>@report.TotalClients</td><td>@report.ClientsWithBreachedLimit</td><td>@report.TotalExposure.ToString(System.Globalization.CultureInfo.InvariantCulture)</td><td>@report.CreatedBy</td><td data-authoritative="@(report.IsAuthoritative ? "true" : "false")">@SourceLabel(report)</td><td class="registry-center"><RbiButton Size="RbiButtonSize.Small" Disabled="_busy" OnClick="() => DownloadSnapshotAsync(report.Id)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.download"]</RbiButton></td></tr>
+                <tr @key="report.Id"><td>@TypeLabel(report.ReportType)</td><td>@report.ReportDate.ToString("dd.MM.yyyy.", System.Globalization.CultureInfo.InvariantCulture)</td><td>@report.TotalClients</td><td>@report.ClientsWithBreachedLimit</td><td>@report.TotalExposure.ToString(System.Globalization.CultureInfo.InvariantCulture)</td><td>@report.CreatedBy</td><td data-authoritative="@(report.IsAuthoritative ? "true" : "false")">@SourceLabel(report)</td><td class="registry-center"><RbiButton Size="RbiButtonSize.Small" Disabled="_busy" OnClick="() => DownloadSnapshotAsync(report.Id)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.download"]</RbiButton></td></tr>
             }</tbody>
         </RbiTable></div>
         @if (DailyPages > 1)
@@ -106,6 +106,7 @@ else { <div role="status">@T["state.loading"]</div> }
     private int MonthlyPages => Math.Max(1, (int)Math.Ceiling(_monthly.Total / (double)Math.Max(1, _monthly.PageSize)));
     private bool ValidPeriod => _year >= 2000 && _year <= DateTime.UtcNow.Year && _month is >= 1 and <= 12;
     private FbaReportPeriods? _fbaPeriods;
+    private bool _reportPeriodInitialized;
     private string? _fbaPeriodsError;
     private string? FbaPeriodError
     {
@@ -127,7 +128,7 @@ else { <div role="status">@T["state.loading"]</div> }
     private string SourceLabel(ReportEntry report) => report.DataSource switch
     {
         "finance.monthly.fba" => T["reports.source.fba"],
-        "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" => T["reports.source.finance"],
+        "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" or "finance.daily.analitika.metrics" => T["reports.source.finance"],
         "local.clientlimits" => T["reports.source.local"],
         _ => T["reports.source.unknown"]
     };
@@ -158,8 +159,23 @@ else { <div role="status">@T["state.loading"]</div> }
     {
         _fbaPeriods = null;
         _fbaPeriodsError = null;
-        try { _fbaPeriods = await Api.ListFbaPeriodsAsync(_token); }
-        catch (RegistryApiException error) { _fbaPeriodsError = error.MessageKey; }
+        try
+        {
+            _fbaPeriods = await Api.ListFbaPeriodsAsync(_token);
+            if (!_reportPeriodInitialized && _fbaPeriods.Periods.FirstOrDefault() is { } latest &&
+                DateOnly.TryParseExact(latest + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var month))
+            {
+                _year = month.Year;
+                _month = month.Month;
+            }
+            _reportPeriodInitialized = true;
+        }
+        catch (RegistryApiException error)
+        {
+            _fbaPeriodsError = error.Code == "finance.source_unavailable"
+                ? "errors.finance.source.unavailable" : error.MessageKey;
+        }
     }
 
     private Task ChangeDailyAsync(int page) => ChangeReportPageAsync(ReportKind.Daily, page, DailyPages);

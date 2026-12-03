@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
@@ -10,7 +11,8 @@ public sealed class FinanceMonthlyOptions
 {
     public bool Enabled { get; set; }
     public string ConnectionString { get; set; } = "";
-    // Exact approved period->table names; never guess a date suffix from user input.
+    public string ArchiveSchema { get; set; } = "";
+    public string ArchiveTablePrefix { get; set; } = "";
     public Dictionary<string, string> MonthlyTables { get; set; } = new();
     public string CustomerKeyColumn { get; set; } = "";
     public string BalanceColumn { get; set; } = "Bilans_exponiranost_bez_Ulaganja_sredstava_poreza";
@@ -23,6 +25,17 @@ public sealed class FinanceMonthlyOptions
     public string Currency { get; set; } = "";
 
     internal bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(ConnectionString) && Currency == "BAM";
+    internal bool DiscoverArchive => !string.IsNullOrWhiteSpace(ArchiveSchema) && !string.IsNullOrWhiteSpace(ArchiveTablePrefix);
+
+    internal string ResolveMonthlyTable(DateOnly monthEnd)
+    {
+        var period = monthEnd.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        if (MonthlyTables.TryGetValue(period, out var configured) && !string.IsNullOrWhiteSpace(configured))
+            return configured;
+        if (DiscoverArchive)
+            return ArchiveSchema + "." + ArchiveTablePrefix + monthEnd.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        throw new BusinessRuleException(409, "finance.period_not_configured");
+    }
 }
 public sealed record FinanceExposure(string CustomerKey, decimal BalanceExposure, decimal OffBalanceExposure)
 {
@@ -31,6 +44,9 @@ public sealed record FinanceExposure(string CustomerKey, decimal BalanceExposure
 public interface IFinanceMonthlySource
 {
     bool Enabled { get; }
+    bool IsConfigured => Enabled;
+    Task<IReadOnlyList<string>> ListPeriods(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
     Task<IReadOnlyList<FinanceExposure>> Read(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct);
 }
 
@@ -47,13 +63,77 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
 
     private FinanceMonthlyOptions Settings => options.Value;
     public bool Enabled => Settings.Enabled;
+    public bool IsConfigured => Settings.IsConfigured;
     private static BusinessRuleException Unavailable() => new(503, "finance.source_unavailable");
-    private static string Identifier(string value)
+    internal static string Identifier(string value)
     {
         var parts = value.Split('.');
         if (parts.Length is < 1 or > 3 || parts.Any(part => !Regex.IsMatch(part, "^[A-Za-z_][A-Za-z0-9_]{0,127}$", RegexOptions.CultureInvariant))) throw Unavailable();
         return string.Join('.', parts.Select(part => "[" + part + "]"));
     }
+    public async Task<IReadOnlyList<string>> ListPeriods(CancellationToken ct)
+    {
+        if (!Settings.IsConfigured) return [];
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var periods = Settings.MonthlyTables
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Value) &&
+                DateOnly.TryParseExact(entry.Key + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) &&
+                month.Year >= 2000 && (month.Year < today.Year || (month.Year == today.Year && month.Month < today.Month)))
+            .Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+
+        if (Settings.DiscoverArchive)
+        {
+            try
+            {
+                var options = new SqlConnectionStringBuilder(Settings.ConnectionString) { ConnectTimeout = 5 };
+                await using var connection = new SqlConnection(options.ConnectionString);
+                await connection.OpenAsync(ct);
+                await using var command = connection.CreateCommand();
+                command.CommandTimeout = 10;
+                command.CommandText = """
+                    SELECT t.name
+                    FROM sys.tables AS t
+                    JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+                    WHERE s.name = @schema
+                      AND LEFT(t.name, LEN(@prefix)) = @prefix
+                      AND LEN(t.name) = LEN(@prefix) + 8
+                      AND HAS_PERMS_BY_NAME(QUOTENAME(s.name) + '.' + QUOTENAME(t.name), 'OBJECT', 'SELECT') = 1;
+                    """;
+                command.Parameters.Add("@schema", SqlDbType.NVarChar, 128).Value = Settings.ArchiveSchema;
+                command.Parameters.Add("@prefix", SqlDbType.NVarChar, 128).Value = Settings.ArchiveTablePrefix;
+                await using var reader = await command.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    var name = reader.GetString(0);
+                    if (!name.StartsWith(Settings.ArchiveTablePrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    var suffix = name[Settings.ArchiveTablePrefix.Length..];
+                    if (DateOnly.TryParseExact(suffix, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
+                        date.Year >= 2000 && date < today && date.Day == DateTime.DaysInMonth(date.Year, date.Month))
+                        periods.Add(date.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+                }
+            }
+            catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
+            {
+                logger.LogWarning("FinRep archive discovery failed. FailureType {FailureType}", error.GetType().Name);
+                throw Unavailable();
+            }
+        }
+
+        return periods.OrderByDescending(period => period, StringComparer.Ordinal).ToArray();
+    }
+
+    internal static async Task EnsureMonthlyTableAsync(SqlConnection connection, string table, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 10;
+        command.CommandText = "SELECT OBJECT_ID(@table, 'U'), OBJECT_ID(@table, 'V');";
+        command.Parameters.Add("@table", SqlDbType.NVarChar, 776).Value = table;
+        await using var result = await command.ExecuteReaderAsync(ct);
+        if (!await result.ReadAsync(ct) || (result.IsDBNull(0) && result.IsDBNull(1)))
+            throw new BusinessRuleException(409, "finance.period_not_configured");
+    }
+
     private string BuildSelect(string table, string key, string[] parameters, bool raw)
     {
         var customer = $"LTRIM(RTRIM(CONVERT(nvarchar(50),{key})))";
@@ -79,9 +159,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         if (year is < 2000 or > 9999 || month is < 1 or > 12) throw new BusinessRuleException(400, "report.invalid_period");
         if (!Settings.IsConfigured)
             throw new BusinessRuleException(503, "finance.source_not_configured");
-        if (!Settings.MonthlyTables.TryGetValue($"{year:D4}-{month:D2}", out var configuredTable) || string.IsNullOrWhiteSpace(configuredTable))
-            throw new BusinessRuleException(409, "finance.period_not_configured");
-        var table = Identifier(configuredTable); var key = Identifier(Settings.CustomerKeyColumn);
+        var date = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
+        var table = Identifier(Settings.ResolveMonthlyTable(date)); var key = Identifier(Settings.CustomerKeyColumn);
         var raw = !string.IsNullOrWhiteSpace(Settings.AmountColumn);
         if (customers.Count > 20_000 || customers.Any(customer => string.IsNullOrWhiteSpace(customer) || customer.Length > 50 || customer.Any(character => character is < '0' or > '9')))
             throw Unavailable();
@@ -90,6 +169,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         {
             var connectionOptions = new SqlConnectionStringBuilder(Settings.ConnectionString) { ConnectTimeout = 5 };
             await using var connection = new SqlConnection(connectionOptions.ConnectionString); await connection.OpenAsync(ct);
+            await EnsureMonthlyTableAsync(connection, table, ct);
             foreach (var batch in keys.Chunk(500))
             {
                 await using var command = connection.CreateCommand(); command.CommandTimeout = 15;

@@ -6,8 +6,6 @@ using RBBH.ConnectedParties.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
-using System.Globalization;
-using Microsoft.Extensions.Options;
 using RBBH.ConnectedParties.BL.Services;
 using RBBH.ConnectedParties.Helpers.Constants;
 
@@ -32,6 +30,14 @@ public class ReportController : ControllerBase
         _auditService = auditService;
     }
 
+    private ObjectResult ReportBusinessError(BusinessRuleException error) =>
+        StatusCode(error.Status, new ProblemDetails
+        {
+            Status = error.Status,
+            Title = error.Message,
+            Extensions = { ["code"] = error.Code }
+        });
+
     private string CurrentUser() =>
         RBBH.ConnectedParties.Helpers.AuthenticatedActor.Username(User);
 
@@ -45,9 +51,15 @@ public class ReportController : ControllerBase
     public async Task<IActionResult> GenerateDailyReport()
     {
         var currentUser = CurrentUser();
-        var report = await _reportService.GenerateDailyReportAsync(currentUser);
-
-        return CreatedAtAction(nameof(GetDailyReports), report);
+        try
+        {
+            var report = await _reportService.GenerateDailyReportAsync(currentUser);
+            return CreatedAtAction(nameof(GetDailyReports), report);
+        }
+        catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal))
+        {
+            return ReportBusinessError(error);
+        }
     }
 
     /// <summary>
@@ -68,21 +80,17 @@ public class ReportController : ControllerBase
 
     [HttpGet("monthly/fba-periods")]
     [Authorize(Policy = ApplicationPolicies.ReportsGenerate)]
-    public IActionResult GetFbaPeriods([FromServices] IOptions<FinanceMonthlyOptions> finance)
+    public async Task<IActionResult> GetFbaPeriods([FromServices] IFinanceMonthlySource finance, CancellationToken ct)
     {
-        var settings = finance.Value;
-        var today = DateTime.UtcNow.Date;
-        var currentMonth = new DateOnly(today.Year, today.Month, 1);
-        var periods = settings.IsConfigured
-            ? settings.MonthlyTables
-                .Where(entry => !string.IsNullOrWhiteSpace(entry.Value) &&
-                    DateOnly.TryParseExact(entry.Key + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) &&
-                    month.Year >= 2000 && month < currentMonth)
-                .Select(entry => entry.Key)
-                .OrderByDescending(period => period, StringComparer.Ordinal)
-                .ToArray()
-            : Array.Empty<string>();
-        return Ok(new { configured = settings.IsConfigured, periods });
+        try
+        {
+            var periods = finance.IsConfigured ? await finance.ListPeriods(ct) : Array.Empty<string>();
+            return Ok(new { configured = finance.IsConfigured, periods });
+        }
+        catch (BusinessRuleException error) when (error.Code == "finance.source_unavailable")
+        {
+            return ReportBusinessError(error);
+        }
     }
 
     /// <summary>
@@ -127,15 +135,10 @@ public class ReportController : ControllerBase
 
             return CreatedAtAction(nameof(GetMonthlyReports), report);
         }
-        catch (BusinessRuleException error) when (error.Code is "finance.source_not_configured" or "finance.period_not_configured" ||
-                                                  (format is not null && error.Code.StartsWith("finance.", StringComparison.Ordinal)))
+        catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal) ||
+                                                  error.Code == "report.invalid_period")
         {
-            return StatusCode(error.Status, new ProblemDetails
-            {
-                Status = error.Status,
-                Title = error.Message,
-                Extensions = { ["code"] = error.Code }
-            });
+            return ReportBusinessError(error);
         }
     }
 

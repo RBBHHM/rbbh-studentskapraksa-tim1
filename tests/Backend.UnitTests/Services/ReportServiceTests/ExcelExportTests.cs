@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using ClosedXML.Excel;
 using FluentAssertions;
 using RBBH.ConnectedParties.BL.Services;
@@ -113,6 +114,77 @@ namespace UnitTests.Services.ReportServiceTests
             Assert.Equal(130m, sheet.Cell("G4").GetValue<decimal>());
             Assert.Equal(12m, sheet.Cell("H4").GetValue<decimal>());
             Assert.True(sheet.Cell("H5").IsEmpty());
+        }
+
+        [Theory]
+        [InlineData("DAILY", "finance.daily.analitika.metrics")]
+        [InlineData("MONTHLY", "finance.monthly.parties")]
+        public async Task InternalExportsUseTheMappingColumnOrderAndPreserveAccountIdentifiers(string type, string source)
+        {
+            using var db = InMemoryContextFactory.Create();
+            var date = new DateTime(2026, 10, 31);
+            var amounts = new decimal[28];
+            amounts[0] = 12.50m;
+            var report = new Report
+            {
+                ReportType = type,
+                ReportDate = date,
+                DataSource = source,
+                DataSnapshot = JsonSerializer.Serialize(new
+                {
+                    Date = date,
+                    RegistryClients = 1,
+                    Parties = new[] { new { Type = "PL", Customer = "0000123", Name = "Fixture", Party = "0000042", Amounts = amounts, Wcv = 4m } }
+                })
+            };
+            db.Reports.Add(report);
+            await db.SaveChangesAsync();
+            var actor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+            var authorization = new Mock<IAuthorizationService>();
+            authorization.Setup(service => service.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), null, It.IsAny<string>()))
+                .ReturnsAsync(AuthorizationResult.Success());
+            var service = new ReportService(db, Mock.Of<ILogger<ReportService>>(), actor, authorization: authorization.Object);
+
+            using var stream = new MemoryStream(await service.ExportGeneratedReportAsync(report.Id));
+            using var workbook = new XLWorkbook(stream);
+            var sheet = workbook.Worksheet(1);
+            Assert.Equal("Datum", sheet.Cell("A1").GetString());
+            Assert.Equal("Krediti", sheet.Cell("B1").GetString());
+            Assert.Equal("Bilans_VB_Neto", sheet.Cell("AC1").GetString());
+            Assert.Equal("WCV", sheet.Cell("AD1").GetString());
+            Assert.Equal(date, sheet.Cell("A2").GetDateTime());
+            Assert.Equal(12.50m, sheet.Cell("B2").GetValue<decimal>());
+            Assert.Equal(4m, sheet.Cell("AD2").GetValue<decimal>());
+            Assert.Equal("0000042", sheet.Cell("AH2").GetString());
+        }
+
+        [Fact]
+        public async Task FbaExportUsesTheAgreedColumnNameAndTheRegistryFormHeader()
+        {
+            using var db = InMemoryContextFactory.Create();
+            var date = new DateTime(2026, 10, 31);
+            var report = new Report
+            {
+                ReportType = "MONTHLY",
+                ReportDate = date,
+                DataSource = "finance.monthly.fba",
+                DataSnapshot = JsonSerializer.Serialize(new { Date = date, Rows = Array.Empty<object>() })
+            };
+            db.Reports.Add(report);
+            await db.SaveChangesAsync();
+            var actor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+            var authorization = new Mock<IAuthorizationService>();
+            authorization.Setup(service => service.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), null, It.IsAny<string>()))
+                .ReturnsAsync(AuthorizationResult.Success());
+            var service = new ReportService(db, Mock.Of<ILogger<ReportService>>(), actor, authorization: authorization.Object);
+
+            using var stream = new MemoryStream(await service.ExportGeneratedReportAsync(report.Id));
+            using var workbook = new XLWorkbook(stream);
+            var sheet = workbook.Worksheet("31.10.2026");
+            Assert.Equal(date, sheet.Cell("A2").GetDateTime());
+            Assert.Equal("Regulatorno izvještavanje", sheet.Cell("E3").GetString());
+            Assert.Equal("DPD", sheet.Cell("M3").GetString());
+            Assert.Equal("Sadržaj referentnih članova ZoB", sheet.Cell("O3").GetString());
         }
 
         private const int HeaderRow = 1;

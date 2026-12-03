@@ -32,6 +32,25 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         var batch = await Source().Read(2026, 9, keys, default); Assert.Equal(501, batch.Count); Assert.All(batch, row => Assert.Equal(3, row.TotalExposure));
     }
     [SqlServerFact]
+    public async Task DiscoversRealMonthEndsAndReadsNewPeriodsWithoutAnExplicitMapping()
+    {
+        _options.MonthlyTables.Clear();
+        _options.ArchiveSchema = "dbo";
+        _options.ArchiveTablePrefix = "FinanceSnapshot_";
+        await _db.Database.ExecuteSqlRawAsync("""
+            SELECT * INTO dbo.FinanceSnapshot_20000229 FROM dbo.FinanceFixture;
+            SELECT * INTO dbo.FinanceSnapshot_20000330 FROM dbo.FinanceFixture;
+            SELECT * INTO dbo.FinanceSnapshot_20000430 FROM dbo.FinanceFixture;
+            """);
+
+        Assert.Equal(new[] { "2000-04", "2000-02" }, await Source().ListPeriods(default));
+        var rows = await Source().Read(2000, 2, ["001"], default);
+        Assert.Equal(new FinanceExposure("001", 125.25m, 74.75m), Assert.Single(rows));
+        var missing = await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2000, 3, ["001"], default));
+        Assert.Equal("finance.period_not_configured", missing.Code);
+    }
+
+    [SqlServerFact]
     public async Task RawFinrepRowsUseApprovedGrossComponentsWithoutDoubleCountingOrNetting()
     {
         await _db.Database.ExecuteSqlRawAsync("""

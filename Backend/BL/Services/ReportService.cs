@@ -35,33 +35,26 @@ public partial class ReportService : IReportService
 
     public async Task<ReportDTO> GenerateDailyReportAsync(string createdBy)
     {
-        var today = DateTime.UtcNow.Date;
-        var snapshot = await BuildExposureSnapshotAsync();
-        var daily = await ReadDailyFinanceAsync();
-        var totalExposure = daily is null ? SnapshotTotal(snapshot) : SnapshotTotal(daily.Parties.Select(row => new ExposureSnapshotRow
+        if (string.Equals(_configuration?["FinanceDaily:Enabled"], "true", StringComparison.OrdinalIgnoreCase))
         {
-            CurrentExposure = row.Balance + row.OffBalance,
-            BalanceExposure = row.Balance,
-            OffBalanceExposure = row.OffBalance
-        }).ToArray());
-        var dailyTotals = daily?.Parties
-            .GroupBy(row => (row.Type, row.Customer))
-            .ToDictionary(group => group.Key, group => group.Sum(row => row.Balance + row.OffBalance));
-        var breached = dailyTotals is null
-            ? snapshot.Count(row => row.IsLimitBreached)
-            : CountBankLimitBreaches(snapshot, dailyTotals);
+            if (!await CanReadDailyFinanceAsync())
+                throw new BusinessRuleException(403, "errors.forbidden");
+            var date = await ReadDailyReportingDateAsync();
+            return await GenerateInternalFinanceReportAsync(date, createdBy, daily: true);
+        }
 
+        var snapshot = await BuildExposureSnapshotAsync();
         var report = new Report
         {
             ReportType = "DAILY",
-            ReportDate = daily?.Date ?? today,
-            TotalClients = dailyTotals?.Count ?? snapshot.Count,
-            ClientsWithBreachedLimit = breached,
-            TotalExposure = totalExposure,
-            DataSnapshot = daily is null ? JsonSerializer.Serialize(snapshot) : JsonSerializer.Serialize(daily),
-            DataSource = daily is null ? "local.clientlimits" : DailyFinanceSource,
-            CreatedBy = createdBy,
+            ReportDate = DateTime.UtcNow.Date,
+            TotalClients = snapshot.Count,
+            ClientsWithBreachedLimit = snapshot.Count(row => row.IsLimitBreached),
+            TotalExposure = SnapshotTotal(snapshot),
+            DataSnapshot = JsonSerializer.Serialize(snapshot),
+            DataSource = "local.clientlimits",
             CreatedAt = DateTime.UtcNow,
+            CreatedBy = createdBy,
             IsActive = true
         };
 
@@ -177,13 +170,13 @@ public partial class ReportService : IReportService
                 ?? throw new BusinessRuleException(503, "finance.incomplete_period");
             return CreateFbaWorkbook(fba);
         }
-        if (report.DataSource == InternalMonthlySource)
+        if (report.DataSource is InternalMonthlySource or InternalDailySource)
         {
             if (!await CanReadDailyFinanceAsync())
                 throw new BusinessRuleException(403, "errors.forbidden");
             var monthly = JsonSerializer.Deserialize<MonthlyPartySnapshot>(report.DataSnapshot ?? "")
                 ?? throw new BusinessRuleException(503, "finance.incomplete_period");
-            return CreateInternalMonthlyWorkbook(monthly);
+            return CreateInternalFinanceWorkbook(monthly, report.DataSource == InternalDailySource);
         }
         if (report.DataSource == DailyFinanceSource)
         {
@@ -277,74 +270,34 @@ public partial class ReportService : IReportService
             && (await _authorization.AuthorizeAsync(user, ApplicationPolicies.PhysicalPersonsRead)).Succeeded;
     }
 
-    private async Task<DailyFinanceSnapshot?> ReadDailyFinanceAsync()
+    private async Task<DateTime> ReadDailyReportingDateAsync()
     {
-        var dailyEnabled = _configuration?["FinanceDaily:Enabled"];
-        if (string.IsNullOrEmpty(dailyEnabled) || string.Equals(dailyEnabled, "false", StringComparison.OrdinalIgnoreCase))
-            return null;
-        if (!string.Equals(dailyEnabled, "true", StringComparison.OrdinalIgnoreCase))
-            throw new BusinessRuleException(503, "finance.source_unavailable");
-        if (!await CanReadDailyFinanceAsync())
-            throw new BusinessRuleException(403, "errors.forbidden");
-
         var connectionString = _configuration?["FinanceMonthly:ConnectionString"];
-        if (string.IsNullOrWhiteSpace(connectionString) || _configuration?["FinanceMonthly:Currency"] != "BAM" ||
-            !DateTime.TryParseExact(_configuration?["FinanceDaily:ReportDate"], "yyyy-MM-dd",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ||
-            date.Year < 2000 || date >= DateTime.UtcNow.Date)
-            throw new BusinessRuleException(503, "finance.source_unavailable");
+        if (string.IsNullOrWhiteSpace(connectionString) || _configuration?["FinanceMonthly:Currency"] != "BAM")
+            throw new BusinessRuleException(503, "finance.source_not_configured");
 
-        var keys = await GetFinanceRegistryAsync(date);
-        var parties = new List<DailyPartyAmount>();
-        if (keys.Length == 0) return new DailyFinanceSnapshot(date, keys.Length, parties);
-
-        var names = keys.ToDictionary(key => (key.Type, key.Customer), key => key.Name);
         try
         {
-            var connectionOptions = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
-            await using var connection = new SqlConnection(connectionOptions.ConnectionString);
+            var options = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
+            await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
-
-            foreach (var batch in keys.Chunk(500))
-            {
-                await using var command = connection.CreateCommand();
-                command.CommandTimeout = 30;
-                var values = new string[batch.Length];
-                for (var i = 0; i < batch.Length; i++)
-                {
-                    var key = batch[i];
-                    var parameter = $"@customer{i}";
-                    values[i] = $"('{key.Type}', {parameter})";
-                    command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = key.Customer;
-                }
-                command.Parameters.Add("@date", SqlDbType.Date).Value = date;
-                command.CommandText = BuildDailyFinanceSelect(string.Join(", ", values), MaximumFinanceRows + 1 - parties.Count);
-                await using var reader = await command.ExecuteReaderAsync(Cancellation);
-                while (await reader.ReadAsync(Cancellation))
-                {
-                    if (reader.IsDBNull(2) || reader.GetInt64(5) > 0)
-                        throw new BusinessRuleException(409, "finance.registry_reconciliation");
-                    decimal? wcv = reader.IsDBNull(6) ? null : reader.GetDecimal(6);
-                    if (wcv is { } collateral && decimal.Round(collateral, 2) != collateral)
-                        throw new BusinessRuleException(409, "report.amount_out_of_range");
-                    var type = reader.GetString(0);
-                    var customer = reader.GetString(1);
-                    parties.Add(new DailyPartyAmount(type, customer, names[(type, customer)], reader.GetString(2),
-                        reader.GetDecimal(3), reader.GetDecimal(4), wcv));
-                    if (parties.Count > MaximumFinanceRows) throw new BusinessRuleException(503, "report.resource_limit");
-                }
-            }
+            await using var command = connection.CreateCommand();
+            command.CommandTimeout = 10;
+            command.CommandText = """
+                SELECT MAX(CONVERT(date, Datum))
+                FROM glava.dbo.RBBH_Kalendar
+                WHERE Izvjestavanje = 1 AND Datum >= @minimum AND Datum < @today;
+                """;
+            command.Parameters.Add("@minimum", SqlDbType.Date).Value = new DateTime(2000, 1, 1);
+            command.Parameters.Add("@today", SqlDbType.Date).Value = DateTime.UtcNow.Date;
+            if (await command.ExecuteScalarAsync(Cancellation) is DateTime date) return date;
+            throw new BusinessRuleException(503, "finance.incomplete_period");
         }
-        catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
+        catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
         {
-            _logger.LogWarning("Daily finance source unavailable. FailureType {FailureType}", error.GetType().Name);
+            _logger.LogWarning("Daily reporting calendar unavailable. FailureType {FailureType}", error.GetType().Name);
             throw new BusinessRuleException(503, "finance.source_unavailable");
         }
-
-        if (parties.Count == 0)
-            throw new BusinessRuleException(503, "finance.incomplete_period");
-
-        return new DailyFinanceSnapshot(date, keys.Length, parties);
     }
 
     private const int MaximumFinanceRows = 20_000;
@@ -373,53 +326,6 @@ public partial class ReportService : IReportService
             throw new BusinessRuleException(409, "finance.registry_reconciliation");
         return keys;
     }
-
-    private static string BuildDailyFinanceSelect(string values, int rowLimit) => $"""
-        WITH Klijenti AS (
-            SELECT Tip, Klijent FROM (VALUES {values}) AS v(Tip, Klijent)
-        ),
-        Konta AS (
-            SELECT k.konto,
-                MIN(CASE WHEN k.Finrep_BS IN ({SqlFinanceMonthlySource.BalanceCodes}) THEN 'BS'
-                         WHEN k.Finrep_BS IN ({SqlFinanceMonthlySource.OffBalanceCodes}) THEN 'VB' END) AS Komponenta,
-                COUNT(DISTINCT NULLIF(TRIM(k.Finrep_BS), ''))
-                    + MAX(CASE WHEN NULLIF(TRIM(k.Finrep_BS), '') IS NULL THEN 1 ELSE 0 END) AS BrojMapiranja
-            FROM glava.dbo.kontplan AS k
-            GROUP BY k.konto
-            HAVING COUNT(CASE WHEN k.Finrep_BS IN ({SqlFinanceMonthlySource.BalanceCodes}, {SqlFinanceMonthlySource.OffBalanceCodes}) THEN 1 END) > 0
-        ),
-        Knjizenja AS (
-            SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
-            FROM Klijenti AS c
-            JOIN glava.dbo.analitika AS a ON a.matbroj = c.Klijent
-            WHERE c.Tip = 'PL' AND a.datum_val < DATEADD(day, 1, @date)
-            UNION ALL
-            SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
-            FROM Klijenti AS c
-            JOIN glava.dbo.analitika AS a ON a.jmbg = c.Klijent
-            WHERE c.Tip = 'FL' AND a.datum_val < DATEADD(day, 1, @date)
-        ),
-        PoPartiji AS (
-            SELECT a.Tip, a.Klijent, NULLIF(TRIM(a.partija), '') AS Partija,
-                SUM(CASE WHEN k.Komponenta = 'BS' THEN COALESCE(a.dindug, 0) - COALESCE(a.dinpot, 0) ELSE 0 END) AS Bilans,
-                SUM(CASE WHEN k.Komponenta = 'VB' THEN COALESCE(a.dindug, 0) - COALESCE(a.dinpot, 0) ELSE 0 END) AS Vanbilans,
-                COUNT_BIG(CASE WHEN k.BrojMapiranja > 1 THEN 1 END) AS NejasnaKnjizenja
-            FROM Knjizenja AS a
-            JOIN Konta AS k ON k.konto = a.konto
-            GROUP BY a.Tip, a.Klijent, NULLIF(TRIM(a.partija), '')
-        )
-        SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.Bilans, p.Vanbilans, p.NejasnaKnjizenja, w.Wcv
-        FROM PoPartiji AS p
-        OUTER APPLY (
-            SELECT TOP (1) SUM(COALESCE(a.WCV_Hfx, 0)) AS Wcv
-            FROM glava.dbo.alokacijaKolaterala_M AS a
-            WHERE a.matbroj = p.Klijent AND a.partija = p.Partija
-              AND a.Datum_izvjestaja < DATEADD(day, 1, @date)
-            GROUP BY CAST(a.Datum_izvjestaja AS date)
-            ORDER BY CAST(a.Datum_izvjestaja AS date) DESC
-        ) AS w
-        ORDER BY p.Tip, p.Klijent, p.Partija;
-        """;
 
     private static string ReportWorksheetName(string key, string fallback)
     {
@@ -475,6 +381,7 @@ public partial class ReportService : IReportService
 
 
     private const string InternalMonthlySource = "finance.monthly.parties";
+    private const string InternalDailySource = "finance.daily.analitika.metrics";
     private sealed record MonthlyPartySnapshot(DateTime Date, int RegistryClients, List<MonthlyParty> Parties);
     private sealed record MonthlyParty(string Type, string Customer, string Name, string Party, decimal[] Amounts, decimal? Wcv);
     private sealed record MonthlyMetric(string Header, string Codes, bool Exclude720 = false);
@@ -521,7 +428,12 @@ public partial class ReportService : IReportService
         if (date >= DateTime.UtcNow.Date)
             throw new BusinessRuleException(400, "report.invalid_period");
 
-        var monthly = await ReadInternalMonthlyAsync(date);
+        return await GenerateInternalFinanceReportAsync(date, createdBy, daily: false);
+    }
+
+    private async Task<ReportDTO> GenerateInternalFinanceReportAsync(DateTime date, string createdBy, bool daily)
+    {
+        var monthly = await ReadInternalFinanceAsync(date, daily);
         var clientTotals = monthly.Parties.GroupBy(row => (row.Type, row.Customer))
             .ToDictionary(group => group.Key, group => group.Sum(row => row.Amounts[25]));
         var limits = await BuildExposureSnapshotAsync();
@@ -532,13 +444,13 @@ public partial class ReportService : IReportService
 
         var report = new Report
         {
-            ReportType = "MONTHLY",
+            ReportType = daily ? "DAILY" : "MONTHLY",
             ReportDate = date,
             TotalClients = clientTotals.Count,
             ClientsWithBreachedLimit = CountBankLimitBreaches(limits, clientTotals),
             TotalExposure = total,
             DataSnapshot = JsonSerializer.Serialize(monthly),
-            DataSource = InternalMonthlySource,
+            DataSource = daily ? InternalDailySource : InternalMonthlySource,
             CreatedBy = createdBy,
             CreatedAt = DateTime.UtcNow,
             IsActive = true
@@ -550,37 +462,30 @@ public partial class ReportService : IReportService
         return MapReportToDto(report);
     }
 
-    private async Task<MonthlyPartySnapshot> ReadInternalMonthlyAsync(DateTime date)
+    private async Task<MonthlyPartySnapshot> ReadInternalFinanceAsync(DateTime date, bool daily)
     {
-        var connectionString = _configuration?["FinanceMonthly:ConnectionString"];
-        var tableName = _configuration?[$"FinanceMonthly:MonthlyTables:{date:yyyy-MM}"];
-        if (string.IsNullOrWhiteSpace(connectionString) || string.IsNullOrWhiteSpace(tableName) ||
-            _configuration?["FinanceMonthly:Currency"] != "BAM")
-            throw new BusinessRuleException(503, "finance.source_unavailable");
+        var settings = _configuration?.GetSection("FinanceMonthly").Get<FinanceMonthlyOptions>();
+        if (settings is null || string.IsNullOrWhiteSpace(settings.ConnectionString) || settings.Currency != "BAM")
+            throw new BusinessRuleException(503, "finance.source_not_configured");
 
-        var parts = tableName.Split('.');
-        if (parts.Length is < 1 or > 3 || parts.Any(part => part.Length is 0 or > 128))
-            throw new BusinessRuleException(503, "finance.source_unavailable");
-
-        using var builder = new SqlCommandBuilder();
-        var table = string.Join(".", parts.Select(part => builder.QuoteIdentifier(part)));
+        var table = daily ? null : SqlFinanceMonthlySource.Identifier(settings.ResolveMonthlyTable(DateOnly.FromDateTime(date)));
         var keys = await GetFinanceRegistryAsync(date);
         // The FinRep archive uses one identifier column for both types.
-        if (keys.GroupBy(key => key.Customer).Any(group => group.Count() > 1))
+        if (!daily && keys.GroupBy(key => key.Customer).Any(group => group.Count() > 1))
             throw new BusinessRuleException(409, "finance.registry_reconciliation");
 
         var parties = new List<MonthlyParty>();
-        if (keys.Length == 0) return new MonthlyPartySnapshot(date, 0, parties);
-
         var names = keys.ToDictionary(key => (key.Type, key.Customer), key => key.Name);
         var directMetrics = InternalMonthlyMetrics.Select((metric, index) => (Metric: metric, Index: index))
             .Where(item => item.Metric.Codes.Length > 0).ToArray();
 
         try
         {
-            var options = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
+            var options = new SqlConnectionStringBuilder(settings.ConnectionString) { ConnectTimeout = 5 };
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
+            if (table is not null) await SqlFinanceMonthlySource.EnsureMonthlyTableAsync(connection, table, Cancellation);
+            if (keys.Length == 0) return new MonthlyPartySnapshot(date, 0, parties);
             foreach (var batch in keys.Chunk(500))
             {
                 await using var command = connection.CreateCommand();
@@ -595,32 +500,38 @@ public partial class ReportService : IReportService
                 command.Parameters.Add("@date", SqlDbType.Date).Value = date;
                 var selection = string.Join(", ", directMetrics.Select(item =>
                     $"SUM(CASE WHEN a.Finrep_BS IN ({item.Metric.Codes})"
-                    + (item.Metric.Exclude720 ? " AND a.FBA_BS <> '720'" : "")
+                    + (!daily && item.Metric.Exclude720 ? " AND a.FBA_BS <> '720'" : "")
                     + $" THEN a.Amount ELSE 0 END) AS M{item.Index}"));
                 var allCodes = string.Join(", ", directMetrics.Select(item => item.Metric.Codes));
                 var vbCodes = string.Join(", ", directMetrics.Where(item => item.Metric.Exclude720).Select(item => item.Metric.Codes));
                 var outputColumns = string.Join(", ", directMetrics.Select(item => $"p.M{item.Index}"));
                 var rowLimit = MaximumFinanceRows + 1 - parties.Count;
 
-                command.CommandText = $"""
-                    WITH Klijenti AS (
-                        SELECT Tip, Klijent FROM (VALUES {string.Join(", ", values)}) AS v(Tip, Klijent)
-                    ),
+                // Monthly FinRep rows carry FBA_BS. Daily Analitika reads the underlying ledger postings.
+                var source = daily ? BuildDailyMetricSource(allCodes) : $"""
                     Stavke AS (
                         SELECT c.Tip, c.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
                             a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
                             TRY_CONVERT(decimal(38,12), a.saldo) AS Amount
                         FROM {table} AS a
-                        JOIN Klijenti AS c
-                          ON TRIM(CONVERT(varchar(50), a.Maticni_broj)) = c.Klijent
+                        JOIN Klijenti AS c ON TRIM(CONVERT(varchar(50), a.Maticni_broj)) = c.Klijent
                         WHERE a.Finrep_BS IN ({allCodes})
+                    )
+                    """;
+                var invalid = daily ? "a.InvalidMapping = 1"
+                    : $"a.Finrep_BS IN ({vbCodes}) AND a.FBA_BS IS NULL";
+                var included = daily ? "" : $"WHERE a.Finrep_BS NOT IN ({vbCodes}) OR a.FBA_BS <> '720' OR a.FBA_BS IS NULL";
+
+                command.CommandText = $"""
+                    WITH Klijenti AS (
+                        SELECT Tip, Klijent FROM (VALUES {string.Join(", ", values)}) AS v(Tip, Klijent)
                     ),
+                    {source},
                     PoPartiji AS (
                         SELECT a.Tip, a.Klijent, a.Partija, {selection},
-                            COUNT_BIG(CASE WHEN a.Amount IS NULL
-                                OR (a.Finrep_BS IN ({vbCodes}) AND a.FBA_BS IS NULL) THEN 1 END) AS InvalidRows
+                            COUNT_BIG(CASE WHEN a.Amount IS NULL OR ({invalid}) THEN 1 END) AS InvalidRows
                         FROM Stavke AS a
-                        WHERE a.Finrep_BS NOT IN ({vbCodes}) OR a.FBA_BS <> '720' OR a.FBA_BS IS NULL
+                        {included}
                         GROUP BY a.Tip, a.Klijent, a.Partija
                     )
                     SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, w.Wcv, {outputColumns}
@@ -660,7 +571,7 @@ public partial class ReportService : IReportService
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
-            _logger.LogWarning("Internal monthly finance source unavailable. FailureType {FailureType}", error.GetType().Name);
+            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}. FailureType {FailureType}", daily, error.GetType().Name);
             throw new BusinessRuleException(503, "finance.source_unavailable");
         }
 
@@ -668,12 +579,43 @@ public partial class ReportService : IReportService
         return new MonthlyPartySnapshot(date, keys.Length, parties);
     }
 
+    private static string BuildDailyMetricSource(string codes) => $"""
+        Konta AS (
+            SELECT konto,
+                MIN(CASE WHEN Finrep_BS IN ({codes}) THEN Finrep_BS END) AS Finrep_BS,
+                CASE WHEN COUNT(DISTINCT NULLIF(TRIM(Finrep_BS), ''))
+                    + MAX(CASE WHEN NULLIF(TRIM(Finrep_BS), '') IS NULL THEN 1 ELSE 0 END) = 1
+                    THEN 0 ELSE 1 END AS InvalidMapping
+            FROM glava.dbo.kontplan
+            GROUP BY konto
+            HAVING COUNT(CASE WHEN Finrep_BS IN ({codes}) THEN 1 END) > 0
+        ),
+        Knjizenja AS (
+            SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
+            FROM Klijenti AS c
+            JOIN glava.dbo.analitika AS a ON a.matbroj = c.Klijent
+            WHERE c.Tip = 'PL' AND a.datum_val < DATEADD(day, 1, @date)
+            UNION ALL
+            SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
+            FROM Klijenti AS c
+            JOIN glava.dbo.analitika AS a ON a.jmbg = c.Klijent
+            WHERE c.Tip = 'FL' AND a.datum_val < DATEADD(day, 1, @date)
+        ),
+        Stavke AS (
+            SELECT a.Tip, a.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.partija)), '') AS Partija,
+                k.Finrep_BS, k.InvalidMapping,
+                CONVERT(decimal(38,12), COALESCE(a.dindug, 0) - COALESCE(a.dinpot, 0)) AS Amount
+            FROM Knjizenja AS a
+            JOIN Konta AS k ON k.konto = a.konto
+        )
+        """;
+
     private static void CalculateMonthlyTotals(decimal[] amount)
     {
         amount[9] = amount[..9].Sum();                                      // J: ukupna finansijska imovina
         amount[15] = amount[10..15].Sum();                                  // P: ukupna nefinansijska imovina
         amount[16] = amount[9] + amount[15];                                // Q: bilans izloženost
-        amount[17] = amount[9] + amount[10] + amount[11] + amount[12] + amount[14];
+        amount[17] = amount[9] - amount[7] + amount[10] + amount[11] + amount[12] + amount[14];
         amount[19] = amount[16] - amount[18];                               // T: bilans neto
         amount[22] = amount[20] + amount[21];                               // W: vanbilans ukupno
         amount[24] = amount[22] - amount[23];                               // Y: vanbilans neto
@@ -682,47 +624,57 @@ public partial class ReportService : IReportService
         amount[27] = amount[25] - amount[26];                               // AB: neto izloženost
     }
 
-    private static byte[] CreateInternalMonthlyWorkbook(MonthlyPartySnapshot monthly)
+    private static byte[] CreateInternalFinanceWorkbook(MonthlyPartySnapshot snapshot, bool daily)
     {
         using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add(ReportWorksheetName("workbook.reports.monthly.sheet", "Interni mjesečni izvještaj"));
+        var name = daily ? ReportWorksheetName("workbook.reports.daily.sheet", "Dnevni izvještaj")
+            : ReportWorksheetName("workbook.reports.monthly.sheet", "Interni mjesečni izvještaj");
+        var sheet = workbook.Worksheets.Add(name);
         sheet.Style.Font.FontName = "Amalia";
-        sheet.Cell(1, 1).Value = BackendMessages.Message("workbook.reports.monthly.title", monthly.Date);
+        var wcvColumn = InternalMonthlyMetrics.Length + 2;
         string[] headers =
         [
-            BackendMessages.Message("workbook.reports.date"), BackendMessages.Message("workbook.reports.person-type"),
-            BackendMessages.Message("workbook.reports.identifier"), BackendMessages.Message("workbook.reports.name"),
-            BackendMessages.Message("workbook.reports.account"),
-            .. InternalMonthlyMetrics.Select(metric => metric.Header), BackendMessages.Message("workbook.reports.wcv")
+            "Datum", .. InternalMonthlyMetrics.Select(metric => metric.Header), "WCV",
+            BackendMessages.Message("workbook.reports.person-type"),
+            BackendMessages.Message("workbook.reports.identifier"),
+            BackendMessages.Message("workbook.reports.name"),
+            BackendMessages.Message("workbook.reports.account")
         ];
-        sheet.Range(1, 1, 1, headers.Length).Merge().Style.Font.Bold = true;
-        sheet.Cell(2, 1).Value = BackendMessages.Message("workbook.reports.monthly.summary",
-            monthly.Parties.Select(row => (row.Type, row.Customer)).Distinct().Count(), monthly.RegistryClients);
-        sheet.Range(2, 1, 2, headers.Length).Merge();
         for (var index = 0; index < headers.Length; index++)
-            sheet.Cell(3, index + 1).Value = headers[index];
-        sheet.Range(3, 1, 3, headers.Length).Style.Font.Bold = true;
-        for (var index = 0; index < monthly.Parties.Count; index++)
+            sheet.Cell(1, index + 1).Value = headers[index];
+        var header = sheet.Range(1, 1, 1, headers.Length);
+        header.Style.Font.Bold = true;
+        header.Style.Alignment.WrapText = true;
+        header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        sheet.Row(1).Height = 32;
+        sheet.Column(1).Width = 14;
+        for (var column = 2; column <= wcvColumn; column++)
+            sheet.Column(column).Width = 21;
+        sheet.Column(wcvColumn + 1).Width = 18;
+        sheet.Column(wcvColumn + 2).Width = 25;
+        sheet.Column(wcvColumn + 3).Width = 36;
+        sheet.Column(wcvColumn + 4).Width = 20;
+        for (var index = 0; index < snapshot.Parties.Count; index++)
         {
-            var item = monthly.Parties[index];
-            var row = index + 4;
-            sheet.Cell(row, 1).Value = monthly.Date;
-            sheet.Cell(row, 2).Value = BackendMessages.Message(item.Type == "FL" ? "workbook.reports.physical" : "workbook.reports.legal");
-            sheet.Cell(row, 3).Value = item.Customer;
-            sheet.Cell(row, 4).Value = item.Name;
-            sheet.Cell(row, 5).Value = item.Party;
-            for (var metric = 0; metric < item.Amounts.Length; metric++)
-                sheet.Cell(row, metric + 6).Value = item.Amounts[metric];
-            if (item.Wcv is { } wcv) sheet.Cell(row, headers.Length).Value = wcv;
+            var item = snapshot.Parties[index];
+            var row = index + 2;
+            sheet.Cell(row, 1).Value = snapshot.Date;
+            for (var metric = 0; metric < InternalMonthlyMetrics.Length; metric++)
+                sheet.Cell(row, metric + 2).Value = item.Amounts[metric];
+            if (item.Wcv is { } wcv) sheet.Cell(row, wcvColumn).Value = wcv;
+            sheet.Cell(row, wcvColumn + 1).Value = BackendMessages.Message(item.Type == "FL" ? "workbook.reports.physical" : "workbook.reports.legal");
+            sheet.Cell(row, wcvColumn + 2).Value = item.Customer;
+            sheet.Cell(row, wcvColumn + 3).Value = item.Name;
+            sheet.Cell(row, wcvColumn + 4).Value = item.Party;
         }
-        if (monthly.Parties.Count > 0)
+        if (snapshot.Parties.Count > 0)
         {
-            sheet.Range(4, 1, monthly.Parties.Count + 3, 1).Style.DateFormat.Format = "dd.MM.yyyy.";
-            sheet.Range(4, 6, monthly.Parties.Count + 3, headers.Length).Style.NumberFormat.Format = "#,##0.00";
-            sheet.Range(3, 1, monthly.Parties.Count + 3, headers.Length).SetAutoFilter();
+            var lastRow = snapshot.Parties.Count + 1;
+            sheet.Range(2, 1, lastRow, 1).Style.DateFormat.Format = "dd.mm.yyyy.";
+            sheet.Range(2, 2, lastRow, wcvColumn).Style.NumberFormat.Format = "#,##0.00";
+            sheet.Range(1, 1, lastRow, headers.Length).SetAutoFilter();
         }
-        sheet.Columns(1, headers.Length).AdjustToContents();
-        sheet.SheetView.FreezeRows(3);
+        sheet.SheetView.FreezeRows(1);
         using var output = new MemoryStream();
         workbook.SaveAs(output);
         return output.ToArray();
