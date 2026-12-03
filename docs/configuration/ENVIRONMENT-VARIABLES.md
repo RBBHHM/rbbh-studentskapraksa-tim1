@@ -108,3 +108,12 @@ Za interni mjesečni export postavi `FinanceMonthly__InternalByParty=true`. Za o
 Excel prikazuje finansijske kolone iz mapiranja V2 ISPRAVNO, identifikaciju klijenta, partiju i WCV. Za vanbilansne kolone primjenjuje izuzetak `720`. WCV je s posljednjeg presjeka po klijentu i partiji do kraja mjeseca. Nedostajući finansijski iznosi, FBA klasifikacija na vanbilansnom redu ili partija za uključenu stavku zaustavljaju generisanje.
 
 Za pregled i generisanje potrebne su dozvole za izvještaje i pregled fizičkih i pravnih lica. Sačuvani izvještaji s ranijim izvorom podataka i dalje koriste njihov Excel format. Interni mjesečni izvještaj i predložak za dostavu FBA koriste različite rasporede i formule.
+
+### FBA mjesečni Excel
+
+Na stranici **Izvještaji** odaberi godinu i mjesec i klikni **FBA Excel**. Fajl se sačuva kao poseban mjesečni izvještaj i može se ponovo preuzeti iz arhive. Generisanje i preuzimanje zahtijevaju dozvole za izvještaje i pregled fizičkih i pravnih lica.
+
+- Koristi postojeću konfiguraciju `FinanceMonthly` s odobrenim FinRep presjekom i BAM valutom. Konekcija mora moći čitati i `defaults.dbo.KasnjenjaPL_Dnevna`.
+- DPD je najveći `Dani` za fizička, odnosno najveći `DaniPrag` za pravna lica, na tačan datum kraja mjeseca. Ako za konkretno lice nedostaje vrijednost, DPD ostaje prazan. Ako nedostaje cijeli presjek, generisanje se zaustavlja.
+- ID / FBA se preuzima iz registra i prikazuje samo za nerezidente. Ako nerezident nema matični broj odnosno JMBG koji se može koristiti za finansijski izvor, vlasnik podataka treba konfigurirati potvrđenu vezu u `FinanceFba:NonResidentFinancialKeys:FL:<FBA-ID>` ili `FinanceFba:NonResidentFinancialKeys:PL:<FBA-ID>`. Vrijednost je ključ prepoznat u FinRepu i DPD izvoru. Klijentske veze pripadaju zaštićenoj konfiguraciji, izvan repozitorija. Bez potvrđene veze generisanje se zaustavlja.
+- Oznake koje registar pravnih lica ne vodi ostaju prazne. UIKR koristi bruto komponente iz potvrđenog mjesečnog izvora.
