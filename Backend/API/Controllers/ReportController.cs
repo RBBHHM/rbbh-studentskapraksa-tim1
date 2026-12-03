@@ -72,7 +72,7 @@ public class ReportController : ControllerBase
     [ProducesResponseType(typeof(ReportDTO), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GenerateMonthlyReport(int year, int month)
+    public async Task<IActionResult> GenerateMonthlyReport(int year, int month, [FromQuery] string? format = null)
     {
         if (month < 1 || month > 12)
             return BadRequest(new { errors = new[] { new { field = "month", message = BackendMessages.Message("errors.report.month.range") } } });
@@ -81,7 +81,12 @@ public class ReportController : ControllerBase
             return BadRequest(new { errors = new[] { new { field = "year", message = BackendMessages.Message("errors.report.year.invalid") } } });
 
         var currentUser = CurrentUser();
-        var report = await _reportService.GenerateMonthlyReportAsync(year, month, currentUser);
+        if (format is not null && !string.Equals(format, "fba", StringComparison.OrdinalIgnoreCase))
+            return BadRequest();
+
+        var report = format is null
+            ? await _reportService.GenerateMonthlyReportAsync(year, month, currentUser)
+            : await _reportService.GenerateFbaMonthlyAsync(year, month, currentUser);
 
         return CreatedAtAction(nameof(GetMonthlyReports), report);
     }
