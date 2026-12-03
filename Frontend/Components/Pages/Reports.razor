@@ -150,7 +150,7 @@ else { <div role="status">@T["state.loading"]</div> }
         catch (RegistryApiException exception)
         {
             _actionError = exception.StatusCode is null || (int)exception.StatusCode >= 500 ? "reports.generation-unknown" : exception.MessageKey;
-            if (exception.StatusCode == HttpStatusCode.Forbidden) _canGenerate = false;
+            if (!fba && exception.StatusCode == HttpStatusCode.Forbidden) _canGenerate = false;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _busy = false; }
