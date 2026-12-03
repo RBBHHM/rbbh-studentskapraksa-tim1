@@ -89,16 +89,14 @@ subject-link backfill approval, trusted CA chains and mail delivery verification
 Do not enable first-link fallback or relax validation to bypass those checks.
 Deployment prerequisites remain in [production readiness](../PRODUCTION-READINESS.md).
 
-### Testni DataHub list u dnevnom Excelu
+### Dnevni DataHub izvještaj
 
 | Varijabla | Namjena |
 | --- | --- |
-| `FinanceDailyPreview__Enabled` | Postavi na `true` u testnom okruženju da se dodatni list spremi prilikom generisanja novog dnevnog izvještaja. |
-| `FinanceDailyPreview__ReportDate` | Datum stanja u formatu `yyyy-MM-dd`, npr. `2026-12-02`. |
-| `FinanceMonthly__ConnectionString`, `FinanceMonthly__Currency` | DataHub konekcija s pravom čitanja nad `glava.dbo.analitika`, `kontplan` i `alokacijaKolaterala_M`, uz valutu `BAM`. |
+| `FinanceDaily__Enabled` | Uključuje obračun iz DataHuba u redovnom dnevnom izvještaju. Bez ove postavke ostaje dostupan postojeći pregled lokalnih limita. |
+| `FinanceDaily__ReportDate` | Potvrđeni datum stanja u formatu `yyyy-MM-dd`. Upisuje se u izvještaj i određuje granicu knjiženja. |
+| `FinanceMonthly__ConnectionString`, `FinanceMonthly__Currency` | Postojeća DataHub konekcija s pravom čitanja nad `glava.dbo.analitika`, `kontplan` i `alokacijaKolaterala_M`, uz valutu `BAM`. |
 
-List **DataHub - testni obračun** koristi aktivne klijente iz registra i prikazuje bilans, vanbilans i WCV po partiji. Za generisanje i preuzimanje lista korisnik mora imati i prava pregleda fizičkih i pravnih lica. Sažetak izvještaja i prvi list prikazuju lokalne limite. Datum stanja DataHuba je naveden na testnom listu.
+Dnevni obračun koristi aktivna, verifikovana lica s važećim periodom povezanosti i povezuje matični broj pravnog lica ili JMBG fizičkog lica s analitikom. Evidencija bez potvrđenog ključa za povezivanje zaustavlja generisanje. Za generisanje i preuzimanje DataHub izvještaja potrebna su postojeća prava pregleda fizičkih i pravnih lica uz prava za izvještaje.
 
-Po datumima valute se uključuju knjiženja zaključno s datumom stanja. Vanbilans koristi pozicije iz mapiranja za mjesečni FinRep i iznose iz analitike. WCV je zbir `WCV_Hfx` s posljednjeg dostupnog presjeka po klijentu i partiji. Ako presjek nije pronađen, ćelija ostaje prazna. Broj klijenata s obračunom prikazuje se uz broj aktivnih klijenata, jer neke klijente nije moguće spojiti ili nemaju odgovarajuća knjiženja.
-
-Dnevni SQL za provjeru izvora nalazi se u [FBA-DNEVNI-OBRACUN-PREVIEW.sql](FBA-DNEVNI-OBRACUN-PREVIEW.sql).
+Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke se prikazuju po partiji, a ukupna izloženost je zbir bilansa i vanbilansa. WCV koristi posljednji presjek do izvještajnog datuma. Prazna ćelija označava da presjek kolaterala za partiju nije pronađen. Status prekoračenja koristi jednoznačne lokalne limite u BAM-u i ukupnu izloženost po pravnom licu.
