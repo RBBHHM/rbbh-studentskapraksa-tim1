@@ -1,12 +1,20 @@
 -- Poređenje historijske analitike s mjesečnom klasifikacijom 720.
--- Uzima do tri nenulta primjera po odabranoj FinRep poziciji.
+-- Uzima do tri nenulta primjera po svakoj poziciji iz VB_Ukupno.
+-- Pozicija bez primjera s potpunim ključem dobija nalaz s brojem 0.
 -- Rezultat prikazuje zbirne brojeve bez klijentskih identifikatora i salda.
 USE glava;
 SET LOCK_TIMEOUT 5000;
 
 DECLARE @DatumIzvjestaja date = '20261031';
 
-;WITH Arhiva AS (
+;WITH Pozicije AS (
+    SELECT finrep_bs
+    FROM (VALUES
+        ('4010100'), ('4010101'), ('4010102'), ('4010103'),
+        ('4010104'), ('4010105'), ('4010106'), ('4010109')
+    ) AS v(finrep_bs)
+),
+Arhiva AS (
     SELECT
         NULLIF(TRIM(CONVERT(varchar(128), Maticni_broj)) COLLATE DATABASE_DEFAULT, '') AS matbroj,
         NULLIF(TRIM(CONVERT(varchar(128), Partija)) COLLATE DATABASE_DEFAULT, '') AS partija,
@@ -15,7 +23,7 @@ DECLARE @DatumIzvjestaja date = '20261031';
         NULLIF(TRIM(CONVERT(varchar(32), FBA_BS)), '') AS fba_bs,
         TRY_CONVERT(decimal(38,12), saldo) AS iznos
     FROM FinRep_db.MonthlyHistory.Bilans_Stanja_Mjesecni_20261031
-    WHERE Finrep_BS IN ('4010103', '4010106')
+    WHERE Finrep_BS IN (SELECT finrep_bs FROM Pozicije)
 ),
 PoPartiji AS (
     SELECT
@@ -58,11 +66,12 @@ Nalazi AS (
 )
 SELECT
     @DatumIzvjestaja AS datum_presjeka,
-    finrep_bs,
-    nalaz,
-    COUNT_BIG(*) AS broj_uzoraka
-FROM Nalazi
-GROUP BY finrep_bs, nalaz
-ORDER BY finrep_bs, nalaz;
+    p.finrep_bs,
+    COALESCE(n.nalaz, N'Nema odgovarajućeg uzorka') AS nalaz,
+    COUNT_BIG(n.finrep_bs) AS broj_uzoraka
+FROM Pozicije AS p
+LEFT JOIN Nalazi AS n ON n.finrep_bs = p.finrep_bs
+GROUP BY p.finrep_bs, n.nalaz
+ORDER BY p.finrep_bs, nalaz;
 
 SET LOCK_TIMEOUT -1;
