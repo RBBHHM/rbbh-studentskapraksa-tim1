@@ -12,6 +12,8 @@ public interface IReportsApi
     Task<ReportArchive> ListAsync(ReportKind kind, int page = 1, CancellationToken token = default);
     Task<ReportEntry> GenerateDailyAsync(CancellationToken token = default);
     Task<ReportEntry> GenerateMonthlyAsync(int year, int month, CancellationToken token = default);
+    Task<ReportEntry> GenerateFbaMonthlyAsync(int year, int month, CancellationToken token = default) =>
+        Task.FromException<ReportEntry>(new RegistryApiException());
     Task<RbiApiFile> DownloadAsync(long id, CancellationToken token = default);
     Task<RbiApiFile> ExportAllAsync(CancellationToken token = default);
     Task<RbiApiFile> ExportClientAsync(string identifier, CancellationToken token = default);
@@ -26,11 +28,17 @@ public sealed class ReportsApi(IRbiApiFileTransport transport) : IReportsApi
     }
     public async Task<ReportEntry> GenerateDailyAsync(CancellationToken token = default) =>
         Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, "api/reports/daily", cancellationToken: token), token);
-    public async Task<ReportEntry> GenerateMonthlyAsync(int year, int month, CancellationToken token = default)
+    public Task<ReportEntry> GenerateMonthlyAsync(int year, int month, CancellationToken token = default) =>
+        GenerateMonthlyReportAsync(year, month, false, token);
+    public Task<ReportEntry> GenerateFbaMonthlyAsync(int year, int month, CancellationToken token = default) =>
+        GenerateMonthlyReportAsync(year, month, true, token);
+    private async Task<ReportEntry> GenerateMonthlyReportAsync(int year, int month, bool fba, CancellationToken token)
     {
         if (year < 2000 || year > DateTime.UtcNow.Year) throw new ArgumentOutOfRangeException(nameof(year));
         if (month is < 1 or > 12) throw new ArgumentOutOfRangeException(nameof(month));
-        return Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, $"api/reports/monthly/{year}/{month}", cancellationToken: token), token);
+        var path = $"api/reports/monthly/{year}/{month}";
+        if (fba) path += "?format=fba";
+        return Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, path, cancellationToken: token), token);
     }
     public async Task<RbiApiFile> DownloadAsync(long id, CancellationToken token = default) =>
         Value(await transport.DownloadAsync($"api/reports/export/generated/{id:D}", cancellationToken: token), token);
