@@ -824,6 +824,8 @@
     "errors.verification-provenance-required": "Verifizierung nicht möglich, da die ursprüngliche erstellende Person des Eintrags nicht zuverlässig festgestellt werden kann. Wenden Sie sich an einen Administrator.",
     "reports.generate-fba": "FBA-Excel erstellen",
     "reports.fba-period-title": "Berichtszeitraum für die FBA-Excel-Datei",
+    "errors.finance.period.not.configured": "Für den ausgewählten Monat ist kein FinRep-Datenstand eingerichtet.",
+    "reports.fba-configured-periods": "Für die FBA-Excel-Datei eingerichtete Monate (Jahr-Monat): {0}.",
     "errors.finance.source.not.configured": "Die FinRep-Datenquelle für die FBA-Excel-Datei ist nicht eingerichtet. Wenden Sie sich an die Anwendungsadministration.",
     "reports.source.fba": "FinRep · FBA",
     "guide.reports.point6": "Wählen Sie für einen Monatsbericht Jahr und Monat aus. Für eine FBA-Datei wählen Sie „FBA-Excel erstellen“. Prüfen Sie vor dem Download Datum und Datenquelle im Archiv.",

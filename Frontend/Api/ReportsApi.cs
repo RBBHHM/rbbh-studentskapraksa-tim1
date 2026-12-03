@@ -7,11 +7,14 @@ public enum ReportKind { Daily, Monthly }
 public sealed record ReportEntry(long Id, string ReportType, DateTime ReportDate, int TotalClients,
     int ClientsWithBreachedLimit, decimal TotalExposure, string CreatedBy, DateTime CreatedAt, string? DataSource = null, bool IsAuthoritative = false);
 public sealed record ReportArchive(IReadOnlyList<ReportEntry> Items, int Total, int Page, int PageSize);
+public sealed record FbaReportPeriods(bool Configured, IReadOnlyList<string> Periods);
 public interface IReportsApi
 {
     Task<ReportArchive> ListAsync(ReportKind kind, int page = 1, CancellationToken token = default);
     Task<ReportEntry> GenerateDailyAsync(CancellationToken token = default);
     Task<ReportEntry> GenerateMonthlyAsync(int year, int month, CancellationToken token = default);
+    Task<FbaReportPeriods> ListFbaPeriodsAsync(CancellationToken token = default) =>
+        Task.FromException<FbaReportPeriods>(new RegistryApiException());
     Task<ReportEntry> GenerateFbaMonthlyAsync(int year, int month, CancellationToken token = default) =>
         Task.FromException<ReportEntry>(new RegistryApiException());
     Task<RbiApiFile> DownloadAsync(long id, CancellationToken token = default);
@@ -26,6 +29,9 @@ public sealed class ReportsApi(IRbiApiFileTransport transport) : IReportsApi
         var path = kind switch { ReportKind.Daily => "daily", ReportKind.Monthly => "monthly", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
         return Value(await transport.GetAsync<ReportArchive>($"api/reports/{path}?page={page}&pageSize=100", token), token);
     }
+    public async Task<FbaReportPeriods> ListFbaPeriodsAsync(CancellationToken token = default) =>
+        Value(await transport.GetAsync<FbaReportPeriods>("api/reports/monthly/fba-periods", token), token);
+
     public async Task<ReportEntry> GenerateDailyAsync(CancellationToken token = default) =>
         Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, "api/reports/daily", cancellationToken: token), token);
     public Task<ReportEntry> GenerateMonthlyAsync(int year, int month, CancellationToken token = default) =>

@@ -29,11 +29,15 @@ else if (_authenticated)
     {
         <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_actionError]" Announcement="RbiAlertAnnouncement.Assertive" />
     }
-    @if (_canGenerate && !ValidFbaPeriod)
+    @if (_canGenerate && !_refreshing && FbaPeriodError is { } periodError)
     {
         <RbiAlert id="report-fba-period-help" Tone="RbiAlertTone.Warning" Title="@T["reports.fba-period-title"]"
                   Announcement="RbiAlertAnnouncement.Polite">
-            @T["errors.report.invalid.period"]
+            <div>@T[periodError]</div>
+            @if (_fbaPeriods is { Periods.Count: > 0 } available)
+            {
+                <div>@T.Format("reports.fba-configured-periods", string.Join(", ", available.Periods))</div>
+            }
         </RbiAlert>
     }
     <div class="registry-panel">
@@ -45,8 +49,8 @@ else if (_authenticated)
             <div class="registry-field"><label for="report-month">@T["reports.month"]</label>
             <input id="report-month" type="number" class="rbi-control rbi-input registry-number" min="1" max="12" step="1" @bind="_month" disabled="@(_busy || _refreshing)" /></div>
             <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true)"><RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-monthly"]</RbiButton>
-            <RbiButton Disabled="@(_busy || _refreshing || !ValidFbaPeriod)" OnClick="() => GenerateAsync(true, true)"
-                       Variant="RbiButtonVariant.Secondary" aria-describedby="@(!ValidFbaPeriod ? "report-fba-period-help" : null)">
+            <RbiButton Disabled="@(_busy || _refreshing || FbaPeriodError is not null)" OnClick="() => GenerateAsync(true, true)"
+                       Variant="RbiButtonVariant.Secondary" aria-describedby="@(FbaPeriodError is not null ? "report-fba-period-help" : null)">
                 <RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-fba"]
             </RbiButton>
         }
@@ -101,12 +105,19 @@ else { <div role="status">@T["state.loading"]</div> }
     private int DailyPages => Math.Max(1, (int)Math.Ceiling(_daily.Total / (double)Math.Max(1, _daily.PageSize)));
     private int MonthlyPages => Math.Max(1, (int)Math.Ceiling(_monthly.Total / (double)Math.Max(1, _monthly.PageSize)));
     private bool ValidPeriod => _year >= 2000 && _year <= DateTime.UtcNow.Year && _month is >= 1 and <= 12;
-    private bool ValidFbaPeriod
+    private FbaReportPeriods? _fbaPeriods;
+    private string? _fbaPeriodsError;
+    private string? FbaPeriodError
     {
         get
         {
             var today = DateTime.UtcNow.Date;
-            return ValidPeriod && (_year < today.Year || (_year == today.Year && _month < today.Month));
+            if (!ValidPeriod || (_year == today.Year && _month >= today.Month))
+                return "errors.report.invalid.period";
+            if (_fbaPeriodsError is not null) return _fbaPeriodsError;
+            if (_fbaPeriods is not { Configured: true }) return "errors.finance.source.not.configured";
+            return _fbaPeriods.Periods.Contains(FormattableString.Invariant($"{_year:D4}-{_month:D2}"), StringComparer.Ordinal)
+                ? null : "errors.finance.period.not.configured";
         }
     }
     private bool ValidIdentifier => ReportsApi.ValidIdentifier(_identifier);
@@ -134,7 +145,8 @@ else { <div role="status">@T["state.loading"]</div> }
             _canGenerate = profile.Permissions.Contains("KAPITAL_CREATE");
             var daily = Api.ListAsync(ReportKind.Daily, _dailyPage, _token);
             var monthly = Api.ListAsync(ReportKind.Monthly, _monthlyPage, _token);
-            await Task.WhenAll(daily, monthly); _daily = await daily; _monthly = await monthly;
+            var periods = _canGenerate ? LoadFbaPeriodsAsync() : Task.CompletedTask;
+            await Task.WhenAll(daily, monthly, periods); _daily = await daily; _monthly = await monthly;
             if (_dailyPage > DailyPages) { _dailyPage = DailyPages; _daily = await Api.ListAsync(ReportKind.Daily, _dailyPage, _token); }
             if (_monthlyPage > MonthlyPages) { _monthlyPage = MonthlyPages; _monthly = await Api.ListAsync(ReportKind.Monthly, _monthlyPage, _token); }
         }
@@ -142,6 +154,14 @@ else { <div role="status">@T["state.loading"]</div> }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _refreshing = false; }
     }
+    private async Task LoadFbaPeriodsAsync()
+    {
+        _fbaPeriods = null;
+        _fbaPeriodsError = null;
+        try { _fbaPeriods = await Api.ListFbaPeriodsAsync(_token); }
+        catch (RegistryApiException error) { _fbaPeriodsError = error.MessageKey; }
+    }
+
     private Task ChangeDailyAsync(int page) => ChangeReportPageAsync(ReportKind.Daily, page, DailyPages);
     private Task ChangeMonthlyAsync(int page) => ChangeReportPageAsync(ReportKind.Monthly, page, MonthlyPages);
 
@@ -164,7 +184,7 @@ else { <div role="status">@T["state.loading"]</div> }
     private async Task GenerateAsync(bool monthly, bool fba = false)
     {
         if (!_authenticated || !_canRead || !_canGenerate || _busy || _refreshing) return;
-        if (fba ? !ValidFbaPeriod : monthly && !ValidPeriod) return;
+        if (fba ? FbaPeriodError is not null : monthly && !ValidPeriod) return;
         _busy = true; _actionError = _notice = null;
         try
         {
@@ -186,7 +206,7 @@ else { <div role="status">@T["state.loading"]</div> }
     }
     private static string ReportErrorKey(RegistryApiException exception) => exception.Code switch
     {
-        "finance.source_not_configured" or "finance.source_unavailable" or "finance.incomplete_period" or "finance.registry_reconciliation"
+        "finance.source_not_configured" or "finance.period_not_configured" or "finance.source_unavailable" or "finance.incomplete_period" or "finance.registry_reconciliation"
             or "finance.ambiguous_customer" or "finance.capital_missing" or "report.invalid_period"
             or "report.amount_out_of_range" or "report.resource_limit" => "errors." + exception.Code.Replace('_', '.'),
         _ when exception.StatusCode is null || (int)exception.StatusCode >= 500 => "reports.generation-unknown",

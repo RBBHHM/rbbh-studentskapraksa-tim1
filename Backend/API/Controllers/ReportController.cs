@@ -6,6 +6,9 @@ using RBBH.ConnectedParties.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using System.Globalization;
+using Microsoft.Extensions.Options;
+using RBBH.ConnectedParties.BL.Services;
 using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.API.Controllers;
@@ -63,6 +66,25 @@ public class ReportController : ControllerBase
 
     // ── Mjesečni izvještaji ───────────────────────────────────────────────────
 
+    [HttpGet("monthly/fba-periods")]
+    [Authorize(Policy = ApplicationPolicies.ReportsGenerate)]
+    public IActionResult GetFbaPeriods([FromServices] IOptions<FinanceMonthlyOptions> finance)
+    {
+        var settings = finance.Value;
+        var today = DateTime.UtcNow.Date;
+        var currentMonth = new DateOnly(today.Year, today.Month, 1);
+        var periods = settings.IsConfigured
+            ? settings.MonthlyTables
+                .Where(entry => !string.IsNullOrWhiteSpace(entry.Value) &&
+                    DateOnly.TryParseExact(entry.Key + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) &&
+                    month.Year >= 2000 && month < currentMonth)
+                .Select(entry => entry.Key)
+                .OrderByDescending(period => period, StringComparer.Ordinal)
+                .ToArray()
+            : Array.Empty<string>();
+        return Ok(new { configured = settings.IsConfigured, periods });
+    }
+
     /// <summary>
     /// Kreira mjesečni izvještaj za zadani mjesec.
     /// </summary>
@@ -105,7 +127,8 @@ public class ReportController : ControllerBase
 
             return CreatedAtAction(nameof(GetMonthlyReports), report);
         }
-        catch (BusinessRuleException error) when (format is not null && error.Code == "finance.source_not_configured")
+        catch (BusinessRuleException error) when (error.Code is "finance.source_not_configured" or "finance.period_not_configured" ||
+                                                  (format is not null && error.Code.StartsWith("finance.", StringComparison.Ordinal)))
         {
             return StatusCode(error.Status, new ProblemDetails
             {

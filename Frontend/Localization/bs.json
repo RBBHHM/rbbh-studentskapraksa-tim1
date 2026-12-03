@@ -824,6 +824,8 @@
     "errors.verification-provenance-required": "Verifikacija nije moguća jer nije pouzdano poznato ko je kreirao ovaj zapis. Obratite se administratoru.",
     "reports.generate-fba": "Generiši FBA Excel",
     "reports.fba-period-title": "Izvještajni period za FBA Excel",
+    "errors.finance.period.not.configured": "Za odabrani mjesec nije podešen FinRep presjek.",
+    "reports.fba-configured-periods": "Mjeseci podešeni za FBA Excel (godina-mjesec): {0}.",
     "errors.finance.source.not.configured": "FinRep izvor za FBA Excel nije podešen. Obratite se administratoru aplikacije.",
     "reports.source.fba": "FinRep · FBA",
     "guide.reports.point6": "Za mjesečni izvještaj odaberite godinu i mjesec. Ako pripremate fajl za FBA, odaberite „Generiši FBA Excel“. Provjerite datum i izvor u arhivi prije preuzimanja.",

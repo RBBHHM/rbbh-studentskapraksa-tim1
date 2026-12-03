@@ -824,6 +824,8 @@
     "errors.verification-provenance-required": "Verification is unavailable because the original record creator cannot be verified. Contact an administrator.",
     "reports.generate-fba": "Generate FBA Excel",
     "reports.fba-period-title": "Reporting period for the FBA workbook",
+    "errors.finance.period.not.configured": "No FinRep snapshot is configured for the selected month.",
+    "reports.fba-configured-periods": "Months configured for the FBA workbook (year-month): {0}.",
     "errors.finance.source.not.configured": "The FinRep source for the FBA workbook is not configured. Contact the application administrator.",
     "reports.source.fba": "FinRep · FBA",
     "guide.reports.point6": "Select a year and month for a monthly report. For an FBA workbook, choose “Generate FBA Excel”. Check the date and source in the archive before downloading.",

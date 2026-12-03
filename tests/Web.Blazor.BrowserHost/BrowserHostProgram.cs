@@ -101,6 +101,7 @@ internal static partial class BrowserHostProgram
         builder.Services.AddOptions<BankReferenceOptions>().Bind(builder.Configuration.GetSection("BankReference"));
         builder.Services.AddSingleton<IBankReferenceSource>(new FixtureBankSource(database)); // test-only stand-in; the real source needs bank access
         builder.Services.AddOptions<FinanceMonthlyOptions>().Bind(builder.Configuration.GetSection("FinanceMonthly"));
+        builder.Services.PostConfigure<FinanceMonthlyOptions>(options => options.Enabled = false);
         builder.Services.AddScoped<IFinanceMonthlySource, SqlFinanceMonthlySource>();
         builder.Configuration["KeycloakSettings:Enabled"] = "false";
         builder.Services.AddHttpClient<KeycloakAdminService>().ConfigurePrimaryHttpMessageHandler(() => new NoIdentityNetwork());

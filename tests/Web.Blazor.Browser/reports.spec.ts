@@ -26,7 +26,7 @@ test("daily generation persists real snapshot and automatically downloads withou
   expect(state.records[0].totalClients).toBe(1); expect(state.records[0].clientsWithBreachedLimit).toBe(1); expect(state.records[0].totalExposure).toBe(125.5); expect(state.records[0].snapshotLength).toBeGreaterThan(20);
   await page.reload(); await interactive(page); await expect(page.getByRole("row", { name: /Dnevni/ })).toBeVisible();
 });
-test("FBA generation requires a completed month independently of internal monthly generation", async ({ page }) => {
+test("FBA reports require a completed month and a configured source while internal monthly reports remain available", async ({ page }) => {
   await open(page);
   const fba = page.getByRole("button", { name: "Generiši FBA Excel", exact: true });
   const internal = page.getByRole("button", { name: "Generiši mjesečni", exact: true });
@@ -41,8 +41,9 @@ test("FBA generation requires a completed month independently of internal monthl
   const month = page.getByLabel("Mjesec", { exact: true });
   await month.fill(String(previous.getUTCMonth() + 1));
   await month.blur();
-  await expect(fba).toBeEnabled();
-  await expect(help).toHaveCount(0);
+  await expect(fba).toBeDisabled();
+  await expect(internal).toBeEnabled();
+  await expect(help).toContainText("FinRep izvor za FBA Excel nije podešen.");
 });
 test("monthly generation respects actual backend year bounds and persists the selected period", async ({ page, request }) => {
   await open(page); await page.getByLabel("Godina", { exact: true }).fill("2000"); await page.getByLabel("Mjesec", { exact: true }).fill("12");

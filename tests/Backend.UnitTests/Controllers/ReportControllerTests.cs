@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using RBBH.ConnectedParties.BL.Services;
 using FluentAssertions;
 using RBBH.ConnectedParties.API.Controllers;
 using RBBH.ConnectedParties.BL.ServiceInterfaces;
@@ -135,6 +138,31 @@ namespace UnitTests.Controllers
             response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
             var problem = response.Value.Should().BeOfType<ProblemDetails>().Which;
             problem.Extensions["code"].Should().Be("finance.source_not_configured");
+        }
+
+        [Fact]
+        public void GetFbaPeriods_ReturnsOnlyCompletedConfiguredMonths()
+        {
+            var options = Options.Create(new FinanceMonthlyOptions
+            {
+                Enabled = true,
+                ConnectionString = "fixture",
+                Currency = "BAM",
+                MonthlyTables = new()
+                {
+                    ["2000-01"] = "dbo.FixtureJanuary",
+                    ["2000-02"] = "dbo.FixtureFebruary",
+                    ["2000-03"] = "",
+                    ["2099-01"] = "dbo.Future",
+                    ["invalid"] = "dbo.Invalid"
+                }
+            });
+            var controller = CreateController(new Mock<IReportService>(MockBehavior.Strict));
+
+            var result = controller.GetFbaPeriods(options).Should().BeOfType<OkObjectResult>().Which;
+            var body = JsonSerializer.SerializeToElement(result.Value);
+            body.GetProperty("configured").GetBoolean().Should().BeTrue();
+            body.GetProperty("periods").Deserialize<string[]>().Should().Equal("2000-02", "2000-01");
         }
 
         // ── Dnevni izvještaj ────────────────────────────────────────────────────

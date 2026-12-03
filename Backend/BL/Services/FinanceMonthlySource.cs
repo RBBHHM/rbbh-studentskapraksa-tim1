@@ -21,6 +21,8 @@ public sealed class FinanceMonthlyOptions
     public string FbaCodeColumn { get; set; } = "FBA_BS";
     // Source currency/conversion must be confirmed; the existing global capital model is BAM-only.
     public string Currency { get; set; } = "";
+
+    internal bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(ConnectionString) && Currency == "BAM";
 }
 public sealed record FinanceExposure(string CustomerKey, decimal BalanceExposure, decimal OffBalanceExposure)
 {
@@ -75,8 +77,10 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
     public async Task<IReadOnlyList<FinanceExposure>> Read(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct)
     {
         if (year is < 2000 or > 9999 || month is < 1 or > 12) throw new BusinessRuleException(400, "report.invalid_period");
-        if (!Enabled || string.IsNullOrWhiteSpace(Settings.ConnectionString) || Settings.Currency != "BAM" ||
-            !Settings.MonthlyTables.TryGetValue($"{year:D4}-{month:D2}", out var configuredTable)) throw Unavailable();
+        if (!Settings.IsConfigured)
+            throw new BusinessRuleException(503, "finance.source_not_configured");
+        if (!Settings.MonthlyTables.TryGetValue($"{year:D4}-{month:D2}", out var configuredTable) || string.IsNullOrWhiteSpace(configuredTable))
+            throw new BusinessRuleException(409, "finance.period_not_configured");
         var table = Identifier(configuredTable); var key = Identifier(Settings.CustomerKeyColumn);
         var raw = !string.IsNullOrWhiteSpace(Settings.AmountColumn);
         if (customers.Count > 20_000 || customers.Any(customer => string.IsNullOrWhiteSpace(customer) || customer.Length > 50 || customer.Any(character => character is < '0' or > '9')))
