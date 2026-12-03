@@ -53,7 +53,7 @@ public sealed class ReportsApi(IRbiApiFileTransport transport) : IReportsApi
     private static T Value<T>(RbiApiResult<T> result, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode);
+        if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode, result.Error?.Code);
         return result.Value;
     }
 }
