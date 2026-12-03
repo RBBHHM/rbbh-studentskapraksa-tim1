@@ -37,11 +37,11 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
 {
     // RBBHDT-427, '30 09 2026 registar maticni brojevi', row 121.
     // K + P - I: financial assets excluding investments, plus other non-financial assets.
-    private const string BalanceCodes =
+    internal const string BalanceCodes =
         "'1020100','1020101','1020102','1020108','1020105','1020104','1020106','1020110','1020204'," +
         "'1010100','1010200','1010202','1010204','1010300','1010400','1030100','1030101'," +
         "'1010206','1010302','1020200','1020201','1020300','1030200','1020202','1020400','1120100','1120102'";
-    private const string OffBalanceCodes = "'4010100','4010101','4010102','4010104','4010109','4010103','4010105','4010106'";
+    internal const string OffBalanceCodes = "'4010100','4010101','4010102','4010104','4010109','4010103','4010105','4010106'";
 
     private FinanceMonthlyOptions Settings => options.Value;
     public bool Enabled => Settings.Enabled;
