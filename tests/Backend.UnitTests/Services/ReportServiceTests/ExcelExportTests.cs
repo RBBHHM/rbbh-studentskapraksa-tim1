@@ -8,6 +8,10 @@ using RBBH.ConnectedParties.DL.Persistence;
 using RBBH.ConnectedParties.Exceptions;
 using LegalEntityEntity = RBBH.ConnectedParties.DL.Entities.LegalEntity.LegalEntity;
 using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using System.Security.Claims;
+using RBBH.ConnectedParties.Helpers.Constants;
 using Moq;
 using UnitTests.Mocks.DB;
 
@@ -64,6 +68,51 @@ namespace UnitTests.Services.ReportServiceTests
             Assert.Equal(23m, sheet.Cell("J4").GetValue<decimal>());
             finance.Verify(source => source.Read(2026, 9, It.IsAny<IReadOnlyCollection<string>>(),
                 It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task DailyFinanceExportUsesSavedPartyAmountsAndChecksRegistryPermissions()
+        {
+            using var db = InMemoryContextFactory.Create();
+            var report = new Report
+            {
+                ReportType = "DAILY",
+                ReportDate = new DateTime(2026, 12, 2),
+                DataSource = "finance.daily.analitika",
+                DataSnapshot = """
+                    {
+                      "Date": "2026-12-02T00:00:00",
+                      "RegistryClients": 1,
+                      "Parties": [
+                        { "Type": "PL", "Customer": "0000123", "Name": "Finance fixture", "Party": "0000042", "Balance": 107, "OffBalance": 23, "Wcv": 12 },
+                        { "Type": "PL", "Customer": "0000123", "Name": "Finance fixture", "Party": "0000043", "Balance": 17, "OffBalance": 3, "Wcv": null }
+                      ]
+                    }
+                    """
+            };
+            db.Reports.Add(report);
+            await db.SaveChangesAsync();
+
+            var actor = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+            var authorization = new Mock<IAuthorizationService>();
+            authorization.Setup(service => service.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), null,
+                ApplicationPolicies.LegalPersonsRead)).ReturnsAsync(AuthorizationResult.Success());
+            authorization.Setup(service => service.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), null,
+                ApplicationPolicies.PhysicalPersonsRead)).ReturnsAsync(AuthorizationResult.Failed());
+            var service = new ReportService(db, Mock.Of<ILogger<ReportService>>(), actor, authorization: authorization.Object);
+
+            await Assert.ThrowsAsync<BusinessRuleException>(() => service.ExportGeneratedReportAsync(report.Id));
+            authorization.Setup(service => service.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), null,
+                ApplicationPolicies.PhysicalPersonsRead)).ReturnsAsync(AuthorizationResult.Success());
+
+            using var stream = new MemoryStream(await service.ExportGeneratedReportAsync(report.Id));
+            using var workbook = new XLWorkbook(stream);
+            var sheet = workbook.Worksheet("Dnevni izvještaj");
+            Assert.Equal("0000123", sheet.Cell("B4").GetString());
+            Assert.Equal("0000042", sheet.Cell("D4").GetString());
+            Assert.Equal(130m, sheet.Cell("G4").GetValue<decimal>());
+            Assert.Equal(12m, sheet.Cell("H4").GetValue<decimal>());
+            Assert.True(sheet.Cell("H5").IsEmpty());
         }
 
         private const int HeaderRow = 1;
