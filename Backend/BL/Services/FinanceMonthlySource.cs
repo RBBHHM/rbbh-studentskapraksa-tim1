@@ -86,8 +86,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         {
             try
             {
-                var options = new SqlConnectionStringBuilder(Settings.ConnectionString) { ConnectTimeout = 5 };
-                await using var connection = new SqlConnection(options.ConnectionString);
+                var connectionOptions = new SqlConnectionStringBuilder(Settings.ConnectionString) { ConnectTimeout = 5 };
+                await using var connection = new SqlConnection(connectionOptions.ConnectionString);
                 await connection.OpenAsync(ct);
                 await using var command = connection.CreateCommand();
                 command.CommandTimeout = 10;
