@@ -1,52 +1,27 @@
 -- Prototip internog dnevnog obračuna po partiji.
 -- Zadani način sam bira do tri pravna lica s testiranog dnevnog presjeka
 -- i prikazuje zbir bez identifikatora. Presjek služi samo za izbor uzorka.
--- Za provjeru odabranih klijenata može se unijeti njihova lista kao JSON.
--- Tip PL koristi analitika.matbroj, a FL koristi analitika.jmbg.
--- Primjer strukture: [{"tip":"PL","kljuc":"0000000"},{"tip":"FL","kljuc":"0000000000000"}]
 USE glava;
 SET LOCK_TIMEOUT 5000;
 
 DECLARE @DatumIzvjestaja date = '20261202';
 DECLARE @DatumUzoraka date = '20261203';
-DECLARE @KlijentiJson nvarchar(max) = NULL;
-
-IF @KlijentiJson IS NOT NULL AND (ISJSON(@KlijentiJson) <> 1 OR LEFT(LTRIM(@KlijentiJson), 1) <> '[')
-    THROW 50001, 'Lista klijenata mora biti ispravan JSON.', 1;
 
 DECLARE @Klijenti TABLE (tip varchar(2), kljuc varchar(50), PRIMARY KEY (tip, kljuc));
 
-IF @KlijentiJson IS NULL
-BEGIN
-    INSERT INTO @Klijenti (tip, kljuc)
-    SELECT TOP (3) 'PL', TRIM(s.matbroj)
-    FROM dbo.analstanja AS s
-    WHERE s.datumP >= @DatumUzoraka
-      AND s.datumP < DATEADD(day, 1, @DatumUzoraka)
-      AND NULLIF(TRIM(s.matbroj), '') IS NOT NULL
-      AND s.sdin <> 0
-      AND EXISTS (
-          SELECT 1 FROM dbo.kontplan AS k
-          WHERE k.konto = s.konto AND k.Finrep_BS = '4010105'
-      )
-    GROUP BY TRIM(s.matbroj)
-    ORDER BY TRIM(s.matbroj);
-END
-ELSE
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM OPENJSON(@KlijentiJson)
-        WITH (tip nvarchar(100) '$.tip', kljuc nvarchar(4000) '$.kljuc')
-        WHERE tip IS NULL OR tip NOT IN ('PL', 'FL') OR kljuc IS NULL
-           OR LEN(TRIM(kljuc)) NOT BETWEEN 1 AND 50 OR TRIM(kljuc) LIKE '%[^0-9]%'
-    )
-        THROW 50002, 'Svaki klijent mora imati tip PL ili FL i numerički ključ u navodnicima.', 1;
-
-    INSERT INTO @Klijenti (tip, kljuc)
-    SELECT DISTINCT tip, TRIM(kljuc)
-    FROM OPENJSON(@KlijentiJson)
-    WITH (tip nvarchar(100) '$.tip', kljuc nvarchar(4000) '$.kljuc');
-END;
+INSERT INTO @Klijenti (tip, kljuc)
+SELECT TOP (3) 'PL', TRIM(s.matbroj)
+FROM dbo.analstanja AS s
+WHERE s.datumP >= @DatumUzoraka
+  AND s.datumP < DATEADD(day, 1, @DatumUzoraka)
+  AND NULLIF(TRIM(s.matbroj), '') IS NOT NULL
+  AND s.sdin <> 0
+  AND EXISTS (
+      SELECT 1 FROM dbo.kontplan AS k
+      WHERE k.konto = s.konto AND k.Finrep_BS = '4010105'
+  )
+GROUP BY TRIM(s.matbroj)
+ORDER BY TRIM(s.matbroj);
 
 ;WITH Pozicije AS (
     -- Dvije komponente iz odobrenog mjesečnog mapiranja.
@@ -100,19 +75,15 @@ PoPartiji AS (
     FROM Knjizenja AS a
     JOIN Konta AS k ON k.konto = a.konto
     GROUP BY a.tip, a.kljuc, NULLIF(TRIM(a.partija), '')
-),
-Rezultat AS (
-    SELECT p.partija, p.bilans, p.vanbilans, p.nejasna_knjizenja
-    FROM PoPartiji AS p
 )
 SELECT
     @DatumIzvjestaja AS datum_izvjestaja,
-    COUNT_BIG(*) AS odabrani_klijenti,
-    (SELECT COUNT_BIG(*) FROM Rezultat WHERE partija IS NOT NULL) AS broj_partija,
-    (SELECT COUNT_BIG(*) FROM Rezultat WHERE partija IS NULL) AS grupe_bez_partije,
-    (SELECT COALESCE(SUM(nejasna_knjizenja), 0) FROM Rezultat) AS knjizenja_s_nejasnim_kontom,
-    (SELECT SUM(bilans) FROM Rezultat WHERE partija IS NOT NULL) AS testni_zbir_bilansa,
-    (SELECT SUM(vanbilans) FROM Rezultat WHERE partija IS NOT NULL) AS testni_zbir_vanbilansa
-FROM @Klijenti;
+    (SELECT COUNT_BIG(*) FROM @Klijenti) AS odabrani_klijenti,
+    COUNT_BIG(partija) AS broj_partija,
+    COUNT_BIG(CASE WHEN partija IS NULL THEN 1 END) AS grupe_bez_partije,
+    COALESCE(SUM(nejasna_knjizenja), 0) AS knjizenja_s_nejasnim_kontom,
+    SUM(CASE WHEN partija IS NOT NULL THEN bilans END) AS testni_zbir_bilansa,
+    SUM(CASE WHEN partija IS NOT NULL THEN vanbilans END) AS testni_zbir_vanbilansa
+FROM PoPartiji;
 
 SET LOCK_TIMEOUT -1;
