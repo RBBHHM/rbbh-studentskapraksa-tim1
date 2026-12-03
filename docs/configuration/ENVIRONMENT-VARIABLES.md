@@ -100,3 +100,11 @@ Deployment prerequisites remain in [production readiness](../PRODUCTION-READINES
 Dnevni obračun koristi aktivna, verifikovana lica s važećim periodom povezanosti i povezuje matični broj pravnog lica ili JMBG fizičkog lica s analitikom. Evidencija bez potvrđenog ključa za povezivanje zaustavlja generisanje. Za generisanje i preuzimanje DataHub izvještaja potrebna su postojeća prava pregleda fizičkih i pravnih lica uz prava za izvještaje.
 
 Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke se prikazuju po partiji, a ukupna izloženost je zbir bilansa i vanbilansa. WCV koristi posljednji presjek do izvještajnog datuma. Prazna ćelija označava da presjek kolaterala za partiju nije pronađen. Status prekoračenja koristi jednoznačne lokalne limite u BAM-u i ukupnu izloženost po pravnom licu.
+
+### Interni mjesečni izvještaj po partiji
+
+Za interni mjesečni export postavi `FinanceMonthly__InternalByParty=true`. Za odabrani mjesec konfiguriraj tačnu tabelu iz `FinanceMonthly:MonthlyTables`. Ovaj obračun čita sirovu mjesečnu arhivu s kolonama `Maticni_broj`, `Partija`, `Finrep_BS`, `FBA_BS` i `saldo`. Koristi istu DataHub konekciju i potvrđenu valutu `BAM`. Datum izvještaja je posljednji dan odabranog mjeseca.
+
+Excel prikazuje finansijske kolone iz mapiranja V2 ISPRAVNO, identifikaciju klijenta, partiju i WCV. Za vanbilansne kolone primjenjuje izuzetak `720`. WCV je s posljednjeg presjeka po klijentu i partiji do kraja mjeseca. Nedostajući finansijski iznosi, FBA klasifikacija na vanbilansnom redu ili partija za uključenu stavku zaustavljaju generisanje.
+
+Za pregled i generisanje potrebne su dozvole za izvještaje i pregled fizičkih i pravnih lica. Sačuvani izvještaji s ranijim izvorom podataka i dalje koriste njihov Excel format. Interni mjesečni izvještaj i predložak za dostavu FBA koriste različite rasporede i formule.
