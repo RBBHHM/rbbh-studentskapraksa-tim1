@@ -30,6 +30,7 @@ else if (_authenticated)
             <div class="registry-field"><label for="report-month">@T["reports.month"]</label>
             <input id="report-month" type="number" class="rbi-control rbi-input registry-number" min="1" max="12" step="1" @bind="_month" disabled="@(_busy || _refreshing)" /></div>
             <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true)"><RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-monthly"]</RbiButton>
+            <RbiButton Disabled="@(_busy || _refreshing || !ValidPeriod)" OnClick="() => GenerateAsync(true, true)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.FileText" />FBA Excel</RbiButton>
         }
         <RbiButton Disabled="@(_busy || _refreshing)" OnClick="ExportAllAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.all-clients"]</RbiButton>
         <div class="registry-field registry-field--grow"><label for="report-identifier">@T["reports.identifier"]</label>
@@ -86,7 +87,8 @@ else { <div role="status">@T["state.loading"]</div> }
     // The origin flag says where the numbers came from; it is not a statement that the report was reconciled with the bank.
     private string SourceLabel(ReportEntry report) => report.DataSource switch
     {
-        "finance.monthlyhistory" => T["reports.source.finance"],
+        "finance.monthly.fba" => "FBA",
+        "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" => T["reports.source.finance"],
         "local.clientlimits" => T["reports.source.local"],
         _ => T["reports.source.unknown"]
     };
@@ -131,13 +133,15 @@ else { <div role="status">@T["state.loading"]</div> }
         finally { _refreshing = false; }
     }
 
-    private async Task GenerateAsync(bool monthly)
+    private async Task GenerateAsync(bool monthly, bool fba = false)
     {
         if (!_authenticated || !_canRead || !_canGenerate || _busy || _refreshing || (monthly && !ValidPeriod)) return;
         _busy = true; _actionError = _notice = null;
         try
         {
-            var report = monthly ? await Api.GenerateMonthlyAsync(_year, _month, _token) : await Api.GenerateDailyAsync(_token);
+            var report = fba
+                ? await Api.GenerateFbaMonthlyAsync(_year, _month, _token)
+                : monthly ? await Api.GenerateMonthlyAsync(_year, _month, _token) : await Api.GenerateDailyAsync(_token);
             _notice = "reports.generated"; await LoadAsync();
             try { await Files.DownloadAsync(await Api.DownloadAsync(report.Id, _token), _token); }
             catch (RegistryApiException) { _actionError = "reports.generated-download-failed"; }
