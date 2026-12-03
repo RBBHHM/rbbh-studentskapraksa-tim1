@@ -169,6 +169,14 @@ public partial class ReportService : IReportService
     {
         var report = await _context.Reports.AsNoTracking().FirstOrDefaultAsync(item => item.Id == reportId && item.IsActive)
             ?? throw new ValidationException("reportId", BackendMessages.Message("validation.report.missing"));
+        if (report.DataSource == FbaMonthlySource)
+        {
+            if (!await CanReadDailyFinanceAsync())
+                throw new BusinessRuleException(403, "errors.forbidden");
+            var fba = JsonSerializer.Deserialize<FbaMonthlySnapshot>(report.DataSnapshot ?? "")
+                ?? throw new BusinessRuleException(503, "finance.incomplete_period");
+            return CreateFbaWorkbook(fba);
+        }
         if (report.DataSource == InternalMonthlySource)
         {
             if (!await CanReadDailyFinanceAsync())
