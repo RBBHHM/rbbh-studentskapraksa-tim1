@@ -2,6 +2,7 @@
 
 using RBBH.ConnectedParties.BL.ServiceInterfaces;
 using RBBH.ConnectedParties.DL.DTO.Report;
+using RBBH.ConnectedParties.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -96,11 +97,23 @@ public class ReportController : ControllerBase
         }
 
         var currentUser = CurrentUser();
-        var report = format is null
-            ? await _reportService.GenerateMonthlyReportAsync(year, month, currentUser)
-            : await _reportService.GenerateFbaMonthlyAsync(year, month, currentUser);
+        try
+        {
+            var report = format is null
+                ? await _reportService.GenerateMonthlyReportAsync(year, month, currentUser)
+                : await _reportService.GenerateFbaMonthlyAsync(year, month, currentUser);
 
-        return CreatedAtAction(nameof(GetMonthlyReports), report);
+            return CreatedAtAction(nameof(GetMonthlyReports), report);
+        }
+        catch (BusinessRuleException error) when (format is not null && error.Code == "finance.source_not_configured")
+        {
+            return StatusCode(error.Status, new ProblemDetails
+            {
+                Status = error.Status,
+                Title = error.Message,
+                Extensions = { ["code"] = error.Code }
+            });
+        }
     }
 
     /// <summary>Vraća paginiranu listu mjesečnih izvještaja, sortirano od najnovijeg.</summary>

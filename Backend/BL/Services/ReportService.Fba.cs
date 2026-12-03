@@ -35,7 +35,7 @@ public partial class ReportService
         var finance = _finance;
         var connectionString = _configuration?["FinanceMonthly:ConnectionString"];
         if (finance?.Enabled != true || string.IsNullOrWhiteSpace(connectionString))
-            throw new BusinessRuleException(503, "finance.source_unavailable");
+            throw new BusinessRuleException(503, "finance.source_not_configured");
 
         var register = await ReadFbaRegistryAsync(date);
         var financeKeys = register.Select(row => row.FinanceKey!).ToArray();

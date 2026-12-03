@@ -34,8 +34,8 @@ else
 {
     @if (_error is not null)
     {
-        <div class="codebook-load-error">
-            <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" />
+        <div class="app-alert-with-action">
+            <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" Announcement="RbiAlertAnnouncement.Assertive" />
             <div><RbiButton Disabled="@(_busy || Refreshing)" OnClick="LoadAsync">@T["state.retry"]</RbiButton></div>
         </div>
     }

@@ -14,13 +14,28 @@
 </HeroBar>
 @if (_authenticated && !_canRead && !_refreshing)
 {
-    <RbiAlert Title="@T[_loadError ?? "errors.forbidden"]" />
-    <RbiButton OnClick="LoadAsync">@T["state.retry"]</RbiButton>
+    <div class="app-alert-with-action">
+        <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_loadError ?? "errors.forbidden"]" Announcement="RbiAlertAnnouncement.Assertive" />
+        <div><RbiButton OnClick="LoadAsync">@T["state.retry"]</RbiButton></div>
+    </div>
 }
 else if (_authenticated)
 {
-    @if (_notice is not null) { <div role="status" class="app-toast"><RbiAlert Tone="RbiAlertTone.Success" Title="@T[_notice]" /></div> }
-    @if (_actionError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_actionError]" Announcement="RbiAlertAnnouncement.Assertive" /> }
+    @if (_notice is not null)
+    {
+        <RbiAlert Class="app-toast" Tone="RbiAlertTone.Success" Title="@T[_notice]" Announcement="RbiAlertAnnouncement.Polite" />
+    }
+    @if (_actionError is not null)
+    {
+        <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_actionError]" Announcement="RbiAlertAnnouncement.Assertive" />
+    }
+    @if (_canGenerate && !ValidFbaPeriod)
+    {
+        <RbiAlert id="report-fba-period-help" Tone="RbiAlertTone.Warning" Title="@T["reports.fba-period-title"]"
+                  Announcement="RbiAlertAnnouncement.Polite">
+            @T["errors.report.invalid.period"]
+        </RbiAlert>
+    }
     <div class="registry-panel">
         @if (_canGenerate) { <RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => GenerateAsync(false)"><RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-daily"]</RbiButton> }
         @if (_canGenerate)
@@ -41,17 +56,15 @@ else if (_authenticated)
                   aria-invalid="@(!string.IsNullOrEmpty(_identifier) && !ValidIdentifier ? "true" : null)" aria-describedby="report-identifier-help" /></div>
         <RbiButton Disabled="@(_busy || _refreshing || !ValidIdentifier)" OnClick="ExportClientAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.client-download"]</RbiButton>
     </div>
-    @if (_canGenerate && !ValidFbaPeriod)
-    {
-        <p id="report-fba-period-help" class="registry-help" role="status">@T["reports.generate-fba"]: @T["errors.report.invalid.period"]</p>
-    }
     @if (_canGenerate) { <p class="registry-help app-visually-hidden">@T["reports.persist-help"]</p> }
     <p id="report-identifier-help" class="registry-help app-visually-hidden">@T["reports.identifier-help"]</p>
     @if (_refreshing) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
     else if (_loadError is not null)
     {
-        <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_loadError]" />
-        <RbiButton OnClick="LoadAsync">@T["state.retry"]</RbiButton>
+        <div class="app-alert-with-action">
+            <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_loadError]" Announcement="RbiAlertAnnouncement.Assertive" />
+            <div><RbiButton OnClick="LoadAsync">@T["state.retry"]</RbiButton></div>
+        </div>
     }
     else if (!Records.Any()) { <div class="registry-surface"><RegistryEmpty Body="@T["reports.empty"]" Title="@string.Empty" /></div> }
     else
@@ -173,7 +186,7 @@ else { <div role="status">@T["state.loading"]</div> }
     }
     private static string ReportErrorKey(RegistryApiException exception) => exception.Code switch
     {
-        "finance.source_unavailable" or "finance.incomplete_period" or "finance.registry_reconciliation"
+        "finance.source_not_configured" or "finance.source_unavailable" or "finance.incomplete_period" or "finance.registry_reconciliation"
             or "finance.ambiguous_customer" or "finance.capital_missing" or "report.invalid_period"
             or "report.amount_out_of_range" or "report.resource_limit" => "errors." + exception.Code.Replace('_', '.'),
         _ when exception.StatusCode is null || (int)exception.StatusCode >= 500 => "reports.generation-unknown",

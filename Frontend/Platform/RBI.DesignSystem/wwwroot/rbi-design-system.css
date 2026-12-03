@@ -698,20 +698,32 @@ p { text-wrap: pretty; }
 .rbi-choice--disabled .rbi-switch__track { opacity: .5; }
 
 /* Inline feedback */
-.rbi-alert { display: flex; gap: var(--space-3); padding: var(--space-4); border-left: var(--border-width-accent) solid; background: var(--surface-subtle); color: var(--text-primary); font-size: var(--font-size-sm); line-height: 1.25rem; }
-.rbi-alert__icon { width: var(--size-icon-lg); height: var(--size-icon-lg); flex: none; display: grid; place-items: center; margin-top: 1px; border: var(--border-width-medium) solid currentColor; border-radius: var(--radii-pill); font-weight: var(--font-weight-bold); line-height: 1; }
+.rbi-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-inline-start: var(--border-width-accent) solid;
+  border-radius: var(--radii-sm);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+.rbi-alert__description:empty { display: none; }
+.rbi-alert__icon { width: var(--size-icon-lg); height: var(--size-icon-lg); flex: none; display: grid; place-items: center; border: var(--border-width-medium) solid currentColor; border-radius: var(--radii-pill); font-weight: var(--font-weight-bold); line-height: 1; }
 .rbi-alert__content { min-width: 0; display: grid; gap: var(--space-1); }
 .rbi-alert__title { font-weight: var(--font-weight-bold); }
 .rbi-alert__description { color: var(--text-secondary); }
-.rbi-alert--information { border-left-color: var(--feedback-info-border); background: var(--feedback-info-background); }
+.rbi-alert--information { border-inline-start-color: var(--feedback-info-border); background: var(--feedback-info-background); }
 .rbi-alert--information .rbi-alert__icon { color: var(--feedback-info-foreground); }
-.rbi-alert--success { border-left-color: var(--feedback-success-border); background: var(--feedback-success-background); }
+.rbi-alert--success { border-inline-start-color: var(--feedback-success-border); background: var(--feedback-success-background); }
 .rbi-alert--success .rbi-alert__icon { color: var(--feedback-success-foreground); }
-.rbi-alert--warning { border-left-color: var(--feedback-warning-border); background: var(--feedback-warning-background); }
+.rbi-alert--warning { border-inline-start-color: var(--feedback-warning-border); background: var(--feedback-warning-background); }
 .rbi-alert--warning .rbi-alert__icon { color: var(--feedback-warning-foreground); }
-.rbi-alert--danger { border-left-color: var(--feedback-danger-border); background: var(--feedback-danger-background); }
+.rbi-alert--danger { border-inline-start-color: var(--feedback-danger-border); background: var(--feedback-danger-background); }
 .rbi-alert--danger .rbi-alert__icon { color: var(--feedback-danger-foreground); }
-.rbi-alert--brand { border-left-color: var(--border-brand); background: var(--surface-brand-faint); }
+.rbi-alert--brand { border-inline-start-color: var(--border-brand); background: var(--surface-brand-faint); }
 .rbi-alert--brand .rbi-alert__icon { color: var(--text-brand-accent); }
 
 .rbi-separator { flex: none; border: 0; background: var(--border-default); }

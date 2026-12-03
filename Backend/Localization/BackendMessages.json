@@ -23,6 +23,7 @@
   "errors.finance.incomplete.period": "Za odabrani period nedostaje finansijski presjek ili dio podataka. Provjerite period i dostupnost izvora.",
   "errors.finance.registry.reconciliation": "Podatke registra nije moguće jednoznačno povezati s finansijskim izvorom. Provjerite identifikatore i podatke o partijama.",
   "errors.finance.source.unavailable": "Finansijski izvor trenutno nije dostupan za traženi izvještaj.",
+  "errors.finance.source.not.configured": "FinRep izvor za FBA Excel nije podešen. Obratite se administratoru aplikacije.",
   "errors.identity.ambiguous": "Identitet zahtijeva provjeru administratora.",
   "errors.identity.inactive": "Pristup trenutno nije dozvoljen.",
   "errors.identity.provider.unavailable": "Identitet trenutno nije moguće provjeriti. Pokušajte ponovo ili kontaktirajte podršku.",

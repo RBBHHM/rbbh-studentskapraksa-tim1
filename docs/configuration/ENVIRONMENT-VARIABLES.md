@@ -113,7 +113,9 @@ Za pregled i generisanje potrebne su dozvole za izvještaje i pregled fizičkih 
 
 Na stranici **Izvještaji** odaberi godinu i mjesec i klikni **FBA Excel**. Fajl se sačuva kao poseban mjesečni izvještaj i može se ponovo preuzeti iz arhive. Generisanje i preuzimanje zahtijevaju dozvole za izvještaje i pregled fizičkih i pravnih lica.
 
-- Koristi postojeću konfiguraciju `FinanceMonthly` s odobrenim FinRep presjekom i BAM valutom. Konekcija mora moći čitati i `defaults.dbo.KasnjenjaPL_Dnevna`.
+Ako aplikacija prikaže poruku da FinRep izvor nije podešen, u lokalnom `Backend/.env` postavi `FinanceMonthly__Enabled=true` i popuni `FinanceMonthly__ConnectionString` odobrenom SQL konekcijom. `.env.example` sadrži postavke za sirovu FinRep tabelu za oktobar 2026. Konekcija mora moći čitati konfiguriranu mjesečnu tabelu i `defaults.dbo.KasnjenjaPL_Dnevna`. Ponovo pokreni backend nakon izmjene konfiguracije.
+
+U UAT-u i produkciji postavi iste ključeve kroz konfiguraciju okruženja. Za svaki naredni mjesec dodaj potvrđenu tabelu kao `FinanceMonthly__MonthlyTables__YYYY-MM`.
 - DPD je najveći `Dani` za fizička, odnosno najveći `DaniPrag` za pravna lica, na tačan datum kraja mjeseca. Ako za konkretno lice nedostaje vrijednost, DPD ostaje prazan. Ako nedostaje cijeli presjek, generisanje se zaustavlja.
 - ID / FBA se preuzima iz registra i prikazuje samo za nerezidente. Ako nerezident nema matični broj odnosno JMBG koji se može koristiti za finansijski izvor, vlasnik podataka treba konfigurirati potvrđenu vezu u `FinanceFba:NonResidentFinancialKeys:FL:<FBA-ID>` ili `FinanceFba:NonResidentFinancialKeys:PL:<FBA-ID>`. Vrijednost je ključ prepoznat u FinRepu i DPD izvoru. Klijentske veze pripadaju zaštićenoj konfiguraciji, izvan repozitorija. Bez potvrđene veze generisanje se zaustavlja.
 - Oznake koje registar pravnih lica ne vodi ostaju prazne. UIKR koristi bruto komponente iz potvrđenog mjesečnog izvora.

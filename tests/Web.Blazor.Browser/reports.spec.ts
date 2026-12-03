@@ -30,7 +30,7 @@ test("FBA generation requires a completed month independently of internal monthl
   await open(page);
   const fba = page.getByRole("button", { name: "Generiši FBA Excel", exact: true });
   const internal = page.getByRole("button", { name: "Generiši mjesečni", exact: true });
-  const help = page.locator("#report-fba-period-help");
+  const help = page.getByRole("status").filter({ hasText: "Izvještajni period za FBA Excel" });
   await expect(fba).toBeDisabled();
   await expect(internal).toBeEnabled();
   await expect(help).toContainText("Odaberite važeći, završeni izvještajni period.");

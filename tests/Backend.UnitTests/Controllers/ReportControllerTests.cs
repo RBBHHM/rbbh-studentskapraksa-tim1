@@ -3,6 +3,7 @@ using FluentAssertions;
 using RBBH.ConnectedParties.API.Controllers;
 using RBBH.ConnectedParties.BL.ServiceInterfaces;
 using RBBH.ConnectedParties.DL.DTO.Report;
+using RBBH.ConnectedParties.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -118,6 +119,22 @@ namespace UnitTests.Controllers
             result.Should().BeOfType<CreatedAtActionResult>();
             service.Verify(s => s.GenerateFbaMonthlyAsync(previousMonth.Year, previousMonth.Month, "tester"), Times.Once);
             service.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task GenerateMonthlyReport_WithUnconfiguredFbaSource_ReturnsCoded503()
+        {
+            var service = new Mock<IReportService>(MockBehavior.Strict);
+            service.Setup(s => s.GenerateFbaMonthlyAsync(2000, 1, "tester"))
+                .ThrowsAsync(new BusinessRuleException(StatusCodes.Status503ServiceUnavailable, "finance.source_not_configured"));
+            var controller = CreateController(service);
+
+            var result = await controller.GenerateMonthlyReport(2000, 1, "fba");
+
+            var response = result.Should().BeOfType<ObjectResult>().Which;
+            response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+            var problem = response.Value.Should().BeOfType<ProblemDetails>().Which;
+            problem.Extensions["code"].Should().Be("finance.source_not_configured");
         }
 
         // ── Dnevni izvještaj ────────────────────────────────────────────────────
