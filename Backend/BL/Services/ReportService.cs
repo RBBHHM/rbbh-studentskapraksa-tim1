@@ -421,19 +421,30 @@ public partial class ReportService : IReportService
         ORDER BY p.Tip, p.Klijent, p.Partija;
         """;
 
+    private static string ReportWorksheetName(string key, string fallback)
+    {
+        var name = BackendMessages.Message(key).Trim();
+        return name.Length is > 0 and <= 31 && name.IndexOfAny(['[', ']', ':', '*', '?', '/', '\\']) < 0 &&
+            !name.StartsWith('\'') && !name.EndsWith('\'') ? name : fallback;
+    }
+
     private static byte[] CreateDailyFinanceWorkbook(DailyFinanceSnapshot daily)
     {
         using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add("Dnevni izvještaj");
+        var sheet = workbook.Worksheets.Add(ReportWorksheetName("workbook.reports.daily.sheet", "Dnevni izvještaj"));
         sheet.Style.Font.FontName = "Amalia";
-        sheet.Cell(1, 1).Value = $"Dnevna izloženost na dan {daily.Date:dd.MM.yyyy.}";
+        sheet.Cell(1, 1).Value = BackendMessages.Message("workbook.reports.daily.title", daily.Date);
         sheet.Range(1, 1, 1, 8).Merge().Style.Font.Bold = true;
-        sheet.Cell(2, 1).Value = $"Aktivnih verificiranih klijenata: {daily.RegistryClients}. "
-            + $"Klijenata s obračunom: {daily.Parties.Select(row => (row.Type, row.Customer)).Distinct().Count()}. "
-            + "Prazan WCV označava da presjek nije pronađen.";
+        sheet.Cell(2, 1).Value = BackendMessages.Message("workbook.reports.daily.summary",
+            daily.RegistryClients, daily.Parties.Select(row => (row.Type, row.Customer)).Distinct().Count());
         sheet.Range(2, 1, 2, 8).Merge();
 
-        string[] headers = ["Vrsta lica", "Matbroj / JMBG", "Ime i prezime / Naziv", "Partija", "Bilans (BAM)", "VB ukupno (BAM)", "Ukupno (BAM)", "WCV (BAM)"];
+        string[] headers = [
+            BackendMessages.Message("workbook.reports.person-type"), BackendMessages.Message("workbook.reports.identifier"),
+            BackendMessages.Message("workbook.reports.name"), BackendMessages.Message("workbook.reports.account"),
+            BackendMessages.Message("workbook.reports.balance"), BackendMessages.Message("workbook.reports.off-balance"),
+            BackendMessages.Message("workbook.reports.total"), BackendMessages.Message("workbook.reports.wcv")
+        ];
         for (var index = 0; index < headers.Length; index++)
             sheet.Cell(3, index + 1).Value = headers[index];
         sheet.Range(3, 1, 3, headers.Length).Style.Font.Bold = true;
@@ -441,7 +452,7 @@ public partial class ReportService : IReportService
         {
             var item = daily.Parties[index];
             var row = index + 4;
-            sheet.Cell(row, 1).Value = item.Type;
+            sheet.Cell(row, 1).Value = BackendMessages.Message(item.Type == "FL" ? "workbook.reports.physical" : "workbook.reports.legal");
             sheet.Cell(row, 2).Value = item.Customer;
             sheet.Cell(row, 3).Value = item.Name;
             sheet.Cell(row, 4).Value = item.Party;
@@ -674,16 +685,19 @@ public partial class ReportService : IReportService
     private static byte[] CreateInternalMonthlyWorkbook(MonthlyPartySnapshot monthly)
     {
         using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add("Interni mjesečni izvještaj");
+        var sheet = workbook.Worksheets.Add(ReportWorksheetName("workbook.reports.monthly.sheet", "Interni mjesečni izvještaj"));
         sheet.Style.Font.FontName = "Amalia";
-        sheet.Cell(1, 1).Value = $"Interni mjesečni izvještaj na dan {monthly.Date:dd.MM.yyyy.}";
+        sheet.Cell(1, 1).Value = BackendMessages.Message("workbook.reports.monthly.title", monthly.Date);
         string[] headers =
         [
-            "Datum", "Vrsta lica", "Matbroj / JMBG", "Ime i prezime / Naziv", "Partija",
-            .. InternalMonthlyMetrics.Select(metric => metric.Header), "WCV (BAM)"
+            BackendMessages.Message("workbook.reports.date"), BackendMessages.Message("workbook.reports.person-type"),
+            BackendMessages.Message("workbook.reports.identifier"), BackendMessages.Message("workbook.reports.name"),
+            BackendMessages.Message("workbook.reports.account"),
+            .. InternalMonthlyMetrics.Select(metric => metric.Header), BackendMessages.Message("workbook.reports.wcv")
         ];
         sheet.Range(1, 1, 1, headers.Length).Merge().Style.Font.Bold = true;
-        sheet.Cell(2, 1).Value = $"Klijenata s obračunom: {monthly.Parties.Select(row => (row.Type, row.Customer)).Distinct().Count()} od {monthly.RegistryClients}. Iznosi su u BAM.";
+        sheet.Cell(2, 1).Value = BackendMessages.Message("workbook.reports.monthly.summary",
+            monthly.Parties.Select(row => (row.Type, row.Customer)).Distinct().Count(), monthly.RegistryClients);
         sheet.Range(2, 1, 2, headers.Length).Merge();
         for (var index = 0; index < headers.Length; index++)
             sheet.Cell(3, index + 1).Value = headers[index];
@@ -693,7 +707,7 @@ public partial class ReportService : IReportService
             var item = monthly.Parties[index];
             var row = index + 4;
             sheet.Cell(row, 1).Value = monthly.Date;
-            sheet.Cell(row, 2).Value = item.Type;
+            sheet.Cell(row, 2).Value = BackendMessages.Message(item.Type == "FL" ? "workbook.reports.physical" : "workbook.reports.legal");
             sheet.Cell(row, 3).Value = item.Customer;
             sheet.Cell(row, 4).Value = item.Name;
             sheet.Cell(row, 5).Value = item.Party;
