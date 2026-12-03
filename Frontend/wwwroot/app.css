@@ -667,6 +667,11 @@ h1[tabindex="-1"]:focus, h1:focus-visible { outline: none; }
     }
 }
 
+.codebook-load-error {
+  display: grid;
+  gap: var(--space-3, .75rem);
+  margin-block-end: var(--space-4, 1rem);
+}
 .codebook-detail { margin-block-end: 1rem; }
 .codebook-detail__title { margin: 0 0 .75rem; font-size: 1.125rem; overflow-wrap: anywhere; }
 .codebook-detail__actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }

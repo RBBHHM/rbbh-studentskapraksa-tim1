@@ -17,13 +17,13 @@
 
             @if (_canWrite)
             {
-                <RbiButton Disabled="@(_busy || _refreshing)" OnClick="NewDefinition" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Plus" />@T["codes.definition-create"]</RbiButton>
+                <RbiButton Disabled="@(_busy || Refreshing)" OnClick="NewDefinition" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Plus" />@T["codes.definition-create"]</RbiButton>
                 @if (_category.Length > 0)
                 {
-                    <RbiButton Disabled="@(_busy || _refreshing || CategoryInactive)" OnClick="DownloadTemplateAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["codes.csv.template"]</RbiButton>
-                    <label class="registry-file-button"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["codes.csv.import"]</span><InputFile @key="_fileKey" id="code-file" aria-label="@T["codes.csv.import"]" accept=".csv,text/csv" OnChange="PreviewAsync" disabled="@(_busy || _refreshing || CategoryInactive)" /></label>
+                    <RbiButton Disabled="@(_busy || Refreshing || CategoryInactive)" OnClick="DownloadTemplateAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["codes.csv.template"]</RbiButton>
+                    <label class="registry-file-button"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["codes.csv.import"]</span><InputFile @key="_fileKey" id="code-file" aria-label="@T["codes.csv.import"]" accept=".csv,text/csv" OnChange="PreviewAsync" disabled="@(_busy || Refreshing || CategoryInactive)" /></label>
                 }
-                <RbiButton Disabled="@(_busy || _refreshing || _category.Length == 0 || CategoryInactive)" OnClick="NewValue"><RbiIcon Name="RbiIconName.Plus" />@T["codes.create"]</RbiButton>
+                <RbiButton Disabled="@(_busy || Refreshing || _category.Length == 0 || CategoryInactive)" OnClick="NewValue"><RbiIcon Name="RbiIconName.Plus" />@T["codes.create"]</RbiButton>
             }
         }
     </Actions>
@@ -32,7 +32,13 @@
 else if (!_canRead && _error is null) { <RbiAlert Title="@T["errors.forbidden"]" /> }
 else
 {
-    @if (_error is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" /><RbiButton Disabled="_busy" OnClick="LoadAsync">@T["state.retry"]</RbiButton> }
+    @if (_error is not null)
+    {
+        <div class="codebook-load-error">
+            <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" />
+            <div><RbiButton Disabled="@(_busy || Refreshing)" OnClick="LoadAsync">@T["state.retry"]</RbiButton></div>
+        </div>
+    }
     @if (_canRead)
     {
         @if (_toastError is not null) { <div role="alert" class="app-toast app-toast--danger"><RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_toastError]" /></div> }
@@ -51,7 +57,7 @@ else
                     {
                         <li @key="item.Id">
                             <button type="button" class="codes-card" aria-label="@item.Name" aria-describedby="@($"codebook-status-{item.Id}")"
-                                    disabled="@(_busy || _refreshing)" @onclick="() => OpenCategoryAsync(item.Name)">
+                                    disabled="@(_busy || Refreshing)" @onclick="() => OpenCategoryAsync(item.Name)">
                                 <AppIcon Name="AppIconName.BookOpen" /><span class="codes-card__name">@item.Name</span>
                                 <span id="@($"codebook-status-{item.Id}")" class="codebook-status @(item.IsActive ? "codebook-status--active" : "codebook-status--inactive")">
                                     <span class="app-visually-hidden">@T[item.IsActive ? "codes.active" : "codes.inactive"]</span>
@@ -79,18 +85,18 @@ else
                     <RbiAlert Class="codebook-form-alert" Tone="RbiAlertTone.Warning" Title="@T["codes.value-inactive-category"]" />
                 }
                 <div class="codebook-detail__actions">
-                    <RbiButton Disabled="@(_busy || _refreshing)" OnClick="BackToOverviewAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.ArrowLeft" />@T["codes.all"]</RbiButton>
-                    <RbiButton Disabled="@(_busy || _refreshing)" OnClick="OpenColumnsAsync" Variant="RbiButtonVariant.Secondary">@T["codes.column-structure"]</RbiButton>
+                    <RbiButton Disabled="@(_busy || Refreshing)" OnClick="BackToOverviewAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.ArrowLeft" />@T["codes.all"]</RbiButton>
+                    <RbiButton Disabled="@(_busy || Refreshing)" OnClick="OpenColumnsAsync" Variant="RbiButtonVariant.Secondary">@T["codes.column-structure"]</RbiButton>
                     @if (_canWrite && _customColumns && _selectedDefinition is { IsActive: true } currentDefinition)
                     {
-                        <RbiButton Disabled="@(_busy || _refreshing)" Variant="RbiButtonVariant.Secondary"
+                        <RbiButton Disabled="@(_busy || Refreshing)" Variant="RbiButtonVariant.Secondary"
                                    OnClick="() => OpenSchema(currentDefinition)">@T["codes.edit-schema"]</RbiButton>
                     }
                     @if (_selectedDefinition is { } definition)
                     {
                         @if (_canWrite && (!definition.IsSystemRequired || !definition.IsActive))
                         {
-                            <RbiSwitch Disabled="@(_busy || _refreshing)" Value="definition.IsActive" ValueExpression="@(() => definition.IsActive)"
+                            <RbiSwitch Disabled="@(_busy || Refreshing)" Value="definition.IsActive" ValueExpression="@(() => definition.IsActive)"
                                        ValueChanged="@((bool _) => SetCategoryStatusAsync(definition))">@T["codes.active"]</RbiSwitch>
                         }
                         <div class="codebook-detail__meta">
@@ -100,7 +106,7 @@ else
                     }
                     @if (_canWrite)
                     {
-                        <RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => _deleteCategory = _category" Variant="RbiButtonVariant.Destructive"><RbiIcon Name="RbiIconName.Trash2" />@T["codes.delete-category"]</RbiButton>
+                        <RbiButton Disabled="@(_busy || Refreshing)" OnClick="() => _deleteCategory = _category" Variant="RbiButtonVariant.Destructive"><RbiIcon Name="RbiIconName.Trash2" />@T["codes.delete-category"]</RbiButton>
                     }
                 </div>
             </header>
@@ -111,7 +117,7 @@ else
                 <RegistrySearch Id="code-translation-search" Label="@T["codes.search-translations"]" @bind-Value="_valueSearch" @bind-Value:after="SearchValuesAsync" />
             </div>
         }
-        @if (_refreshing) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
+        @if (Refreshing) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
         else if (_category.Length == 0) { }
         else if (_values.Count == 0 && _error is null) { <div class="registry-surface"><RegistryEmpty Body="@T[string.IsNullOrWhiteSpace(_valueSearch) ? "codes.empty" : "state.no-match"]" /></div> }
         else if (_error is null)
@@ -268,11 +274,13 @@ else if (_deleteCategory is not null)
     </RbiDialog>
 }
 @code {
-    private RenderFragment ValueActions(CodeValue value) => @<div class="registry-row-actions"><RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => Edit(value)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.edit"]" title="@T["codes.edit"]"><RbiIcon Name="RbiIconName.Pencil" /></RbiButton><RbiButton Disabled="@(_busy || _refreshing)" OnClick="() => BeginDeleteAsync(value)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.delete-value"]" title="@T["codes.delete-value"]" Class="registry-danger-icon"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton></div>;
+    private RenderFragment ValueActions(CodeValue value) => @<div class="registry-row-actions"><RbiButton Disabled="@(_busy || Refreshing)" OnClick="() => Edit(value)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.edit"]" title="@T["codes.edit"]"><RbiIcon Name="RbiIconName.Pencil" /></RbiButton><RbiButton Disabled="@(_busy || Refreshing)" OnClick="() => BeginDeleteAsync(value)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["codes.delete-value"]" title="@T["codes.delete-value"]" Class="registry-danger-icon"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton></div>;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
     public CodeLists() => _token = _lifetime.Token;
     private bool _disposed, _authenticated, _canRead, _canWrite, _busy, _loading = true, _refreshing, _loaded;
+    private bool _valuesRefreshing;
+    private bool Refreshing => _refreshing || _valuesRefreshing;
     private CodeListMetas _overview = new([]);
     private int DefinitionPages => PageCount(_overview.Total, _overview.PageSize);
     private CodeListMeta? _selectedDefinition;
@@ -310,7 +318,7 @@ else if (_deleteCategory is not null)
     protected override Task OnInitializedAsync() => LoadAsync();
     private async Task LoadAsync()
     {
-        if (_disposed || _refreshing) return; _loading = !_loaded; _refreshing = true; _error = null;
+        if (_disposed || Refreshing) return; _loading = !_loaded; _refreshing = true; _error = null;
         try
         {
             _authenticated = (await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true;
@@ -320,7 +328,7 @@ else if (_deleteCategory is not null)
             _canWrite = _canRead && ApplicationAccess.CanManageAdministration(profile);
             if (!_canRead) return;
             if (_category.Length == 0) await LoadDefinitionsPageAsync(_overview.Page);
-            else await LoadValuesAsync();
+            else await LoadValuesPageAsync(_valuePage);
             _loaded = true;
         }
         catch (RegistryApiException exception) { _error = exception.MessageKey; }
@@ -347,59 +355,69 @@ else if (_deleteCategory is not null)
         }, exception => _error = exception.MessageKey, () => _refreshing = false);
     }
 
-    private async Task ChangeValuePageAsync(int page)
+    private Task ChangeValuePageAsync(int page)
     {
-        if (_disposed || _refreshing || _busy || page < 1 || page > ValuePages) return;
-        _valuePage = page;
-        _refreshing = true;
-        try { await LoadValuesAsync(); }
-        catch (RegistryApiException exception) { _error = exception.MessageKey; }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        finally { _refreshing = false; }
+        if (_disposed || Refreshing || _busy || page < 1 || page > ValuePages) return Task.CompletedTask;
+        return LoadValuesPageAsync(page);
     }
 
     private string _valueSearch = "";
     private bool _exactValueLanguage;
     private readonly LatestPageRequest _valueRequest = new();
+    private readonly SemaphoreSlim _valueRead = new(1);
 
-    private async Task SearchValuesAsync()
+    private Task SearchValuesAsync()
     {
-        if (_disposed || _busy || !IsLanguagePack) return;
+        if (_disposed || _busy || !IsLanguagePack) return Task.CompletedTask;
         _exactValueLanguage = false;
-        _refreshing = true;
-        await _valueRequest.RunAsync(_token, debounce: true, async token =>
-        {
-            await LoadValuesAsync(1, token);
-            _error = null;
-        }, exception => _error = exception.MessageKey, () => _refreshing = false);
+        return LoadValuesPageAsync(1, debounce: true);
     }
 
-    private async Task LoadValuesAsync(int? page = null, CancellationToken? cancellation = null)
+    private async Task LoadValuesPageAsync(int page, bool debounce = false)
     {
-        var token = cancellation ?? _token;
+        var category = _category;
         var search = IsLanguagePack ? _valueSearch : null;
-        var requestedPage = page ?? _valuePage;
         var exactLanguage = _exactValueLanguage;
-        var values = _category.Length == 0 ? null : await Api.ValuesAsync(_category, token, requestedPage, search, exactLanguage);
-        var lastPage = PageCount(values?.Total ?? 0, values?.PageSize ?? 50);
-        if (values is not null && requestedPage > lastPage)
-            values = await Api.ValuesAsync(_category, token, lastPage, search, exactLanguage);
+        _error = null;
+        _valuesRefreshing = true;
 
-        token.ThrowIfCancellationRequested();
-        _valuePage = values?.Page ?? 1;
-        _valueTotal = values?.Total ?? 0;
-        _valuePageSize = Math.Max(1, values?.PageSize ?? 50);
-        _selectedDefinition = values?.Definition;
-        _values = values?.Items ?? [];
-        var columns = values?.Columns ?? [];
+        await _valueRequest.RunAsync(_token, debounce, async superseded =>
+        {
+            // Supersede the pending search, while allowing a read already sent to SQL to finish.
+            await _valueRead.WaitAsync(superseded);
+            try
+            {
+                superseded.ThrowIfCancellationRequested();
+                var values = await Api.ValuesAsync(category, _token, page, search, exactLanguage);
+                superseded.ThrowIfCancellationRequested();
+
+                var lastPage = PageCount(values.Total, values.PageSize);
+                if (page > lastPage)
+                    values = await Api.ValuesAsync(category, _token, lastPage, search, exactLanguage);
+
+                superseded.ThrowIfCancellationRequested();
+                ApplyValues(values);
+            }
+            finally { _valueRead.Release(); }
+        }, exception => _error = exception.MessageKey, () => _valuesRefreshing = false);
+    }
+
+    private void ApplyValues(CodeValues values)
+    {
+        _valuePage = values.Page;
+        _valueTotal = values.Total;
+        _valuePageSize = Math.Max(1, values.PageSize);
+        _selectedDefinition = values.Definition;
+        _values = values.Items;
+        var columns = values.Columns ?? [];
         var referenceFields = columns.Any(column => column is { Slot: 15, Name: "VALUE_KEY" }) &&
             columns.Any(column => column is { Slot: 17, Name: "NAME" }) &&
             columns.Any(column => column is { Slot: 18, Name: "DESCRIPTION" });
-        _customColumns = values is not null && !referenceFields && !IsLanguagePack && _category != "LANGUAGES";
+        _customColumns = !referenceFields && !IsLanguagePack && _category != "LANGUAGES";
         _valueColumns = _customColumns ? columns : columns.Where(column => column.Slot is not (1 or 15 or 17 or 18) &&
             (!IsLanguagePack || column.Slot is not (12 or 13 or 14 or 16 or 19 or 20)) &&
             (_category != "LANGUAGES" || column.Slot is not (12 or 13))).ToArray();
-        _valueModifiedAt = values?.ModifiedAt;
+        _valueModifiedAt = values.ModifiedAt;
     }
 
     private bool CategoryInactive => _selectedDefinition is { } definition && !definition.IsActive;
@@ -643,7 +661,7 @@ else if (_deleteCategory is not null)
     }
     private async Task PreviewAsync(InputFileChangeEventArgs args)
     {
-        if (!_canWrite || _busy || _refreshing || _category.Length == 0) return;
+        if (!_canWrite || _busy || Refreshing || _category.Length == 0) return;
         _busy = true; _error = _notice = _toastError = null; _fileBytes = null; _preview = null;
         try
         {

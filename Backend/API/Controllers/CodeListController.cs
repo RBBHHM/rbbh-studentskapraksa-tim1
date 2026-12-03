@@ -216,47 +216,54 @@ public partial class CodeListController(ICodeListService codeListService, Connec
             return BadRequest(BackendMessages.Message("validation.codelist.category.required"));
 
         var ct = HttpContext.RequestAborted;
-        var definition = await db.CodeListDefinitions.SingleOrDefaultAsync(row => row.Name == kategorija, ct);
-        var columns = definition is null ? [] : CodebookCsv.Columns(db, definition).ToArray();
-        var definitionId = definition?.Id;
-        var query = db.CodeLists.IgnoreQueryFilters().Where(row => row.DefinitionId == definitionId);
-        if (kategorija.Equals("LANGUAGE_PACKS", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(search))
+        try
         {
-            var term = search.Trim().ToUpperInvariant();
-            query = exactLanguage
-                ? query.Where(row => row.Localization != null && row.Localization.LanguageCode == term)
-                : query.Where(row => row.Localization != null &&
-                ((row.Localization.ResourceKey != null && row.Localization.ResourceKey.ToUpper().Contains(term)) ||
-                 (row.Localization.LanguageCode != null && row.Localization.LanguageCode.ToUpper().Contains(term)) ||
-                 (row.Localization.ResourceLabel != null && row.Localization.ResourceLabel.ToUpper().Contains(term))));
+            var definition = await db.CodeListDefinitions.SingleOrDefaultAsync(row => row.Name == kategorija, ct);
+            var columns = definition is null ? [] : CodebookCsv.Columns(db, definition).ToArray();
+            var definitionId = definition?.Id;
+            var query = db.CodeLists.IgnoreQueryFilters().Where(row => row.DefinitionId == definitionId);
+            if (kategorija.Equals("LANGUAGE_PACKS", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToUpperInvariant();
+                query = exactLanguage
+                    ? query.Where(row => row.Localization != null && row.Localization.LanguageCode == term)
+                    : query.Where(row => row.Localization != null &&
+                    ((row.Localization.ResourceKey != null && row.Localization.ResourceKey.ToUpper().Contains(term)) ||
+                     (row.Localization.LanguageCode != null && row.Localization.LanguageCode.ToUpper().Contains(term)) ||
+                     (row.Localization.ResourceLabel != null && row.Localization.ResourceLabel.ToUpper().Contains(term))));
+            }
+
+            var ordered = query.OrderBy(row => row.Naziv).ThenBy(row => row.ID);
+            page = Math.Clamp(page, 1, 1_000_000);
+            var size = Math.Clamp(pageSize ?? 50, 1, 100);
+            var rows = await (pageSize.HasValue ? ordered.Skip((page - 1) * size).Take(size) : ordered).ToListAsync(ct);
+            var total = !pageSize.HasValue || (page == 1 && rows.Count < size) ? rows.Count : await query.CountAsync(ct);
+
+            var items = rows.Select(row => new
+            {
+                id = row.ID,
+                category = definition!.Name,
+                code = row.Kod,
+                value = row.Naziv,
+                description = row.Opis,
+                isActive = row.Aktivan,
+                localization = row.Localization,
+                slotValues = columns.Length == 0 ? null : columns.ToDictionary(column => column.Slot, column => CodebookCsv.ReadValue(db, row, column.Slot)),
+                modifiedBy = row.IzmijenioKorisnik ?? row.KreiraoKorisnik,
+                modifiedAt = row.IzmijenjenDatum ?? row.KreiranDatum
+            }).ToArray();
+
+            var metadata = definition is null ? null : new
+            {
+                definition.Id, definition.Name, definition.Description, definition.IsActive, definition.IsSystemRequired,
+                definition.CreatedAt, definition.CreatedBy, definition.ModifiedAt, definition.ModifiedBy
+            };
+            return Ok(new { category = kategorija, items, columns, definition?.ModifiedAt, total, page, pageSize = size, definition = metadata });
         }
-
-        var ordered = query.OrderBy(row => row.Naziv).ThenBy(row => row.ID);
-        page = Math.Clamp(page, 1, 1_000_000);
-        var size = Math.Clamp(pageSize ?? 50, 1, 100);
-        var rows = await (pageSize.HasValue ? ordered.Skip((page - 1) * size).Take(size) : ordered).ToListAsync(ct);
-        var total = !pageSize.HasValue || (page == 1 && rows.Count < size) ? rows.Count : await query.CountAsync(ct);
-
-        var items = rows.Select(row => new
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            id = row.ID,
-            category = definition!.Name,
-            code = row.Kod,
-            value = row.Naziv,
-            description = row.Opis,
-            isActive = row.Aktivan,
-            localization = row.Localization,
-            slotValues = columns.Length == 0 ? null : columns.ToDictionary(column => column.Slot, column => CodebookCsv.ReadValue(db, row, column.Slot)),
-            modifiedBy = row.IzmijenioKorisnik ?? row.KreiraoKorisnik,
-            modifiedAt = row.IzmijenjenDatum ?? row.KreiranDatum
-        }).ToArray();
-
-        var metadata = definition is null ? null : new
-        {
-            definition.Id, definition.Name, definition.Description, definition.IsActive, definition.IsSystemRequired,
-            definition.CreatedAt, definition.CreatedBy, definition.ModifiedAt, definition.ModifiedBy
-        };
-        return Ok(new { category = kategorija, items, columns, definition?.ModifiedAt, total, page, pageSize = size, definition = metadata });
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
     }
 
     /// <summary>
