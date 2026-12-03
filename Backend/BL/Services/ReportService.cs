@@ -17,7 +17,7 @@ using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.BL.Services;
 
-public class ReportService : IReportService
+public partial class ReportService : IReportService
 {
     private readonly ConnectedPartiesDbContext _context;
     private readonly ILogger<ReportService> _logger;
