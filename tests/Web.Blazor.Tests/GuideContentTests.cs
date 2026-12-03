@@ -27,7 +27,8 @@ public sealed class GuideContentTests
     [Theory]
     [InlineData("bs")]
     [InlineData("en")]
-    public void EveryGuideSectionAndPointHasOwnedResourcesInBothBusinessLanguages(string culture)
+    [InlineData("de")]
+    public void EveryGuideSectionAndPointHasOwnedResourcesInAllSupportedLanguages(string culture)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "RelatedPartiesRegister.slnx"))) directory = directory.Parent;
