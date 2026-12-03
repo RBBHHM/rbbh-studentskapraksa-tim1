@@ -7,6 +7,13 @@ using RBBH.ConnectedParties.Exceptions;
 using RBBH.ConnectedParties.Helpers.Excel;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using System.Data;
+using System.Globalization;
+using Microsoft.Data.SqlClient;
+using RBBH.ConnectedParties.DL.Entities.RelatedPersons;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Authorization;
+using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.BL.Services;
 
@@ -16,18 +23,21 @@ public class ReportService : IReportService
     private readonly ILogger<ReportService> _logger;
     private readonly IHttpContextAccessor? _actor;
     private readonly IFinanceMonthlySource? _finance;
+    private readonly IConfiguration? _configuration;
+    private readonly IAuthorizationService? _authorization;
     private CancellationToken Cancellation => _actor?.HttpContext?.RequestAborted ?? default;
 
-    public ReportService(ConnectedPartiesDbContext context, ILogger<ReportService> logger, IHttpContextAccessor? actor = null, IFinanceMonthlySource? finance = null)
+    public ReportService(ConnectedPartiesDbContext context, ILogger<ReportService> logger, IHttpContextAccessor? actor = null, IFinanceMonthlySource? finance = null, IConfiguration? configuration = null, IAuthorizationService? authorization = null)
     {
         _context = context;
-        _logger = logger; _actor = actor; _finance = finance;
+        _logger = logger; _actor = actor; _finance = finance; _configuration = configuration; _authorization = authorization;
     }
 
     public async Task<ReportDTO> GenerateDailyReportAsync(string createdBy)
     {
         var today = DateTime.UtcNow.Date;
         var snapshot = await BuildExposureSnapshotAsync();
+        var preview = await ReadDailyFinancePreviewAsync();
 
         var report = new Report
         {
@@ -36,8 +46,10 @@ public class ReportService : IReportService
             TotalClients = snapshot.Count,
             ClientsWithBreachedLimit = snapshot.Count(s => s.IsLimitBreached),
             TotalExposure = SnapshotTotal(snapshot),
-            DataSnapshot = JsonSerializer.Serialize(snapshot),
-            DataSource = "local.clientlimits",
+            DataSnapshot = preview is null
+                ? JsonSerializer.Serialize(snapshot)
+                : JsonSerializer.Serialize(new DailyReportSnapshot(snapshot, preview)),
+            DataSource = preview is null ? "local.clientlimits" : DailyPreviewSource,
             CreatedBy = createdBy,
             CreatedAt = DateTime.UtcNow,
             IsActive = true
@@ -144,6 +156,14 @@ public class ReportService : IReportService
     {
         var report = await _context.Reports.AsNoTracking().FirstOrDefaultAsync(item => item.Id == reportId && item.IsActive)
             ?? throw new ValidationException("reportId", BackendMessages.Message("validation.report.missing"));
+        if (report.DataSource == DailyPreviewSource)
+        {
+            var daily = JsonSerializer.Deserialize<DailyReportSnapshot>(report.DataSnapshot ?? "")
+                ?? throw new BusinessRuleException(503, "finance.incomplete_period");
+            var title = BackendMessages.Message("workbook.report.title", BackendMessages.Message("labels.report.daily"), report.ReportDate);
+            var limits = GenerateExposureExcel(daily.LocalRows, false, title);
+            return await CanReadDailyFinancePreviewAsync() ? AppendDailyFinancePreview(limits, daily.Preview) : limits;
+        }
         var snapshot = string.IsNullOrWhiteSpace(report.DataSnapshot)
             ? []
             : JsonSerializer.Deserialize<List<ExposureSnapshotRow>>(report.DataSnapshot) ?? [];
@@ -202,6 +222,181 @@ public class ReportService : IReportService
             }
         }
         return rows;
+    }
+
+
+    private const string DailyPreviewSource = "local.clientlimits+finance.daily_preview";
+
+    private sealed record DailyReportSnapshot(List<ExposureSnapshotRow> LocalRows, DailyFinancePreview Preview);
+    private sealed record DailyFinancePreview(DateTime Date, int RegistryClients, List<DailyPartyAmount> Parties);
+    private sealed record DailyPartyAmount(string Type, string Customer, string Party, decimal Balance, decimal OffBalance, decimal? Wcv);
+    private sealed record DailyFinanceKey(string Type, string Customer);
+
+    private async Task<bool> CanReadDailyFinancePreviewAsync()
+    {
+        var user = _actor?.HttpContext?.User;
+        return user is not null && _authorization is not null
+            && (await _authorization.AuthorizeAsync(user, ApplicationPolicies.LegalPersonsRead)).Succeeded
+            && (await _authorization.AuthorizeAsync(user, ApplicationPolicies.PhysicalPersonsRead)).Succeeded;
+    }
+
+    private async Task<DailyFinancePreview?> ReadDailyFinancePreviewAsync()
+    {
+        if (!bool.TryParse(_configuration?["FinanceDailyPreview:Enabled"], out var enabled) || !enabled || !await CanReadDailyFinancePreviewAsync())
+            return null;
+
+        var connectionString = _configuration?["FinanceMonthly:ConnectionString"];
+        if (string.IsNullOrWhiteSpace(connectionString) || _configuration?["FinanceMonthly:Currency"] != "BAM" ||
+            !DateTime.TryParseExact(_configuration?["FinanceDailyPreview:ReportDate"], "yyyy-MM-dd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ||
+            date.Year < 2000 || date >= DateTime.UtcNow.Date)
+            throw new BusinessRuleException(503, "finance.source_unavailable");
+
+        const int maximumRows = 20_000;
+        var legal = await _context.LegalEntities.AsNoTracking().Where(person => person.IsActive)
+            .Select(person => person.Matbroj ?? person.MaticniBroj).Take(maximumRows + 1).ToListAsync(Cancellation);
+        var individuals = await _context.Set<RelatedPerson>().AsNoTracking().Where(person => person.IsActive)
+            .Select(person => person.JMBG).Take(maximumRows + 1).ToListAsync(Cancellation);
+        if (legal.Count + individuals.Count > maximumRows)
+            throw new BusinessRuleException(503, "report.resource_limit");
+
+        var keys = legal.Select(key => new DailyFinanceKey("PL", key?.Trim() ?? ""))
+            .Concat(individuals.Select(key => new DailyFinanceKey("FL", key?.Trim() ?? "")))
+            .Where(key => key.Customer.Length is > 0 and <= 50 && key.Customer.All(ch => ch is >= '0' and <= '9'))
+            .Distinct()
+            .OrderBy(key => key.Type, StringComparer.Ordinal).ThenBy(key => key.Customer, StringComparer.Ordinal)
+            .ToArray();
+
+        var parties = new List<DailyPartyAmount>();
+        if (keys.Length == 0) return new DailyFinancePreview(date, legal.Count + individuals.Count, parties);
+
+        try
+        {
+            var connectionOptions = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
+            await using var connection = new SqlConnection(connectionOptions.ConnectionString);
+            await connection.OpenAsync(Cancellation);
+
+            foreach (var batch in keys.Chunk(500))
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandTimeout = 30;
+                var values = new string[batch.Length];
+                for (var i = 0; i < batch.Length; i++)
+                {
+                    var key = batch[i];
+                    var parameter = $"@customer{i}";
+                    values[i] = $"('{key.Type}', {parameter})";
+                    command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = key.Customer;
+                }
+                command.Parameters.Add("@date", SqlDbType.Date).Value = date;
+                command.CommandText = BuildDailyFinanceSelect(string.Join(", ", values), maximumRows + 1 - parties.Count);
+                await using var reader = await command.ExecuteReaderAsync(Cancellation);
+                while (await reader.ReadAsync(Cancellation))
+                {
+                    if (reader.IsDBNull(2) || reader.GetInt64(5) > 0)
+                        throw new BusinessRuleException(409, "finance.registry_reconciliation");
+                    decimal? wcv = reader.IsDBNull(6) ? null : reader.GetDecimal(6);
+                    parties.Add(new DailyPartyAmount(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                        reader.GetDecimal(3), reader.GetDecimal(4), wcv));
+                    if (parties.Count > maximumRows) throw new BusinessRuleException(503, "report.resource_limit");
+                }
+            }
+        }
+        catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
+        {
+            _logger.LogWarning("Daily finance preview unavailable. FailureType {FailureType}", error.GetType().Name);
+            throw new BusinessRuleException(503, "finance.source_unavailable");
+        }
+
+        return new DailyFinancePreview(date, legal.Count + individuals.Count, parties);
+    }
+
+    private static string BuildDailyFinanceSelect(string values, int rowLimit) => $"""
+        WITH Klijenti AS (
+            SELECT Tip, Klijent FROM (VALUES {values}) AS v(Tip, Klijent)
+        ),
+        Konta AS (
+            SELECT k.konto,
+                MIN(CASE WHEN k.Finrep_BS IN ({SqlFinanceMonthlySource.BalanceCodes}) THEN 'BS'
+                         WHEN k.Finrep_BS IN ({SqlFinanceMonthlySource.OffBalanceCodes}) THEN 'VB' END) AS Komponenta,
+                COUNT(DISTINCT NULLIF(TRIM(k.Finrep_BS), ''))
+                    + MAX(CASE WHEN NULLIF(TRIM(k.Finrep_BS), '') IS NULL THEN 1 ELSE 0 END) AS BrojMapiranja
+            FROM glava.dbo.kontplan AS k
+            GROUP BY k.konto
+            HAVING COUNT(CASE WHEN k.Finrep_BS IN ({SqlFinanceMonthlySource.BalanceCodes}, {SqlFinanceMonthlySource.OffBalanceCodes}) THEN 1 END) > 0
+        ),
+        Knjizenja AS (
+            SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
+            FROM Klijenti AS c
+            JOIN glava.dbo.analitika AS a ON a.matbroj = c.Klijent
+            WHERE c.Tip = 'PL' AND a.datum_val < DATEADD(day, 1, @date)
+            UNION ALL
+            SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
+            FROM Klijenti AS c
+            JOIN glava.dbo.analitika AS a ON a.jmbg = c.Klijent
+            WHERE c.Tip = 'FL' AND a.datum_val < DATEADD(day, 1, @date)
+        ),
+        PoPartiji AS (
+            SELECT a.Tip, a.Klijent, NULLIF(TRIM(a.partija), '') AS Partija,
+                SUM(CASE WHEN k.Komponenta = 'BS' THEN COALESCE(a.dindug, 0) - COALESCE(a.dinpot, 0) ELSE 0 END) AS Bilans,
+                SUM(CASE WHEN k.Komponenta = 'VB' THEN COALESCE(a.dindug, 0) - COALESCE(a.dinpot, 0) ELSE 0 END) AS Vanbilans,
+                COUNT_BIG(CASE WHEN k.BrojMapiranja > 1 THEN 1 END) AS NejasnaKnjizenja
+            FROM Knjizenja AS a
+            JOIN Konta AS k ON k.konto = a.konto
+            GROUP BY a.Tip, a.Klijent, NULLIF(TRIM(a.partija), '')
+        )
+        SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.Bilans, p.Vanbilans, p.NejasnaKnjizenja, w.Wcv
+        FROM PoPartiji AS p
+        OUTER APPLY (
+            SELECT TOP (1) SUM(COALESCE(a.WCV_Hfx, 0)) AS Wcv
+            FROM glava.dbo.alokacijaKolaterala_M AS a
+            WHERE a.matbroj = p.Klijent AND a.partija = p.Partija
+              AND a.Datum_izvjestaja < DATEADD(day, 1, @date)
+            GROUP BY CAST(a.Datum_izvjestaja AS date)
+            ORDER BY CAST(a.Datum_izvjestaja AS date) DESC
+        ) AS w
+        ORDER BY p.Tip, p.Klijent, p.Partija;
+        """;
+
+    private static byte[] AppendDailyFinancePreview(byte[] limitsWorkbook, DailyFinancePreview preview)
+    {
+        using var input = new MemoryStream(limitsWorkbook);
+        using var workbook = new XLWorkbook(input);
+        var sheet = workbook.Worksheets.Add("DataHub - testni obračun");
+        sheet.Style.Font.FontName = "Amalia";
+        sheet.Cell(1, 1).Value = $"Testni DataHub obračun za {preview.Date:dd.MM.yyyy.}";
+        sheet.Range(1, 1, 1, 7).Merge().Style.Font.Bold = true;
+        sheet.Cell(2, 1).Value = $"Klijenata u aktivnom registru: {preview.RegistryClients}. "
+            + $"Klijenata s obračunom: {preview.Parties.Select(row => (row.Type, row.Customer)).Distinct().Count()}. "
+            + "Prazan WCV označava da presjek nije pronađen.";
+        sheet.Range(2, 1, 2, 7).Merge();
+
+        string[] headers = ["Vrsta lica", "Matbroj / JMBG", "Partija", "Bilans (BAM)", "VB ukupno (BAM)", "Ukupno (BAM)", "WCV (BAM)"];
+        for (var index = 0; index < headers.Length; index++)
+            sheet.Cell(3, index + 1).Value = headers[index];
+        sheet.Range(3, 1, 3, headers.Length).Style.Font.Bold = true;
+        for (var index = 0; index < preview.Parties.Count; index++)
+        {
+            var item = preview.Parties[index];
+            var row = index + 4;
+            sheet.Cell(row, 1).Value = item.Type;
+            sheet.Cell(row, 2).Value = item.Customer;
+            sheet.Cell(row, 3).Value = item.Party;
+            sheet.Cell(row, 4).Value = item.Balance;
+            sheet.Cell(row, 5).Value = item.OffBalance;
+            sheet.Cell(row, 6).Value = item.Balance + item.OffBalance;
+            if (item.Wcv is { } wcv) sheet.Cell(row, 7).Value = wcv;
+        }
+        if (preview.Parties.Count > 0)
+        {
+            sheet.Range(4, 4, preview.Parties.Count + 3, 7).Style.NumberFormat.Format = "#,##0.00";
+            sheet.Range(3, 1, preview.Parties.Count + 3, 7).SetAutoFilter();
+        }
+        sheet.Columns(1, 7).AdjustToContents();
+        sheet.SheetView.FreezeRows(3);
+        using var output = new MemoryStream();
+        workbook.SaveAs(output);
+        return output.ToArray();
     }
 
     private sealed record LegacyExposure(string? Currency, bool? IsLimitBreached, decimal? RegulatoryCapital, decimal? CoreCapital, bool IsActive = true);
