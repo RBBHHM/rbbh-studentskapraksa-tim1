@@ -293,13 +293,13 @@ public partial class ReportService : IReportService
 
     private async Task<DateTime> ReadDailyReportingDateAsync()
     {
-        var connectionString = _configuration?["FinanceMonthly:ConnectionString"];
-        if (string.IsNullOrWhiteSpace(connectionString) || _configuration?["FinanceMonthly:Currency"] != "BAM")
+        var settings = _configuration?.GetSection("FinanceMonthly").Get<FinanceMonthlyOptions>();
+        if (settings is null || string.IsNullOrWhiteSpace(settings.ConnectionString) || settings.Currency != "BAM")
             throw new BusinessRuleException(503, "finance.source_not_configured");
 
         try
         {
-            var options = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
+            var options = settings.ConnectionOptions(_configuration?["FinanceDaily:Database"]);
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
             await using var command = connection.CreateCommand();
@@ -507,7 +507,7 @@ public partial class ReportService : IReportService
 
         try
         {
-            var options = new SqlConnectionStringBuilder(settings.ConnectionString) { ConnectTimeout = 5 };
+            var options = settings.ConnectionOptions(daily ? _configuration?["FinanceDaily:Database"] : null);
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
             if (table is not null) await SqlFinanceMonthlySource.EnsureMonthlyTableAsync(connection, table, Cancellation);

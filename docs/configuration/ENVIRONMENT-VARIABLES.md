@@ -93,13 +93,16 @@ Regulatorno generisanje traži uključene izvore u backend `appsettings`. Kada i
 | Varijabla | Namjena |
 | --- | --- |
 | `FinanceDaily.Enabled` | Uključuje DataHub obračun iz backend `appsettings`. |
+| `FinanceDaily.Database` | Početna DataHub baza dnevnog obračuna. U dostavljenoj konfiguraciji koristi se `glava`. |
 | Izvještajni datum | Posljednji raniji dan označen za izvještavanje u `glava.dbo.RBBH_Kalendar` s `Izvjestavanje = 1`. |
 
-Dnevni obračun koristi `FinanceMonthly.ConnectionString` i `FinanceMonthly.Currency` iz backend `appsettings`. Konekcija mora imati pravo čitanja nad `glava.dbo.RBBH_Kalendar`, `glava.dbo.analstanja`, `glava.dbo.kontplan` i `glava.dbo.alokacijaKolaterala_M`.
+Dnevni obračun koristi server i način autentikacije iz `FinanceMonthly.ConnectionString`, početnu bazu iz `FinanceDaily.Database` i valutu iz `FinanceMonthly.Currency`. Mjesečni obračun, lista FinRep perioda i FBA koriste početnu bazu iz `FinanceMonthly.ConnectionString`. Konekcija mora imati pravo čitanja nad `glava.dbo.RBBH_Kalendar`, `glava.dbo.analstanja`, `glava.dbo.kontplan` i `glava.dbo.alokacijaKolaterala_M`.
 
 Dnevni obračun koristi aktivna, verifikovana lica s važećim periodom povezanosti i povezuje matični broj pravnog lica ili JMBG fizičkog lica s dnevnim presjekom stanja. Evidencija bez potvrđenog ključa za povezivanje zaustavlja generisanje. Za generisanje i preuzimanje DataHub izvještaja potrebna su postojeća prava pregleda fizičkih i pravnih lica uz prava za izvještaje.
 
 Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke po partiji koriste redoslijed finansijskih kolona iz V2 mapiranja, kao i interni mjesečni izvještaj. Dnevni obračun čita `analstanja` za jedinstveni `datumP` na naredni kalendarski dan nakon izvještajnog datuma. Izvještajni datum ostaje referenca za obuhvat registra i WCV. Ako presjek nedostaje ili postoji više vremena presjeka za taj dan, generisanje se zaustavlja. Saldo je zbir razlika `dindug - dinpot` za konta po FinRep mapiranju iz kontnog plana. Nedostajući iznosi na obuhvaćenim stavkama zaustavljaju generisanje. Mjesečni obračun primjenjuje klasifikaciju 720 iz FinRep arhive. WCV koristi posljednji presjek do izvještajnog datuma. Prazna ćelija označava da presjek kolaterala za partiju nije pronađen. Status prekoračenja koristi jednoznačne lokalne limite u BAM-u i ukupnu izloženost po pravnom licu.
+
+Za lokalno pokretanje preko Visual Studija razvojni profil primjenjuje `FinanceMonthly.TrustServerCertificate` iz `appsettings.Development.json`, u skladu s DataHub postavkom za lokalni rad. Osnovni `appsettings.json` zadržava provjeru certifikata servera. Ako čitanje i dalje ne uspije, log backend procesa prikazuje operaciju i `SqlNumber`, prema kojem se može utvrditi uzrok.
 
 ### Interni mjesečni izvještaj po partiji
 

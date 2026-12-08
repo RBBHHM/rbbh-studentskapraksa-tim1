@@ -33,8 +33,8 @@ public partial class ReportService
             throw new BusinessRuleException(403, "errors.forbidden");
 
         var finance = _finance;
-        var connectionString = _configuration?["FinanceMonthly:ConnectionString"];
-        if (finance?.Enabled != true || string.IsNullOrWhiteSpace(connectionString))
+        var settings = _configuration?.GetSection("FinanceMonthly").Get<FinanceMonthlyOptions>();
+        if (finance?.Enabled != true || settings is null || string.IsNullOrWhiteSpace(settings.ConnectionString))
             throw new BusinessRuleException(503, "finance.source_not_configured");
 
         var register = await ReadFbaRegistryAsync(date);
@@ -46,7 +46,7 @@ public partial class ReportService
         var exposures = financeRows.ToDictionary(row => row.CustomerKey, StringComparer.Ordinal);
         if (financeKeys.Any(key => !exposures.ContainsKey(key)))
             throw new BusinessRuleException(503, "finance.incomplete_period");
-        var dpd = await ReadFbaMonthlyDpdAsync(connectionString, date, register);
+        var dpd = await ReadFbaMonthlyDpdAsync(settings, date, register);
 
         var codebook = await _context.CodeLists.IgnoreQueryFilters().AsNoTracking()
             .Where(value => value.Definition!.Name.ToUpper() == "OSNOV_POVEZANOSTI")
@@ -131,14 +131,14 @@ public partial class ReportService
         return rows;
     }
 
-    private async Task<Dictionary<string, int?>> ReadFbaMonthlyDpdAsync(string connectionString, DateTime date,
+    private async Task<Dictionary<string, int?>> ReadFbaMonthlyDpdAsync(FinanceMonthlyOptions settings, DateTime date,
         IReadOnlyList<FbaRegisterRow> register)
     {
         var result = new Dictionary<string, int?>(StringComparer.Ordinal);
         if (register.Count == 0) return result;
         try
         {
-            var options = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
+            var options = settings.ConnectionOptions();
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
             await using (var check = connection.CreateCommand())
@@ -183,7 +183,8 @@ public partial class ReportService
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException)
         {
-            _logger.LogWarning("FBA monthly DPD source unavailable. FailureType {FailureType}", error.GetType().Name);
+            _logger.LogWarning("FBA monthly DPD source unavailable. ReportDate {ReportDate}, FailureType {FailureType}, SqlNumber {SqlNumber}",
+                date, error.GetType().Name, (error as SqlException)?.Number);
             throw new BusinessRuleException(503, "finance.source_unavailable");
         }
         return result;

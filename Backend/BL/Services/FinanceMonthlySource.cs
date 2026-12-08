@@ -11,6 +11,7 @@ public sealed class FinanceMonthlyOptions
 {
     public bool Enabled { get; set; }
     public string ConnectionString { get; set; } = "";
+    public bool? TrustServerCertificate { get; set; }
     public string ArchiveSchema { get; set; } = "";
     public string ArchiveTablePrefix { get; set; } = "";
     public Dictionary<string, string> MonthlyTables { get; set; } = new();
@@ -26,6 +27,16 @@ public sealed class FinanceMonthlyOptions
 
     internal bool IsConfigured => Enabled && !string.IsNullOrWhiteSpace(ConnectionString) && Currency == "BAM";
     internal bool DiscoverArchive => !string.IsNullOrWhiteSpace(ArchiveSchema) && !string.IsNullOrWhiteSpace(ArchiveTablePrefix);
+
+    internal SqlConnectionStringBuilder ConnectionOptions(string? database = null)
+    {
+        var options = new SqlConnectionStringBuilder(ConnectionString) { ConnectTimeout = 5 };
+        if (!string.IsNullOrWhiteSpace(database))
+            options.InitialCatalog = database;
+        if (TrustServerCertificate is { } trustServerCertificate)
+            options.TrustServerCertificate = trustServerCertificate;
+        return options;
+    }
 
     internal string ResolveMonthlyTable(DateOnly monthEnd)
     {
@@ -86,7 +97,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         {
             try
             {
-                var connectionOptions = new SqlConnectionStringBuilder(Settings.ConnectionString) { ConnectTimeout = 5 };
+                var connectionOptions = Settings.ConnectionOptions();
                 await using var connection = new SqlConnection(connectionOptions.ConnectionString);
                 await connection.OpenAsync(ct);
                 await using var command = connection.CreateCommand();
@@ -173,7 +184,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var rows = new Dictionary<string, FinanceExposure>(StringComparer.Ordinal); var keys = customers.Distinct(StringComparer.Ordinal).ToArray();
         try
         {
-            var connectionOptions = new SqlConnectionStringBuilder(Settings.ConnectionString) { ConnectTimeout = 5 };
+            var connectionOptions = Settings.ConnectionOptions();
             await using var connection = new SqlConnection(connectionOptions.ConnectionString); await connection.OpenAsync(ct);
             await EnsureMonthlyTableAsync(connection, table, ct);
             foreach (var batch in keys.Chunk(500))

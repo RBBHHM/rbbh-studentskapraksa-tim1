@@ -69,16 +69,24 @@ body { background: var(--surface-default); color: var(--text-primary); }
 .registry-capital-table { min-width: 520px; }
 .registry-reports-table { min-width: 720px; }
 .reports-generation {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
+  display: grid;
   gap: .75rem;
   margin-block-end: 1.25rem;
 }
-.reports-period-panel { margin-block-end: 0; }
-.reports-period-panel:last-child { flex: 1 1 22rem; }
-.reports-period-panel .app-alert-with-action { width: 100%; margin: 0; }
-.reports-period-panel select { min-height: 2.5rem; max-width: 100%; }
+.reports-generation .reports-controls { margin-block-end: 0; }
+.reports-controls { align-items: flex-end; }
+.reports-controls .rbi-button,
+.reports-controls .rbi-input,
+.reports-controls select { min-block-size: 2.5rem; }
+.reports-period-field { flex: 0 1 16rem; max-inline-size: 100%; }
+.reports-identifier-field { flex: 1 1 16rem; max-inline-size: 24rem; }
+.reports-inline-alert.app-alert-with-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.reports-inline-alert > .rbi-alert { flex: 1 1 24rem; min-inline-size: 0; }
+.reports-generation .reports-inline-alert { margin: 0; }
 .reports-feedback { margin-block-end: 1rem; }
 .reports-section-title { margin-block: 1.25rem .625rem; }
 .registry-notifications-table { min-width: 720px; }

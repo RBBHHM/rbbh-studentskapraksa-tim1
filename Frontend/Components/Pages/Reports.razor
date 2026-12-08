@@ -30,7 +30,7 @@ else if (_authenticated)
     }
     @if (_generated is { } generated)
     {
-        <div class="app-alert-with-action reports-feedback">
+        <div class="app-alert-with-action reports-inline-alert reports-feedback">
             <RbiAlert Tone="@(_downloadFailed ? RbiAlertTone.Warning : RbiAlertTone.Success)"
                       Title="@T["reports.saved"]" Announcement="RbiAlertAnnouncement.Polite">
                 <div>@T.Format("reports.saved-summary", TypeLabel(generated), DateLabel(generated), generated.TotalClients)</div>
@@ -50,15 +50,13 @@ else if (_authenticated)
     @if (!_refreshing && _canGenerate)
     {
         <section aria-label="@T["reports.title"]" class="reports-generation">
-            <div class="registry-panel reports-period-panel">
+            <div class="registry-panel reports-controls">
                 <RbiButton Disabled="_busy" OnClick="() => GenerateAsync(false)">
                     <RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-daily"]
                 </RbiButton>
-            </div>
-            <div class="registry-panel reports-period-panel">
                 @if (_selectedPeriod is not null)
                 {
-                    <div class="registry-field">
+                    <div class="registry-field reports-period-field">
                         <label for="report-period">@T["reports.period"]</label>
                         <select id="report-period" class="rbi-control rbi-input" @bind="_selectedPeriod" disabled="@_busy">
                             @foreach (var period in _periods)
@@ -74,19 +72,24 @@ else if (_authenticated)
                         <RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-fba"]
                     </RbiButton>
                 }
-                else
-                {
-                    <div class="app-alert-with-action">
-                        <RbiAlert Tone="RbiAlertTone.Information" Title="@T["reports.periods-unavailable"]" Announcement="RbiAlertAnnouncement.Polite">
-                            @T[_periodsMessage]
-                        </RbiAlert>
-                        <div><RbiButton Disabled="_busy" OnClick="LoadAsync" Variant="RbiButtonVariant.Secondary">@T["state.retry"]</RbiButton></div>
-                    </div>
-                }
             </div>
+            @if (_selectedPeriod is null)
+            {
+                <div class="app-alert-with-action reports-inline-alert">
+                    <RbiAlert Tone="@(_periodsLoadFailed ? RbiAlertTone.Warning : RbiAlertTone.Information)"
+                              Title="@T[_periodsLoadFailed ? "reports.periods-load-error" : "reports.periods-unavailable"]"
+                              Announcement="RbiAlertAnnouncement.Polite">
+                        @if (!_periodsLoadFailed)
+                        {
+                            @T[_periodsMessage]
+                        }
+                    </RbiAlert>
+                    <div><RbiButton Disabled="@(_busy || _loadingPeriods)" OnClick="LoadPeriodsAsync" Variant="RbiButtonVariant.Secondary">@T["state.retry"]</RbiButton></div>
+                </div>
+            }
         </section>
     }
-    @if (_busy)
+    @if (_busy || _loadingPeriods)
     {
         <p role="status" class="registry-help">@T["state.loading"]</p>
     }
@@ -124,15 +127,15 @@ else if (_authenticated)
     @if (!_refreshing)
     {
         <h2 class="reports-section-title">@T["reports.client-exports"]</h2>
-        <div class="registry-panel">
+        <div class="registry-panel reports-controls">
             <RbiButton Disabled="_busy" OnClick="ExportAllAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.all-clients"]</RbiButton>
-            <div class="registry-field registry-field--grow">
+            <div class="registry-field reports-identifier-field">
                 <label for="report-identifier">@T["reports.identifier"]</label>
                 <RbiInput Id="report-identifier" @bind-Value="_identifier" UpdateMode="RbiInputUpdateMode.Input" maxlength="13" inputmode="numeric"
                           aria-invalid="@(!string.IsNullOrEmpty(_identifier) && !ValidIdentifier ? "true" : null)" aria-describedby="report-identifier-help" />
-                <span id="report-identifier-help" class="registry-help">@T["reports.identifier-help"]</span>
             </div>
             <RbiButton Disabled="@(_busy || !ValidIdentifier)" OnClick="ExportClientAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.client-download"]</RbiButton>
+            <p id="report-identifier-help" class="registry-help app-visually-hidden">@T["reports.identifier-help"]</p>
         </div>
     }
 }
@@ -146,7 +149,7 @@ else { <div role="status">@T["state.loading"]</div> }
     private int _dailyPage = 1, _monthlyPage = 1;
     private string? _identifier, _loadError, _actionError, _actionTitle, _selectedPeriod;
     private ReportEntry? _generated;
-    private bool _downloadFailed;
+    private bool _downloadFailed, _loadingPeriods, _periodsLoadFailed;
     private bool _disposed, _authenticated, _canRead, _canGenerate, _busy, _refreshing = true;
     private int DailyPages => Math.Max(1, (int)Math.Ceiling(_daily.Total / (double)Math.Max(1, _daily.PageSize)));
     private int MonthlyPages => Math.Max(1, (int)Math.Ceiling(_monthly.Total / (double)Math.Max(1, _monthly.PageSize)));
@@ -198,6 +201,9 @@ else { <div role="status">@T["state.loading"]</div> }
     }
     private async Task LoadPeriodsAsync()
     {
+        if (_loadingPeriods) return;
+        _loadingPeriods = true;
+        _periodsLoadFailed = false;
         _periods = [];
         _periodsMessage = "reports.periods-empty";
         try
@@ -221,11 +227,18 @@ else { <div role="status">@T["state.loading"]</div> }
         }
         catch (RegistryApiException error)
         {
-            _periodsMessage = error.StatusCode == HttpStatusCode.Forbidden
-                ? "errors.forbidden" : "reports.periods-load-error";
+            if (error.StatusCode == HttpStatusCode.Forbidden)
+                _periodsMessage = "errors.forbidden";
+            else
+                _periodsLoadFailed = true;
         }
-        if (!_periods.Any(period => period.Value == _selectedPeriod))
-            _selectedPeriod = _periods.Count > 0 ? _periods[0].Value : null;
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally
+        {
+            if (!_periods.Any(period => period.Value == _selectedPeriod))
+                _selectedPeriod = _periods.Count > 0 ? _periods[0].Value : null;
+            _loadingPeriods = false;
+        }
     }
 
     private Task ChangeDailyAsync(int page) => ChangeReportPageAsync(ReportKind.Daily, page, DailyPages);
