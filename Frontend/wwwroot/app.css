@@ -73,7 +73,23 @@ body { background: var(--surface-default); color: var(--text-primary); }
   gap: .75rem;
   margin-block-end: 1.25rem;
 }
-.reports-generation .reports-controls { margin-block-end: 0; }
+.reports-generation .reports-loading { display: flex; align-items: center; color: var(--text-secondary); }
+.reports-spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: 1rem;
+  block-size: 1rem;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: reports-spin .75s linear infinite;
+}
+@keyframes reports-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .reports-spinner { animation: none; }
+}
+.reports-controls { margin-block-end: 0; }
 .reports-controls { align-items: flex-end; }
 .reports-controls .rbi-button,
 .reports-controls .rbi-input,

@@ -52,7 +52,15 @@ else if (_authenticated)
         <section aria-label="@T["reports.title"]" class="reports-generation">
             <div class="registry-panel reports-controls">
                 <RbiButton Disabled="_busy" OnClick="() => GenerateAsync(false)">
-                    <RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-daily"]
+                    @if (_activeGeneration == "reports.generate-daily")
+                    {
+                        <span class="reports-spinner" aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <RbiIcon Name="RbiIconName.FileText" />
+                    }
+                    @T["reports.generate-daily"]
                 </RbiButton>
                 @if (_selectedPeriod is not null)
                 {
@@ -66,10 +74,26 @@ else if (_authenticated)
                         </select>
                     </div>
                     <RbiButton Disabled="_busy" OnClick="() => GenerateAsync(true)">
-                        <RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-monthly"]
+                        @if (_activeGeneration == "reports.generate-monthly")
+                    {
+                        <span class="reports-spinner" aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <RbiIcon Name="RbiIconName.FileText" />
+                    }
+                    @T["reports.generate-monthly"]
                     </RbiButton>
                     <RbiButton Disabled="_busy" OnClick="() => GenerateAsync(true, true)" Variant="RbiButtonVariant.Secondary">
-                        <RbiIcon Name="RbiIconName.FileText" />@T["reports.generate-fba"]
+                        @if (_activeGeneration == "reports.generate-fba")
+                    {
+                        <span class="reports-spinner" aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <RbiIcon Name="RbiIconName.FileText" />
+                    }
+                    @T["reports.generate-fba"]
                     </RbiButton>
                 }
             </div>
@@ -91,11 +115,17 @@ else if (_authenticated)
     }
     @if (_busy || _loadingPeriods)
     {
-        <p role="status" class="registry-help">@T["state.loading"]</p>
+        <div class="reports-loading" role="status">
+            @if (_activeGeneration is null)
+            {
+                <span class="reports-spinner" aria-hidden="true"></span>
+            }
+            <span class="app-visually-hidden">@T["state.loading"]</span>
+        </div>
     }
 
     <h2 class="reports-section-title">@T["reports.archive"]</h2>
-    @if (_refreshing) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
+    @if (_refreshing) { <div role="status"><span class="app-visually-hidden">@T["state.loading"]</span><RbiSkeleton /></div> }
     else if (_loadError is not null)
     {
         <div class="app-alert-with-action">
@@ -139,7 +169,13 @@ else if (_authenticated)
         </div>
     }
 }
-else { <div role="status">@T["state.loading"]</div> }
+else
+{
+    <div class="reports-loading" role="status">
+        <span class="reports-spinner" aria-hidden="true"></span>
+        <span class="app-visually-hidden">@T["state.loading"]</span>
+    </div>
+}
 
 @code {
     private readonly CancellationTokenSource _lifetime = new();
@@ -149,6 +185,7 @@ else { <div role="status">@T["state.loading"]</div> }
     private int _dailyPage = 1, _monthlyPage = 1;
     private string? _identifier, _loadError, _actionError, _actionTitle, _selectedPeriod;
     private ReportEntry? _generated;
+    private string? _activeGeneration;
     private bool _downloadFailed, _loadingPeriods, _periodsLoadFailed;
     private bool _disposed, _authenticated, _canRead, _canGenerate, _busy, _refreshing = true;
     private int DailyPages => Math.Max(1, (int)Math.Ceiling(_daily.Total / (double)Math.Max(1, _daily.PageSize)));
@@ -266,6 +303,7 @@ else { <div role="status">@T["state.loading"]</div> }
         var period = _periods.FirstOrDefault(candidate => candidate.Value == _selectedPeriod);
         if (monthly && period.Value is null) return;
         _busy = true;
+        _activeGeneration = fba ? "reports.generate-fba" : monthly ? "reports.generate-monthly" : "reports.generate-daily";
         _actionError = _actionTitle = null;
         try
         {
@@ -276,11 +314,19 @@ else { <div role="status">@T["state.loading"]</div> }
                     : await Api.GenerateRegulatoryDailyAsync(_token);
             _generated = report;
             _downloadFailed = false;
+            _activeGeneration = null;
+            StateHasChanged();
             try { await Files.DownloadAsync(await Api.DownloadAsync(report.Id, _token), _token); }
             catch (RegistryApiException) { _downloadFailed = true; }
             catch (JSException) { _downloadFailed = true; }
-            _dailyPage = _monthlyPage = 1;
-            await LoadAsync();
+            try
+            {
+                var archive = await Api.ListRegulatoryAsync(monthly ? ReportKind.Monthly : ReportKind.Daily, 1, _token);
+                if (monthly) { _monthly = archive; _monthlyPage = archive.Page; }
+                else { _daily = archive; _dailyPage = archive.Page; }
+                _loadError = null;
+            }
+            catch (RegistryApiException exception) { _loadError = exception.MessageKey; }
         }
         catch (RegistryApiException exception)
         {
@@ -288,7 +334,11 @@ else { <div role="status">@T["state.loading"]</div> }
             _actionError = ReportErrorKey(exception);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        finally { _busy = false; }
+        finally
+        {
+            _activeGeneration = null;
+            _busy = false;
+        }
     }
     private static string ReportErrorKey(RegistryApiException exception) => exception.Code switch
     {

@@ -556,6 +556,9 @@ public partial class ReportService : IReportService
                 var included = daily ? "" : $"WHERE a.Finrep_BS NOT IN ({vbCodes}) OR a.FBA_BS <> '720' OR a.FBA_BS IS NULL";
 
                 command.CommandText = $"""
+                    SET NOCOUNT ON;
+                    DROP TABLE IF EXISTS #ReportParties;
+
                     WITH Klijenti AS (
                         SELECT Tip, Klijent FROM (VALUES {string.Join(", ", values)}) AS v(Tip, Klijent)
                     ),
@@ -567,16 +570,32 @@ public partial class ReportService : IReportService
                         {included}
                         GROUP BY a.Tip, a.Klijent, a.Partija
                     )
-                    SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, w.Wcv, {outputColumns}
+                    SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, {outputColumns}
+                    INTO #ReportParties
                     FROM PoPartiji AS p
-                    OUTER APPLY (
-                        SELECT TOP (1) SUM(COALESCE(a.WCV_Hfx, 0)) AS Wcv
+                    ORDER BY p.Tip, p.Klijent, p.Partija;
+
+                    WITH RelevantParties AS (
+                        SELECT DISTINCT Klijent, Partija
+                        FROM #ReportParties
+                        WHERE Partija IS NOT NULL
+                    ),
+                    CollateralByDay AS (
+                        SELECT p.Klijent, p.Partija, CONVERT(date, a.Datum_izvjestaja) AS SnapshotDay,
+                            SUM(COALESCE(a.WCV_Hfx, 0)) AS Wcv
                         FROM glava.dbo.alokacijaKolaterala_M AS a
-                        WHERE a.matbroj = p.Klijent AND a.partija = p.Partija
-                          AND a.Datum_izvjestaja < DATEADD(day, 1, @date)
-                        GROUP BY CAST(a.Datum_izvjestaja AS date)
-                        ORDER BY CAST(a.Datum_izvjestaja AS date) DESC
-                    ) AS w
+                        JOIN RelevantParties AS p ON a.matbroj = p.Klijent AND a.partija = p.Partija
+                        WHERE a.Datum_izvjestaja < DATEADD(day, 1, @date)
+                        GROUP BY p.Klijent, p.Partija, CONVERT(date, a.Datum_izvjestaja)
+                    ),
+                    RankedCollateral AS (
+                        SELECT Klijent, Partija, Wcv,
+                            ROW_NUMBER() OVER (PARTITION BY Klijent, Partija ORDER BY SnapshotDay DESC) AS SnapshotRank
+                        FROM CollateralByDay
+                    )
+                    SELECT p.Tip, p.Klijent, p.Partija, p.InvalidRows, w.Wcv, {outputColumns}
+                    FROM #ReportParties AS p
+                    LEFT JOIN RankedCollateral AS w ON w.Klijent = p.Klijent AND w.Partija = p.Partija AND w.SnapshotRank = 1
                     ORDER BY p.Tip, p.Klijent, p.Partija;
                     """;
 
