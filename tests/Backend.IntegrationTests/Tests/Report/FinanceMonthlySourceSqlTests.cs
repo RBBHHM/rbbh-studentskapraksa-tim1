@@ -41,6 +41,7 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
             SELECT * INTO dbo.FinanceSnapshot_20000229 FROM dbo.FinanceFixture;
             SELECT * INTO dbo.FinanceSnapshot_20000330 FROM dbo.FinanceFixture;
             SELECT * INTO dbo.FinanceSnapshot_20000430 FROM dbo.FinanceFixture;
+            SELECT * INTO dbo.FinanceSnapshotX20000531 FROM dbo.FinanceFixture;
             """);
 
         Assert.Equal(new[] { "2000-04", "2000-02" }, await Source().ListPeriods(default));

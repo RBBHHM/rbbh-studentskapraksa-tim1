@@ -104,6 +104,8 @@ Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke po partiji korist
 
 Za lokalno pokretanje preko Visual Studija razvojni profil primjenjuje `FinanceMonthly.TrustServerCertificate` iz `appsettings.Development.json`, u skladu s DataHub postavkom za lokalni rad. Osnovni `appsettings.json` zadržava provjeru certifikata servera. Ako čitanje i dalje ne uspije, log backend procesa prikazuje operaciju i `SqlNumber`, prema kojem se može utvrditi uzrok.
 
+Ako dnevni log prijavi `Daily analstanja snapshot missing` za stari izvještajni datum, uporedite zadnji dan označen u `RBBH_Kalendar` s realnim datumima presjeka u `analstanja`. `docs/configuration/CHECK-DAILY-REPORT-DATES.sql` vraća te datume bez podataka o klijentima. Datum presjeka drugog dana ne treba koristiti dok nije potvrđeno kojem izvještajnom danu pripada.
+
 ### Interni mjesečni izvještaj po partiji
 
 Za interni mjesečni export po partiji postavi `FinanceMonthly.InternalByParty` na `true` u odgovarajućem backend `appsettings` fajlu. Za odabrani mjesec aplikacija traži presjek za posljednji dan mjeseca u FinRep arhivi. Ovaj obračun čita sirovu mjesečnu arhivu s kolonama `Maticni_broj`, `Partija`, `Finrep_BS`, `FBA_BS` i `saldo`. Koristi istu DataHub konekciju i potvrđenu valutu `BAM`. Datum izvještaja je posljednji dan odabranog mjeseca.

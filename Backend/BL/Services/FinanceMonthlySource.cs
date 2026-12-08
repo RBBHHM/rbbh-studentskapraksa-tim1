@@ -102,6 +102,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 await using var connection = new SqlConnection(connectionOptions.ConnectionString);
                 await connection.OpenAsync(ct);
                 phase = "ReadArchiveCatalog";
+                var candidates = new List<(string Name, string Period)>();
                 await using var command = connection.CreateCommand();
                 command.CommandTimeout = 10;
                 command.CommandText = """
@@ -109,21 +110,47 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                     FROM sys.tables AS t
                     JOIN sys.schemas AS s ON s.schema_id = t.schema_id
                     WHERE s.name = @schema
-                      AND LEFT(t.name, LEN(@prefix)) = @prefix
-                      AND LEN(t.name) = LEN(@prefix) + 8
-                      AND HAS_PERMS_BY_NAME(QUOTENAME(s.name) + '.' + QUOTENAME(t.name), 'OBJECT', 'SELECT') = 1;
+                      AND t.name LIKE @pattern ESCAPE N'~'
+                      AND LEN(t.name) = @nameLength;
                     """;
                 command.Parameters.Add("@schema", SqlDbType.NVarChar, 128).Value = Settings.ArchiveSchema;
-                command.Parameters.Add("@prefix", SqlDbType.NVarChar, 128).Value = Settings.ArchiveTablePrefix;
-                await using var reader = await command.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct))
+                var prefix = Settings.ArchiveTablePrefix;
+                var pattern = prefix.Replace("~", "~~").Replace("%", "~%").Replace("_", "~_").Replace("[", "~[");
+                command.Parameters.Add("@pattern", SqlDbType.NVarChar, 257).Value = pattern + "%";
+                command.Parameters.Add("@nameLength", SqlDbType.Int).Value = prefix.Length + 8;
+                await using (var reader = await command.ExecuteReaderAsync(ct))
                 {
-                    var name = reader.GetString(0);
-                    if (!name.StartsWith(Settings.ArchiveTablePrefix, StringComparison.OrdinalIgnoreCase)) continue;
-                    var suffix = name[Settings.ArchiveTablePrefix.Length..];
-                    if (DateOnly.TryParseExact(suffix, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
-                        date.Year >= 2000 && date < today && date.Day == DateTime.DaysInMonth(date.Year, date.Month))
-                        periods.Add(date.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+                    while (await reader.ReadAsync(ct))
+                    {
+                        var name = reader.GetString(0);
+                        if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (DateOnly.TryParseExact(name[prefix.Length..], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
+                            date.Year >= 2000 && date < today && date.Day == DateTime.DaysInMonth(date.Year, date.Month))
+                            candidates.Add((name, date.ToString("yyyy-MM", CultureInfo.InvariantCulture)));
+                    }
+                }
+
+                phase = "CheckArchiveSelectPermission";
+                foreach (var batch in candidates.Chunk(500))
+                {
+                    await using var permission = connection.CreateCommand();
+                    permission.CommandTimeout = 10;
+                    permission.Parameters.Add("@schema", SqlDbType.NVarChar, 128).Value = Settings.ArchiveSchema;
+                    var values = new string[batch.Length];
+                    for (var index = 0; index < batch.Length; index++)
+                    {
+                        var parameter = $"@name{index}";
+                        values[index] = $"({index}, {parameter})";
+                        permission.Parameters.Add(parameter, SqlDbType.NVarChar, 128).Value = batch[index].Name;
+                    }
+                    permission.CommandText = $"""
+                        SELECT candidate.Ordinal
+                        FROM (VALUES {string.Join(", ", values)}) AS candidate(Ordinal, Name)
+                        WHERE HAS_PERMS_BY_NAME(QUOTENAME(@schema) + N'.' + QUOTENAME(candidate.Name), 'OBJECT', 'SELECT') = 1;
+                        """;
+                    await using var readable = await permission.ExecuteReaderAsync(ct);
+                    while (await readable.ReadAsync(ct))
+                        periods.Add(batch[readable.GetInt32(0)].Period);
                 }
             }
             catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
