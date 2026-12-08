@@ -310,8 +310,10 @@ public partial class ReportService : IReportService
                 WHERE Izvjestavanje = 1 AND Datum >= @minimum AND Datum < @today;
                 """;
             command.Parameters.Add("@minimum", SqlDbType.Date).Value = new DateTime(2000, 1, 1);
-            command.Parameters.Add("@today", SqlDbType.Date).Value = DateTime.UtcNow.Date;
+            var today = DateTime.UtcNow.Date;
+            command.Parameters.Add("@today", SqlDbType.Date).Value = today;
             if (await command.ExecuteScalarAsync(Cancellation) is DateTime date) return date;
+            _logger.LogWarning("Daily reporting calendar has no eligible reporting day before {Today}", today);
             throw new BusinessRuleException(503, "finance.incomplete_period");
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
@@ -604,7 +606,12 @@ public partial class ReportService : IReportService
             throw new BusinessRuleException(503, "finance.source_unavailable");
         }
 
-        if (parties.Count == 0) throw new BusinessRuleException(503, "finance.incomplete_period");
+        if (parties.Count == 0)
+        {
+            _logger.LogWarning("Report has no matching mapped financial rows. Daily {Daily}, ReportDate {ReportDate}, RegistryClients {RegistryClients}",
+                daily, date, keys.Length);
+            throw new BusinessRuleException(503, "finance.incomplete_period");
+        }
         return new MonthlyPartySnapshot(date, keys.Length, parties);
     }
 
@@ -619,14 +626,23 @@ public partial class ReportService : IReportService
             GROUP BY datumP
             ORDER BY datumP;
             """;
-        command.Parameters.Add("@snapshotDay", SqlDbType.Date).Value = reportDate.AddDays(1);
+        var snapshotDay = reportDate.AddDays(1);
+        command.Parameters.Add("@snapshotDay", SqlDbType.Date).Value = snapshotDay;
         await using var reader = await command.ExecuteReaderAsync(Cancellation);
         if (!await reader.ReadAsync(Cancellation))
+        {
+            _logger.LogWarning("Daily analstanja snapshot missing. ReportDate {ReportDate}, ExpectedSnapshotDay {ExpectedSnapshotDay}",
+                reportDate, snapshotDay);
             throw new BusinessRuleException(503, "finance.incomplete_period");
+        }
 
         var snapshot = reader.GetDateTime(0);
         if (await reader.ReadAsync(Cancellation))
+        {
+            _logger.LogWarning("Daily analstanja has multiple snapshots. ReportDate {ReportDate}, ExpectedSnapshotDay {ExpectedSnapshotDay}",
+                reportDate, snapshotDay);
             throw new BusinessRuleException(409, "finance.registry_reconciliation");
+        }
         return snapshot;
     }
 

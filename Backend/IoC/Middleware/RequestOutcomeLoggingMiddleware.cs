@@ -17,11 +17,14 @@ public sealed class RequestOutcomeLoggingMiddleware(RequestDelegate next, ILogge
         var started = Stopwatch.GetTimestamp();
         await next(context);
 
+        var status = context.Response.StatusCode;
+        if (status < 400)
+            return;
+
         // Route templates retain the operation name without concrete path identifiers.
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)";
-        var status = context.Response.StatusCode;
-        logger.Log(status >= 400 ? LogLevel.Warning : LogLevel.Information,
-            "API request completed. Method {RequestMethod}. Route {Route}. Status {StatusCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}",
+        logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning,
+            "API request failed. Method {RequestMethod}. Route {Route}. Status {StatusCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}",
             context.Request.Method, route, status, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             context.TraceIdentifier);
     }

@@ -95,11 +95,13 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
 
         if (Settings.DiscoverArchive)
         {
+            var phase = "OpenConnection";
             try
             {
                 var connectionOptions = Settings.ConnectionOptions();
                 await using var connection = new SqlConnection(connectionOptions.ConnectionString);
                 await connection.OpenAsync(ct);
+                phase = "ReadArchiveCatalog";
                 await using var command = connection.CreateCommand();
                 command.CommandTimeout = 10;
                 command.CommandText = """
@@ -126,8 +128,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             }
             catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
             {
-                logger.LogWarning("FinRep archive discovery failed. FailureType {FailureType}, SqlNumber {SqlNumber}",
-                    error.GetType().Name, (error as SqlException)?.Number);
+                logger.LogWarning("FinRep archive discovery failed. Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}",
+                    phase, error.GetType().Name, (error as SqlException)?.Number);
                 throw Unavailable();
             }
         }
