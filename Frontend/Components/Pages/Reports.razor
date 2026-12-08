@@ -128,7 +128,7 @@ else { <div role="status">@T["state.loading"]</div> }
     private string SourceLabel(ReportEntry report) => report.DataSource switch
     {
         "finance.monthly.fba" => T["reports.source.fba"],
-        "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" or "finance.daily.analitika.metrics" => T["reports.source.finance"],
+        "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" or "finance.daily.analitika.metrics" or "finance.daily.analstanja" => T["reports.source.finance"],
         "local.clientlimits" => T["reports.source.local"],
         _ => T["reports.source.unknown"]
     };

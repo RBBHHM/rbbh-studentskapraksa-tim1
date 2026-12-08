@@ -6,7 +6,7 @@ namespace RBBH.ConnectedParties.DL.DTO.Report;
 public class ReportDTO
 {
     public string DataSource { get; set; } = "legacy.unspecified";
-    public bool IsAuthoritative => DataSource is "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" or "finance.monthly.fba";
+    public bool IsAuthoritative => DataSource is "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" or "finance.daily.analitika.metrics" or "finance.daily.analstanja" or "finance.monthly.fba";
     public long Id { get; set; }
     public string ReportType { get; set; } = string.Empty;
     public DateTime ReportDate { get; set; }

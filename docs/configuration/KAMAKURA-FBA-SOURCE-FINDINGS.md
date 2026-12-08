@@ -18,3 +18,9 @@ Opažanja su iz definicije `glava.dbo.prcIAS_Eksponiranost_FBA` prikazane u SSMS
 - Iz dinamičkog SQL-a za pravna i fizička lica pročitati cijele klauzule `WHERE` i `GROUP BY` nakon `FROM @TabelaStanja`. Utvrditi da li glavni izračun za izabrani mjesec koristi samo jedan presjek ili zbir do tog datuma i kako se biraju konta.
 - Potvrditi s vlasnikom izvještaja da li Registar treba preuzeti isti poslovni obračun. Uporediti postojeći FinRep rezultat iz `ReportService.Fba.cs` s poslovno potvrđenim FBA rezultatom za isti zatvoreni mjesec, uz zasebnu provjeru bilansa, vanbilansa i DPD-a.
 - Za sljedeću provjeru koristiti [upit za čitanje definicija](KAMAKURA-REPORT-CALCULATION.sql). Ograničiti razmjenu na relevantne izraze i izostaviti identifikatore klijenata i posebne literale. Sama FBA procedura u prikazanom kodu sadrži izmjene izvještajnih podataka.
+
+## Primjena u Registru
+
+Dnevni izvještaj koristi `glava.dbo.analstanja` prema provjeri za izvještajni datum 2.12.2026. i presjek `datumP` od 3.12.2026. Obračun grupiše saldo po licu i partiji prema finansijskim kolonama V2 mapiranja. Za potvrdu pravila treba ponoviti poređenje i za izvještajni dan pred vikend ili praznik.
+
+Interni mjesečni izvještaj i FBA Excel koriste FinRep presjek za kraj traženog mjeseca. U prikazanim kolonama `anal_promet` nema klasifikacije `FBA_BS` potrebne za izuzetak 720. Za potvrdu eventualnog prelaska na Kamakura obračun potreban je potpun izvor s mapiranjem klasifikacije i poređenje oba rezultata za isti zatvoreni mjesec. Prazna klasifikacija na vanbilansnoj FinRep stavci zaustavlja obračun umjesto da se takva stavka izgubi iz totala.

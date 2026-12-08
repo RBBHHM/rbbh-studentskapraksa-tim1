@@ -170,13 +170,13 @@ public partial class ReportService : IReportService
                 ?? throw new BusinessRuleException(503, "finance.incomplete_period");
             return CreateFbaWorkbook(fba);
         }
-        if (report.DataSource is InternalMonthlySource or InternalDailySource)
+        if (report.DataSource is InternalMonthlySource or InternalDailySource or LegacyInternalDailySource)
         {
             if (!await CanReadDailyFinanceAsync())
                 throw new BusinessRuleException(403, "errors.forbidden");
             var monthly = JsonSerializer.Deserialize<MonthlyPartySnapshot>(report.DataSnapshot ?? "")
                 ?? throw new BusinessRuleException(503, "finance.incomplete_period");
-            return CreateInternalFinanceWorkbook(monthly, report.DataSource == InternalDailySource);
+            return CreateInternalFinanceWorkbook(monthly, report.DataSource is InternalDailySource or LegacyInternalDailySource);
         }
         if (report.DataSource == DailyFinanceSource)
         {
@@ -381,7 +381,8 @@ public partial class ReportService : IReportService
 
 
     private const string InternalMonthlySource = "finance.monthly.parties";
-    private const string InternalDailySource = "finance.daily.analitika.metrics";
+    private const string LegacyInternalDailySource = "finance.daily.analitika.metrics";
+    private const string InternalDailySource = "finance.daily.analstanja";
     private sealed record MonthlyPartySnapshot(DateTime Date, int RegistryClients, List<MonthlyParty> Parties);
     private sealed record MonthlyParty(string Type, string Customer, string Name, string Party, decimal[] Amounts, decimal? Wcv);
     private sealed record MonthlyMetric(string Header, string Codes, bool Exclude720 = false);
@@ -485,6 +486,7 @@ public partial class ReportService : IReportService
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
             if (table is not null) await SqlFinanceMonthlySource.EnsureMonthlyTableAsync(connection, table, Cancellation);
+            var dailySnapshot = daily ? await ReadDailySnapshotAsync(connection, date) : (DateTime?)null;
             if (keys.Length == 0) return new MonthlyPartySnapshot(date, 0, parties);
             foreach (var batch in keys.Chunk(500))
             {
@@ -498,6 +500,8 @@ public partial class ReportService : IReportService
                     command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = batch[i].Customer;
                 }
                 command.Parameters.Add("@date", SqlDbType.Date).Value = date;
+                if (dailySnapshot is { } snapshot)
+                    command.Parameters.Add("@snapshot", SqlDbType.DateTime).Value = snapshot;
                 var selection = string.Join(", ", directMetrics.Select(item =>
                     $"SUM(CASE WHEN a.Finrep_BS IN ({item.Metric.Codes})"
                     + (!daily && item.Metric.Exclude720 ? " AND a.FBA_BS <> '720'" : "")
@@ -507,7 +511,7 @@ public partial class ReportService : IReportService
                 var outputColumns = string.Join(", ", directMetrics.Select(item => $"p.M{item.Index}"));
                 var rowLimit = MaximumFinanceRows + 1 - parties.Count;
 
-                // Monthly FinRep rows carry FBA_BS. Daily Analitika reads the underlying ledger postings.
+                // Monthly FinRep rows carry FBA_BS. Daily rows come from the Analstanja snapshot.
                 var source = daily ? BuildDailyMetricSource(allCodes) : $"""
                     Stavke AS (
                         SELECT c.Tip, c.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
@@ -579,6 +583,28 @@ public partial class ReportService : IReportService
         return new MonthlyPartySnapshot(date, keys.Length, parties);
     }
 
+    private async Task<DateTime> ReadDailySnapshotAsync(SqlConnection connection, DateTime reportDate)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 15;
+        command.CommandText = """
+            SELECT TOP (2) datumP
+            FROM glava.dbo.analstanja
+            WHERE datumP >= @snapshotDay AND datumP < DATEADD(day, 1, @snapshotDay)
+            GROUP BY datumP
+            ORDER BY datumP;
+            """;
+        command.Parameters.Add("@snapshotDay", SqlDbType.Date).Value = reportDate.AddDays(1);
+        await using var reader = await command.ExecuteReaderAsync(Cancellation);
+        if (!await reader.ReadAsync(Cancellation))
+            throw new BusinessRuleException(503, "finance.incomplete_period");
+
+        var snapshot = reader.GetDateTime(0);
+        if (await reader.ReadAsync(Cancellation))
+            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+        return snapshot;
+    }
+
     private static string BuildDailyMetricSource(string codes) => $"""
         Konta AS (
             SELECT konto,
@@ -593,18 +619,18 @@ public partial class ReportService : IReportService
         Knjizenja AS (
             SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
             FROM Klijenti AS c
-            JOIN glava.dbo.analitika AS a ON a.matbroj = c.Klijent
-            WHERE c.Tip = 'PL' AND a.datum_val < DATEADD(day, 1, @date)
+            JOIN glava.dbo.analstanja AS a ON a.matbroj = c.Klijent
+            WHERE c.Tip = 'PL' AND a.datumP = @snapshot
             UNION ALL
             SELECT c.Tip, c.Klijent, a.partija, a.konto, a.dindug, a.dinpot
             FROM Klijenti AS c
-            JOIN glava.dbo.analitika AS a ON a.jmbg = c.Klijent
-            WHERE c.Tip = 'FL' AND a.datum_val < DATEADD(day, 1, @date)
+            JOIN glava.dbo.analstanja AS a ON a.jmbg = c.Klijent
+            WHERE c.Tip = 'FL' AND a.datumP = @snapshot
         ),
         Stavke AS (
             SELECT a.Tip, a.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.partija)), '') AS Partija,
                 k.Finrep_BS, k.InvalidMapping,
-                CONVERT(decimal(38,12), COALESCE(a.dindug, 0) - COALESCE(a.dinpot, 0)) AS Amount
+                CONVERT(decimal(38,12), a.dindug - a.dinpot) AS Amount
             FROM Knjizenja AS a
             JOIN Konta AS k ON k.konto = a.konto
         )

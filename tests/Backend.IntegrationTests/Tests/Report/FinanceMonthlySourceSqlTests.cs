@@ -63,7 +63,8 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
                 ('001', '1070300', '100', 500),
                 ('001', '4010100', '100', 20), ('001', '4010103', '100', 3),
                 ('001', '4010103', '720', 999), ('001', '2080100', '100', 12),
-                ('002', '4010100', '100', NULL), ('003', '9999999', '100', 1);
+                ('002', '4010100', '100', NULL), ('003', '9999999', '100', 1),
+                ('004', '4010100', NULL, 55), ('005', '4010100', ' ', 66);
             """);
         _options.MonthlyTables["2026-09"] = "dbo.FinrepFixture";
         _options.CustomerKeyColumn = "Maticni_broj";
@@ -75,13 +76,17 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         Assert.Equal(new FinanceExposure("003", 0, 0), rows[1]);
         Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(
             () => Source().Read(2026, 9, ["002"], default))).Status);
+        foreach (var key in new[] { "004", "005" })
+            Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(
+                () => Source().Read(2026, 9, [key], default))).Status);
     }
 
     [SqlServerFact]
     public async Task MissingNullDuplicateAndUnmappedPeriodNeverBecomeZeroOrLocalFallback()
     {
         Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, new[] { "999" }, default))).Status);
-        Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 8, new[] { "001" }, default))).Status);
+        Assert.Equal("finance.period_not_configured",
+            (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 8, new[] { "001" }, default))).Code);
         await _db.Database.ExecuteSqlRawAsync("INSERT FinanceFixture VALUES ('003',NULL,20)");
         Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, new[] { "003" }, default))).Status);
         await _db.Database.ExecuteSqlRawAsync("INSERT FinanceFixture VALUES ('001',1,2)");

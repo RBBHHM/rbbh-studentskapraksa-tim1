@@ -145,12 +145,17 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var code = Identifier(Settings.FinrepCodeColumn);
         var fba = Identifier(Settings.FbaCodeColumn);
         var inBalance = $"{code} IN ({BalanceCodes})";
-        var inOffBalance = $"{code} IN ({OffBalanceCodes}) AND {fba} <> '720'";
-        // SUM ignores nulls, so surface a missing input on any included line explicitly.
-        static string Sum(string condition, string amount) =>
-            $"CASE WHEN COUNT_BIG(CASE WHEN {condition} AND {amount} IS NULL THEN 1 END) > 0 THEN NULL " +
+        var offBalancePosition = $"{code} IN ({OffBalanceCodes})";
+        var classification = $"NULLIF(TRIM(CONVERT(varchar(32), {fba})), '')";
+        var inOffBalance = $"{offBalancePosition} AND {classification} <> '720'";
+        // SUM ignores nulls. Surface missing amounts or missing classifications on relevant rows.
+        string Sum(string condition, string invalid) =>
+            $"CASE WHEN COUNT_BIG(CASE WHEN {invalid} THEN 1 END) > 0 THEN NULL " +
             $"ELSE SUM(CASE WHEN {condition} THEN {amount} ELSE 0 END) END";
-        return $"SELECT {customer},{Sum(inBalance, amount)},{Sum(inOffBalance, amount)} " +
+        var balance = Sum(inBalance, $"({inBalance}) AND {amount} IS NULL");
+        var offBalance = Sum(inOffBalance,
+            $"(({inOffBalance}) AND {amount} IS NULL) OR ({offBalancePosition} AND {classification} IS NULL)");
+        return $"SELECT {customer},{balance},{offBalance} " +
             $"FROM {table} {where} GROUP BY {customer};";
     }
 

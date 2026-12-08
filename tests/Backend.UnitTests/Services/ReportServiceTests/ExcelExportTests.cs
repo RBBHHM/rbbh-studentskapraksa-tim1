@@ -118,6 +118,7 @@ namespace UnitTests.Services.ReportServiceTests
 
         [Theory]
         [InlineData("DAILY", "finance.daily.analitika.metrics")]
+        [InlineData("DAILY", "finance.daily.analstanja")]
         [InlineData("MONTHLY", "finance.monthly.parties")]
         public async Task InternalExportsUseTheMappingColumnOrderAndPreserveAccountIdentifiers(string type, string source)
         {
