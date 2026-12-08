@@ -211,10 +211,12 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         if (customers.Count > 20_000 || customers.Any(customer => string.IsNullOrWhiteSpace(customer) || customer.Length > 50 || customer.Any(character => character is < '0' or > '9')))
             throw Unavailable();
         var rows = new Dictionary<string, FinanceExposure>(StringComparer.Ordinal); var keys = customers.Distinct(StringComparer.Ordinal).ToArray();
+        var phase = "OpenConnection";
         try
         {
             var connectionOptions = Settings.ConnectionOptions();
             await using var connection = new SqlConnection(connectionOptions.ConnectionString); await connection.OpenAsync(ct);
+            phase = "CheckMonthlyTable";
             await EnsureMonthlyTableAsync(connection, table, ct);
             foreach (var batch in keys.Chunk(500))
             {
@@ -222,7 +224,9 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 var names = batch.Select((_, index) => "@customer" + index).ToArray();
                 command.CommandText = BuildSelect(table, key, names, raw);
                 for (var index = 0; index < batch.Length; index++) command.Parameters.Add(names[index], SqlDbType.NVarChar, 50).Value = batch[index];
+                phase = "ExecuteExposureQuery";
                 await using var reader = await command.ExecuteReaderAsync(ct);
+                phase = "ReadExposureRows";
                 while (await reader.ReadAsync(ct))
                 {
                     if (reader.IsDBNull(0) || reader.IsDBNull(1) || reader.IsDBNull(2))
@@ -241,8 +245,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
-            logger.LogWarning("Finance monthly source unavailable. Year {Year}, Month {Month}, FailureType {FailureType}, SqlNumber {SqlNumber}",
-                year, month, error.GetType().Name, (error as SqlException)?.Number);
+            logger.LogWarning("Finance monthly source unavailable. Year {Year}, Month {Month}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}",
+                year, month, phase, error.GetType().Name, (error as SqlException)?.Number);
             throw Unavailable();
         }
     }

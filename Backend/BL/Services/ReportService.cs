@@ -305,15 +305,16 @@ public partial class ReportService : IReportService
             await using var command = connection.CreateCommand();
             command.CommandTimeout = 10;
             command.CommandText = """
-                SELECT MAX(CONVERT(date, Datum))
+                SELECT TOP (1) 1
                 FROM glava.dbo.RBBH_Kalendar
-                WHERE Izvjestavanje = 1 AND Datum >= @minimum AND Datum < @today;
+                WHERE Izvjestavanje = 1 AND Datum >= @today AND Datum < DATEADD(day, 1, @today);
                 """;
-            command.Parameters.Add("@minimum", SqlDbType.Date).Value = new DateTime(2000, 1, 1);
             var today = DateTime.UtcNow.Date;
             command.Parameters.Add("@today", SqlDbType.Date).Value = today;
-            if (await command.ExecuteScalarAsync(Cancellation) is DateTime date) return date;
-            _logger.LogWarning("Daily reporting calendar has no eligible reporting day before {Today}", today);
+            // The calendar flag is for the processing day. The published snapshot is today's,
+            // and the report describes the previous day.
+            if (await command.ExecuteScalarAsync(Cancellation) is int) return today.AddDays(-1);
+            _logger.LogWarning("Daily reporting calendar has no eligible processing day for {ProcessingDay}", today);
             throw new BusinessRuleException(503, "finance.incomplete_period");
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
@@ -507,11 +508,13 @@ public partial class ReportService : IReportService
         var directMetrics = InternalMonthlyMetrics.Select((metric, index) => (Metric: metric, Index: index))
             .Where(item => item.Metric.Codes.Length > 0).ToArray();
 
+        var phase = "OpenConnection";
         try
         {
             var options = settings.ConnectionOptions(daily ? _configuration?["FinanceDaily:Database"] : null);
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
+            phase = daily ? "ReadDailySnapshot" : "CheckMonthlyTable";
             if (table is not null) await SqlFinanceMonthlySource.EnsureMonthlyTableAsync(connection, table, Cancellation);
             var dailySnapshot = daily ? await ReadDailySnapshotAsync(connection, date) : (DateTime?)null;
             foreach (var batch in keys.Chunk(500))
@@ -577,7 +580,9 @@ public partial class ReportService : IReportService
                     ORDER BY p.Tip, p.Klijent, p.Partija;
                     """;
 
+                phase = "ExecuteFinanceQuery";
                 await using var reader = await command.ExecuteReaderAsync(Cancellation);
+                phase = "ReadFinanceRows";
                 while (await reader.ReadAsync(Cancellation))
                 {
                     if (reader.IsDBNull(2) || reader.GetInt64(3) > 0)
@@ -601,8 +606,8 @@ public partial class ReportService : IReportService
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
-            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}, ReportDate {ReportDate}, FailureType {FailureType}, SqlNumber {SqlNumber}",
-                daily, date, error.GetType().Name, (error as SqlException)?.Number);
+            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}, ReportDate {ReportDate}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}",
+                daily, date, phase, error.GetType().Name, (error as SqlException)?.Number);
             throw new BusinessRuleException(503, "finance.source_unavailable");
         }
 

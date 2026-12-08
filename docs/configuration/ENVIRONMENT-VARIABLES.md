@@ -94,7 +94,7 @@ Regulatorno generisanje traži uključene izvore u backend `appsettings`. Kada i
 | --- | --- |
 | `FinanceDaily.Enabled` | Uključuje DataHub obračun iz backend `appsettings`. |
 | `FinanceDaily.Database` | Početna DataHub baza dnevnog obračuna. U dostavljenoj konfiguraciji koristi se `glava`. |
-| Izvještajni datum | Posljednji raniji dan označen za izvještavanje u `glava.dbo.RBBH_Kalendar` s `Izvjestavanje = 1`. |
+| Izvještajni datum | Prethodni kalendarski dan. Obrada je dostupna kad je današnji dan (UTC) u `glava.dbo.RBBH_Kalendar` označen s `Izvjestavanje = 1` i postoji današnji presjek. |
 
 Dnevni obračun koristi server i način autentikacije iz `FinanceMonthly.ConnectionString`, početnu bazu iz `FinanceDaily.Database` i valutu iz `FinanceMonthly.Currency`. Mjesečni obračun, lista FinRep perioda i FBA koriste početnu bazu iz `FinanceMonthly.ConnectionString`. Konekcija mora imati pravo čitanja nad `glava.dbo.RBBH_Kalendar`, `glava.dbo.analstanja`, `glava.dbo.kontplan` i `glava.dbo.alokacijaKolaterala_M`.
 
@@ -104,7 +104,7 @@ Sažetak i Excel nastaju iz istog sačuvanog obračuna. Stavke po partiji korist
 
 Za lokalno pokretanje preko Visual Studija razvojni profil primjenjuje `FinanceMonthly.TrustServerCertificate` iz `appsettings.Development.json`, u skladu s DataHub postavkom za lokalni rad. Osnovni `appsettings.json` zadržava provjeru certifikata servera. Ako čitanje i dalje ne uspije, log backend procesa prikazuje operaciju i `SqlNumber`, prema kojem se može utvrditi uzrok.
 
-Ako dnevni log prijavi `Daily analstanja snapshot missing` za stari izvještajni datum, uporedite zadnji dan označen u `RBBH_Kalendar` s realnim datumima presjeka u `analstanja`. `docs/configuration/CHECK-DAILY-REPORT-DATES.sql` vraća te datume bez podataka o klijentima. Datum presjeka drugog dana ne treba koristiti dok nije potvrđeno kojem izvještajnom danu pripada.
+Ako dnevni log prijavi `Daily analstanja snapshot missing`, provjerite današnju oznaku obrade i vrijeme presjeka u `analstanja`. `docs/configuration/CHECK-DAILY-REPORT-DATES.sql` vraća te datume bez podataka o klijentima. Datum presjeka drugog dana ne treba koristiti dok nije potvrđeno kojem izvještajnom danu pripada.
 
 ### Interni mjesečni izvještaj po partiji
 
