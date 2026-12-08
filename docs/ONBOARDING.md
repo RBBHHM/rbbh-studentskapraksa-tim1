@@ -21,6 +21,8 @@ Everything a new developer needs, in order. The README holds the reference detai
 ## 3. Rules that the build enforces
 - **No hardcoded text.** Every visible string is `T["resource.key"]`. Add the key to both `bs.json` and `en.json`.
 - **No hardcoded options.** Dropdowns and multi-selects come from code lists. A literal `<option>` or a new static business list fails `FrontendSourceGuardTests`.
+  - **Adding a new code-list value without a code change:** open `/app/admin/code-lists`, pick (or create) the category and add the value there, or use the CSV template/import endpoints (`api/code-lists/{category}/csv-template`, `csv-import`) for bulk changes. No deploy is needed.
+  - A category created with `IsSystemRequired = true` (only possible today through a migration, e.g. `UNLOCK_REQUEST_STATUS`, `RECORD_STATUS_LEGEND`) protects both the category and its existing rows from deletion or deactivation, because the application's own code depends on those exact codes existing. New rows added afterwards through the admin UI are **not** automatically protected the same way — the admin UI has no control to mark a newly-added row as system-required, so only a migration can add a protected value to such a category.
 - **Forms validate while typing.** Use `LiveValidation` and `FormSummary`; the primary button stays disabled while the form is invalid, and a field message is never repeated in a summary. Do not use `<ValidationSummary>`.
 - **No secrets in Git.** Use user-secrets or environment variables. Never write client secrets, tokens or passwords to logs, tests or docs.
 - **Four-eyes.** The creator of a record cannot verify it.

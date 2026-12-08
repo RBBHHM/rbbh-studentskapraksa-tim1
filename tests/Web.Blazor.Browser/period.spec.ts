@@ -67,7 +67,10 @@ test("reject, status filter and cancel do not fabricate or duplicate mutations",
   expect((await (await request.get("/__fixtures/counts", { headers })).json()).mutations).toBe(0);
   await row.getByRole("button", { name: "Odbij", exact: true }).click(); dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox").fill("Nepotpuna dokumentacija"); await dialog.getByRole("button", { name: "Potvrdi", exact: true }).click(); await expect(row).toContainText("Odbijen");
-  await page.getByLabel("Status", { exact: true }).selectOption("REJECTED"); await expect(page.getByRole("row")).toHaveCount(2);
+  const statusSelect = page.getByLabel("Status", { exact: true });
+  const optionValues = await statusSelect.locator("option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value));
+  expect(optionValues[0]).toBe(""); expect(optionValues.slice(1).sort()).toEqual(["APPROVED", "NEEDS_INFO", "PENDING", "REJECTED"]);
+  await statusSelect.selectOption("REJECTED"); await expect(page.getByRole("row")).toHaveCount(2);
   await expect(row).toContainText("Nepotpuna dokumentacija");
 });
 test("request paging reaches beyond the source first hundred", async ({ page, request }) => {

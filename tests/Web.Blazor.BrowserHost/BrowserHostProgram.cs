@@ -166,7 +166,15 @@ internal static partial class BrowserHostProgram
         db.CodeLists.AddRange(
             new CodeList { Kategorija = "OSNOV_POVEZANOSTI", Kod = "ZOB-2-V-5", Naziv = "Uprava / Management", Opis = "Fixture relationship description", KreiraoKorisnik = "fixture" },
             new CodeList { Kategorija = "OSNOV_POSEBNOG_ODNOSA", Kod = "UPRAVA", Naziv = "Uprava / Management", KreiraoKorisnik = "fixture" },
-            new CodeList { Kategorija = "OSNOV_POSEBNOG_ODNOSA", Kod = "UZA_PORODICA", Naziv = "Uža porodica / Immediate family", KreiraoKorisnik = "fixture" });
+            new CodeList { Kategorija = "OSNOV_POSEBNOG_ODNOSA", Kod = "UZA_PORODICA", Naziv = "Uža porodica / Immediate family", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "UNLOCK_REQUEST_STATUS", Kod = "PENDING", Naziv = "Pending", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "UNLOCK_REQUEST_STATUS", Kod = "NEEDS_INFO", Naziv = "Needs info", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "UNLOCK_REQUEST_STATUS", Kod = "APPROVED", Naziv = "Approved", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "UNLOCK_REQUEST_STATUS", Kod = "REJECTED", Naziv = "Rejected", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "RECORD_STATUS_LEGEND", Kod = "draft", Naziv = "Draft", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "RECORD_STATUS_LEGEND", Kod = "verified", Naziv = "Verified", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "RECORD_STATUS_LEGEND", Kod = "rejected", Naziv = "Rejected", KreiraoKorisnik = "fixture" },
+            new CodeList { Kategorija = "RECORD_STATUS_LEGEND", Kod = "inactive", Naziv = "Inactive", KreiraoKorisnik = "fixture" });
         if (user.Role == ApplicationAccessRoles.Guest)
             db.RelatedPersons.Add(new RBBH.ConnectedParties.DL.Entities.RelatedPersons.RelatedPerson
             {

@@ -9,11 +9,9 @@ public sealed class FrontendSourceGuardTests
     private static readonly string Frontend = FindFrontend();
 
     // Business option lists still in source. Each entry is tracked debt: remove it when the list is served by a code list.
-    private static readonly HashSet<string> KnownHardcodedBusinessLists =
-    [
-        "Components/Pages/Period.razor|Statuses",
-        "Components/Pages/Guide.razor|States",
-    ];
+    // Currently empty — the last two tracked entries (Period.razor|Statuses, Guide.razor|States)
+    // are now served by the UNLOCK_REQUEST_STATUS and RECORD_STATUS_LEGEND code lists.
+    private static readonly HashSet<string> KnownHardcodedBusinessLists = [];
 
     private static string FindFrontend()
     {

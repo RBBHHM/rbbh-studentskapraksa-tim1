@@ -28,7 +28,7 @@ Browser -> Blazor Server (Frontend) -> HTTPS JSON -> ASP.NET Core API (Backend) 
 - **Backend** applies business rules, authorization, period locks and audit. It is the only component that reaches the database.
 - **Keycloak** issues tokens. The frontend sends the bearer token to the API, which validates signature and claims.
 - **Code lists** (`CodeLists`, `CodeListDefinitions`) supply every dropdown and multi-select. Business option lists must not be hardcoded: a guard test fails the build when a literal option or a new static business list appears.
-- **Localization**: all visible text uses resource keys from `Frontend/Localization/bs.json`, `en.json` and `de.json` (608 aligned keys). Three-language parity tests check missing keys, placeholders and literal visible text. Existing `Languages` and `LanguagePacks` codebooks override static resources for approved runtime edits; an unavailable API safely falls back to bundled translations.
+- **Localization**: all visible text uses resource keys from `Frontend/Localization/bs.json`, `en.json` and `de.json` (878 aligned keys). Three-language parity tests check missing keys, placeholders and literal visible text. Existing `Languages` and `LanguagePacks` codebooks override static resources for approved runtime edits; an unavailable API safely falls back to bundled translations.
 - **Errors** are returned as safe `ProblemDetails` with a trace ID; technical detail goes only to the log. Logs carry correlation IDs and must never contain tokens, passwords or client secrets.
 
 ## Repository layout

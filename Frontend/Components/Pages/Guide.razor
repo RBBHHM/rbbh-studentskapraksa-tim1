@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject AuthenticationStateProvider AuthenticationState
 @inject IProfileApi Profile
+@inject IRelatedPersonsApi References
 
 <PageTitle>@T["guide.title"]</PageTitle>
 <div class="guide-card">
@@ -20,8 +21,8 @@ else if (_error) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T["profile.unava
 else if (_profile is not null)
 {
     <section class="registry-guide" aria-label="@T["guide.title"]">
-        <div class="guide-legend">@foreach (var state in States)
-        { <div class="guide-legend__item"><Indicator Kind="@state" Label="@T["guide.status." + state]" /><div><h2 class="guide-legend__title">@T["guide.status." + state]</h2><p class="guide-legend__text">@T["guide.status." + state + ".description"]</p></div></div> }</div>
+        <div class="guide-legend">@foreach (var state in _states)
+        { <div class="guide-legend__item"><Indicator Kind="@state.Kod" Label="@T["guide.status." + state.Kod]" /><div><h2 class="guide-legend__title">@T["guide.status." + state.Kod]</h2><p class="guide-legend__text">@T["guide.status." + state.Kod + ".description"]</p></div></div> }</div>
         @foreach (var section in _visibleSections)
         {
             <details open="@(section.Id == _visibleSections[0].Id)">
@@ -37,7 +38,7 @@ else if (_profile is not null)
     </section>
 }
 @code {
-    private static readonly string[] States = ["draft", "verified", "rejected", "inactive"];
+    private IReadOnlyList<ReferenceOption> _states = [];
     private static AppIconName SectionIcon(string id) => id switch { "physical" => AppIconName.UsersRound, "legal" => AppIconName.Building2, "limits" => AppIconName.Scale, "reports" => AppIconName.FileSpreadsheet, "general" => AppIconName.BookOpenCheck, _ => AppIconName.UserCog };
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
@@ -48,13 +49,17 @@ else if (_profile is not null)
     protected override Task OnInitializedAsync() => LoadAsync();
     private async Task LoadAsync()
     {
-        _loading = true; _error = false; _profile = null; _visibleSections = [];
+        _loading = true; _error = false; _profile = null; _visibleSections = []; _states = [];
         try
         {
             _authenticated = (await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true;
             if (_authenticated)
             {
-                _profile = await Profile.GetAsync(_token);
+                var profile = Profile.GetAsync(_token);
+                var states = References.OptionsAsync("RECORD_STATUS_LEGEND", _token);
+                await Task.WhenAll(profile, states);
+                _profile = await profile;
+                _states = await states;
                 _visibleSections = GuideContent.Visible(_profile);
             }
         }

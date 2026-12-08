@@ -240,6 +240,23 @@ namespace UnitTests.Services.CodeListServiceTests
             Assert.True(await db.CodeListDefinitions.AnyAsync(row => row.Id == languageBook.Id));
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task DeletionBlockersProtectIndividualRowsOfSystemRequiredCategories(bool systemRequired)
+        {
+            using var db = InMemoryContextFactory.Create();
+            var definition = new CodeListDefinition { Name = "UNLOCK_REQUEST_STATUS", IsSystemRequired = systemRequired, CreatedBy = "seed" };
+            var value = new CodeList { Definition = definition, Kod = "PENDING", Naziv = "Pending", KreiraoKorisnik = "seed" };
+            db.CodeLists.Add(value);
+            await db.SaveChangesAsync();
+
+            var service = new CodeListService(db);
+            var blockers = await service.GetDeletionBlockers(value.ID, default);
+
+            Assert.Equal(systemRequired, blockers!.Contains("codes.delete.system-required"));
+        }
+
         [Fact]
         public async Task Delete_WithNonExistentId_ReturnsNotFoundError()
         {
