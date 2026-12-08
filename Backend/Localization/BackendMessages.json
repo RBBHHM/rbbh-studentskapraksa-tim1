@@ -65,6 +65,7 @@
   "errors.release.notes.moved.tag": "Ova oznaka verzije već je vezana za drugi commit.",
   "errors.release.notes.invalid.environment": "Odabrano okruženje za prikaz izdanja nije ispravno.",
   "errors.report.amount.out.of.range": "Izvještaj sadrži iznos izvan dozvoljenog raspona ili s više od dvije decimale.",
+  "errors.report.no.eligible.clients": "Za ovaj period nema aktivnih, verifikovanih lica koja ulaze u izvještaj.",
   "errors.report.invalid.period": "Odaberite važeći, završeni izvještajni period.",
   "errors.report.month.range": "Mjesec mora biti između 1 i 12.",
   "errors.report.resource.limit": "Izvještaj premašuje dozvoljeni broj redova.",

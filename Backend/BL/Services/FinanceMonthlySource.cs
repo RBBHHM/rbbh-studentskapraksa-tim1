@@ -115,7 +115,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             }
             catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
             {
-                logger.LogWarning("FinRep archive discovery failed. FailureType {FailureType}", error.GetType().Name);
+                logger.LogWarning("FinRep archive discovery failed. FailureType {FailureType}, SqlNumber {SqlNumber}",
+                    error.GetType().Name, (error as SqlException)?.Number);
                 throw Unavailable();
             }
         }
@@ -184,7 +185,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 await using var reader = await command.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    if (reader.IsDBNull(0) || reader.IsDBNull(1) || reader.IsDBNull(2)) throw Unavailable();
+                    if (reader.IsDBNull(0) || reader.IsDBNull(1) || reader.IsDBNull(2))
+                        throw new BusinessRuleException(503, "finance.incomplete_period");
                     var customer = reader.GetString(0).Trim();
                     var row = new FinanceExposure(customer, reader.GetDecimal(1), reader.GetDecimal(2));
                     if (decimal.Round(row.BalanceExposure, 2) != row.BalanceExposure || decimal.Round(row.OffBalanceExposure, 2) != row.OffBalanceExposure)
@@ -193,12 +195,15 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                     if (!rows.TryAdd(customer, row)) throw new BusinessRuleException(409, "finance.ambiguous_customer");
                 }
             }
-            if (keys.Any(customer => !rows.ContainsKey(customer))) throw Unavailable();
+            if (keys.Any(customer => !rows.ContainsKey(customer)))
+                throw new BusinessRuleException(503, "finance.incomplete_period");
             return keys.Select(customer => rows[customer]).ToArray();
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
-            logger.LogWarning("Finance monthly source unavailable. FailureType {FailureType}", error.GetType().Name); throw Unavailable();
+            logger.LogWarning("Finance monthly source unavailable. Year {Year}, Month {Month}, FailureType {FailureType}, SqlNumber {SqlNumber}",
+                year, month, error.GetType().Name, (error as SqlException)?.Number);
+            throw Unavailable();
         }
     }
 }

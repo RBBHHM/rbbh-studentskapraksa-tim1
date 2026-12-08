@@ -31,6 +31,25 @@ public sealed class ReportsApiTests
         Assert.Equal(101, archive.Total); Assert.Equal(2, archive.Page); Assert.Empty(archive.Items);
     }
     [Fact]
+    public async Task RegulatoryScreenRequestsBankReportsAndRegulatoryGeneration()
+    {
+        await using var provider = Client(request =>
+        {
+            Assert.Contains("regulatory=true", request.RequestUri!.Query);
+            if (request.Method == HttpMethod.Get)
+            {
+                Assert.Equal("/api/reports/daily", request.RequestUri.AbsolutePath);
+                return Json("{\"items\":[],\"total\":0,\"page\":1,\"pageSize\":100}");
+            }
+            return Json("{\"id\":\"1\",\"reportType\":\"MONTHLY\"}");
+        });
+        var api = provider.GetRequiredService<IReportsApi>();
+
+        Assert.Empty((await api.ListRegulatoryAsync(ReportKind.Daily, 1, default)).Items);
+        Assert.Equal(1L, (await api.GenerateRegulatoryMonthlyAsync(2000, 1, default)).Id);
+    }
+
+    [Fact]
     public async Task PersistedGenerationIsPostAndNeverAutomaticallyRetried()
     {
         var calls = 0;

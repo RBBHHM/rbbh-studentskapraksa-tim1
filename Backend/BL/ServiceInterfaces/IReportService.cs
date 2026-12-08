@@ -15,6 +15,10 @@ public interface IReportService
     /// <summary>Kreira mjesečni izvještaj za zadani mjesec.</summary>
     Task<ReportDTO> GenerateMonthlyReportAsync(int year, int month, string createdBy);
 
+    Task<ReportDTO> GenerateRegulatoryDailyAsync(string createdBy);
+    Task<ReportDTO> GenerateRegulatoryMonthlyAsync(int year, int month, string createdBy);
+    Task<ReportListDTO> GetRegulatoryReportsAsync(bool monthly, int page, int pageSize);
+
     /// <summary>Kreira FBA izvještaj za potvrđeni mjesečni presjek.</summary>
     Task<ReportDTO> GenerateFbaMonthlyAsync(int year, int month, string createdBy) =>
         Task.FromException<ReportDTO>(new NotSupportedException());

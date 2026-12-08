@@ -48,15 +48,18 @@ public class ReportController : ControllerBase
     [Authorize(Policy = ApplicationPolicies.ReportsGenerate)]
     [ProducesResponseType(typeof(ReportDTO), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GenerateDailyReport()
+    public async Task<IActionResult> GenerateDailyReport([FromQuery] bool regulatory = false)
     {
         var currentUser = CurrentUser();
         try
         {
-            var report = await _reportService.GenerateDailyReportAsync(currentUser);
+            var report = regulatory
+                ? await _reportService.GenerateRegulatoryDailyAsync(currentUser)
+                : await _reportService.GenerateDailyReportAsync(currentUser);
             return CreatedAtAction(nameof(GetDailyReports), report);
         }
-        catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal))
+        catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal) ||
+                                                  error.Code == "report.no_eligible_clients")
         {
             return ReportBusinessError(error);
         }
@@ -70,9 +73,12 @@ public class ReportController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetDailyReports(
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20,
+        [FromQuery] bool regulatory = false)
     {
-        var result = await _reportService.GetDailyReportsAsync(page, pageSize);
+        var result = regulatory
+            ? await _reportService.GetRegulatoryReportsAsync(monthly: false, page, pageSize)
+            : await _reportService.GetDailyReportsAsync(page, pageSize);
         return Ok(result);
     }
 
@@ -103,7 +109,7 @@ public class ReportController : ControllerBase
     [ProducesResponseType(typeof(ReportDTO), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public async Task<IActionResult> GenerateMonthlyReport(int year, int month, [FromQuery] string? format = null)
+    public async Task<IActionResult> GenerateMonthlyReport(int year, int month, [FromQuery] string? format = null, [FromQuery] bool regulatory = false)
     {
         if (month < 1 || month > 12)
             return BadRequest(new { errors = new[] { new { field = "month", message = BackendMessages.Message("errors.report.month.range") } } });
@@ -130,13 +136,15 @@ public class ReportController : ControllerBase
         try
         {
             var report = format is null
-                ? await _reportService.GenerateMonthlyReportAsync(year, month, currentUser)
+                ? regulatory
+                    ? await _reportService.GenerateRegulatoryMonthlyAsync(year, month, currentUser)
+                    : await _reportService.GenerateMonthlyReportAsync(year, month, currentUser)
                 : await _reportService.GenerateFbaMonthlyAsync(year, month, currentUser);
 
             return CreatedAtAction(nameof(GetMonthlyReports), report);
         }
         catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal) ||
-                                                  error.Code == "report.invalid_period")
+                                                  error.Code is "report.invalid_period" or "report.no_eligible_clients")
         {
             return ReportBusinessError(error);
         }
@@ -148,9 +156,12 @@ public class ReportController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetMonthlyReports(
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20,
+        [FromQuery] bool regulatory = false)
     {
-        var result = await _reportService.GetMonthlyReportsAsync(page, pageSize);
+        var result = regulatory
+            ? await _reportService.GetRegulatoryReportsAsync(monthly: true, page, pageSize)
+            : await _reportService.GetMonthlyReportsAsync(page, pageSize);
         return Ok(result);
     }
 

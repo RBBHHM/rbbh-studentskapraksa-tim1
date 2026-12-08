@@ -68,6 +68,19 @@ body { background: var(--surface-default); color: var(--text-primary); }
 
 .registry-capital-table { min-width: 520px; }
 .registry-reports-table { min-width: 720px; }
+.reports-generation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: .75rem;
+  margin-block-end: 1.25rem;
+}
+.reports-period-panel { margin-block-end: 0; }
+.reports-period-panel:last-child { flex: 1 1 22rem; }
+.reports-period-panel .app-alert-with-action { width: 100%; margin: 0; }
+.reports-period-panel select { min-height: 2.5rem; max-width: 100%; }
+.reports-feedback { margin-block-end: 1rem; }
+.reports-section-title { margin-block: 1.25rem .625rem; }
 .registry-notifications-table { min-width: 720px; }
 .registry-audit-table { min-width: 1000px; }
 .registry-users-table { min-width: 900px; }

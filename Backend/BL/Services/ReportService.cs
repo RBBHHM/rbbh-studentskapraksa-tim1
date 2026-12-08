@@ -36,12 +36,7 @@ public partial class ReportService : IReportService
     public async Task<ReportDTO> GenerateDailyReportAsync(string createdBy)
     {
         if (string.Equals(_configuration?["FinanceDaily:Enabled"], "true", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!await CanReadDailyFinanceAsync())
-                throw new BusinessRuleException(403, "errors.forbidden");
-            var date = await ReadDailyReportingDateAsync();
-            return await GenerateInternalFinanceReportAsync(date, createdBy, daily: true);
-        }
+            return await GenerateRegulatoryDailyAsync(createdBy);
 
         var snapshot = await BuildExposureSnapshotAsync();
         var report = new Report
@@ -98,6 +93,28 @@ public partial class ReportService : IReportService
         return MapReportToDto(report);
     }
 
+    public async Task<ReportDTO> GenerateRegulatoryDailyAsync(string createdBy)
+    {
+        if (!await CanReadDailyFinanceAsync())
+            throw new BusinessRuleException(403, "errors.forbidden");
+        if (_configuration?.GetValue<bool>("FinanceDaily:Enabled") != true)
+            throw new BusinessRuleException(503, "finance.source_not_configured");
+
+        var date = await ReadDailyReportingDateAsync();
+        return await GenerateInternalFinanceReportAsync(date, createdBy, daily: true);
+    }
+
+    public Task<ReportDTO> GenerateRegulatoryMonthlyAsync(int year, int month, string createdBy)
+    {
+        if (_configuration?.GetValue<bool>("FinanceMonthly:InternalByParty") != true || _finance?.IsConfigured != true)
+            throw new BusinessRuleException(503, "finance.source_not_configured");
+
+        return GenerateInternalMonthlyAsync(year, month, createdBy);
+    }
+
+    public Task<ReportListDTO> GetRegulatoryReportsAsync(bool monthly, int page, int pageSize) =>
+        ListReportsAsync(monthly ? "MONTHLY" : "DAILY", page, pageSize, regulatory: true);
+
     public Task<ReportListDTO> GetDailyReportsAsync(int page, int pageSize) =>
         ListReportsAsync("DAILY", page, pageSize);
 
@@ -106,15 +123,19 @@ public partial class ReportService : IReportService
 
     // Both report lists use identical filtering, stable ordering and bounded
     // pagination; centralizing their read path avoids diverging contracts.
-    private async Task<ReportListDTO> ListReportsAsync(string reportType, int page, int pageSize)
+    private async Task<ReportListDTO> ListReportsAsync(string reportType, int page, int pageSize, bool regulatory = false)
     {
         page = Math.Clamp(page, 1, 1_000_000);
         pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = _context.Reports.AsNoTracking()
-            .Where(r => r.ReportType == reportType)
-            .OrderByDescending(r => r.ReportDate).ThenByDescending(r => r.CreatedAt).ThenBy(r => r.Id);
+        var query = _context.Reports.AsNoTracking().Where(r => r.ReportType == reportType);
+        if (regulatory)
+            query = query.Where(r => r.DataSource == InternalDailySource || r.DataSource == LegacyInternalDailySource ||
+                r.DataSource == "finance.daily.analitika" || r.DataSource == InternalMonthlySource ||
+                r.DataSource == "finance.monthlyhistory" || r.DataSource == FbaMonthlySource);
 
-        var items = await query
+        var ordered = query.OrderByDescending(r => r.ReportDate).ThenByDescending(r => r.CreatedAt).ThenBy(r => r.Id);
+
+        var items = await ordered
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(ReportDtoProjection)
             .ToListAsync(Cancellation);
@@ -295,7 +316,8 @@ public partial class ReportService : IReportService
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
         {
-            _logger.LogWarning("Daily reporting calendar unavailable. FailureType {FailureType}", error.GetType().Name);
+            _logger.LogWarning("Daily reporting calendar unavailable. FailureType {FailureType}, SqlNumber {SqlNumber}",
+                error.GetType().Name, (error as SqlException)?.Number);
             throw new BusinessRuleException(503, "finance.source_unavailable");
         }
     }
@@ -471,6 +493,9 @@ public partial class ReportService : IReportService
 
         var table = daily ? null : SqlFinanceMonthlySource.Identifier(settings.ResolveMonthlyTable(DateOnly.FromDateTime(date)));
         var keys = await GetFinanceRegistryAsync(date);
+        if (keys.Length == 0)
+            throw new BusinessRuleException(409, "report.no_eligible_clients");
+
         // The FinRep archive uses one identifier column for both types.
         if (!daily && keys.GroupBy(key => key.Customer).Any(group => group.Count() > 1))
             throw new BusinessRuleException(409, "finance.registry_reconciliation");
@@ -487,7 +512,6 @@ public partial class ReportService : IReportService
             await connection.OpenAsync(Cancellation);
             if (table is not null) await SqlFinanceMonthlySource.EnsureMonthlyTableAsync(connection, table, Cancellation);
             var dailySnapshot = daily ? await ReadDailySnapshotAsync(connection, date) : (DateTime?)null;
-            if (keys.Length == 0) return new MonthlyPartySnapshot(date, 0, parties);
             foreach (var batch in keys.Chunk(500))
             {
                 await using var command = connection.CreateCommand();
@@ -575,7 +599,8 @@ public partial class ReportService : IReportService
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
-            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}. FailureType {FailureType}", daily, error.GetType().Name);
+            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}, ReportDate {ReportDate}, FailureType {FailureType}, SqlNumber {SqlNumber}",
+                daily, date, error.GetType().Name, (error as SqlException)?.Number);
             throw new BusinessRuleException(503, "finance.source_unavailable");
         }
 

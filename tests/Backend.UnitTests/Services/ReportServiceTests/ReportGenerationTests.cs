@@ -155,6 +155,25 @@ namespace UnitTests.Services.ReportServiceTests
             report.TotalClients.Should().Be(1);
         }
 
+        [Fact]
+        public async Task RegulatoryArchive_PaginatesBankReportsAndKeepsLocalHistory()
+        {
+            var service = NewService(out var ctx);
+            var day = DateTime.UtcNow.Date;
+            var bank = NewReport("DAILY", day.AddDays(-1));
+            bank.DataSource = "finance.daily.analstanja";
+            var local = NewReport("DAILY", day);
+            local.DataSource = "local.clientlimits";
+            ctx.Reports.AddRange(local, bank);
+            await ctx.SaveChangesAsync();
+
+            var archive = await service.GetRegulatoryReportsAsync(false, 1, 1);
+
+            archive.Total.Should().Be(1);
+            archive.Items.Should().ContainSingle().Which.Id.Should().Be(bank.Id);
+            (await service.GetDailyReportsAsync(1, 20)).Total.Should().Be(2);
+        }
+
         // ── Liste izvještaja ────────────────────────────────────────────────────
 
         // Dnevni izvještaji - lista vraća samo DAILY, najnoviji prvi

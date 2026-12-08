@@ -84,6 +84,10 @@ subject-link backfill approval, trusted CA chains and mail delivery verification
 Do not enable first-link fallback or relax validation to bypass those checks.
 Deployment prerequisites remain in [production readiness](../PRODUCTION-READINESS.md).
 
+Na stranici **Regulatorno izvještavanje** arhiva prikazuje zapise s bankovnim finansijskim izvorom. Raniji lokalni zapisi ostaju u bazi. Izbor mjeseca popunjava se iz dostupnih FinRep presjeka za završene mjesece i po prvom otvaranju bira najnoviji. Mjesečni izvještaj i FBA Excel koriste isti izbor perioda. Nakon uspješnog generisanja stranica pokazuje vrstu, datum, broj klijenata i dugme za ponovno preuzimanje sačuvanog Excela.
+
+Regulatorno generisanje traži uključene izvore u backend `appsettings`. Kada izvor nedostaje ili za period nema aktivnih verifikovanih lica, stranica prikazuje razlog i nema novog zapisa u arhivi. Pristup arhivi FinRep potvrđuje dostupnost perioda. Dnevni presjek, obavezne finansijske kolone i FBA presjek DPD-a provjeravaju se pri obračunu.
+
 ### Dnevni DataHub izvještaj
 
 | Varijabla | Namjena |

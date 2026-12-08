@@ -13,6 +13,9 @@ public interface IReportsApi
     Task<ReportArchive> ListAsync(ReportKind kind, int page = 1, CancellationToken token = default);
     Task<ReportEntry> GenerateDailyAsync(CancellationToken token = default);
     Task<ReportEntry> GenerateMonthlyAsync(int year, int month, CancellationToken token = default);
+    Task<ReportArchive> ListRegulatoryAsync(ReportKind kind, int page, CancellationToken token) => ListAsync(kind, page, token);
+    Task<ReportEntry> GenerateRegulatoryDailyAsync(CancellationToken token) => GenerateDailyAsync(token);
+    Task<ReportEntry> GenerateRegulatoryMonthlyAsync(int year, int month, CancellationToken token) => GenerateMonthlyAsync(year, month, token);
     Task<FbaReportPeriods> ListFbaPeriodsAsync(CancellationToken token = default) =>
         Task.FromException<FbaReportPeriods>(new RegistryApiException());
     Task<ReportEntry> GenerateFbaMonthlyAsync(int year, int month, CancellationToken token = default) =>
@@ -23,27 +26,42 @@ public interface IReportsApi
 }
 public sealed class ReportsApi(IRbiApiFileTransport transport) : IReportsApi
 {
-    public async Task<ReportArchive> ListAsync(ReportKind kind, int page = 1, CancellationToken token = default)
+    public Task<ReportArchive> ListAsync(ReportKind kind, int page = 1, CancellationToken token = default) =>
+        ListReportsAsync(kind, page, token, regulatory: false);
+
+    public Task<ReportArchive> ListRegulatoryAsync(ReportKind kind, int page, CancellationToken token) =>
+        ListReportsAsync(kind, page, token, regulatory: true);
+
+    private async Task<ReportArchive> ListReportsAsync(ReportKind kind, int page, CancellationToken token, bool regulatory)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         var path = kind switch { ReportKind.Daily => "daily", ReportKind.Monthly => "monthly", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
-        return Value(await transport.GetAsync<ReportArchive>($"api/reports/{path}?page={page}&pageSize=100", token), token);
+        var query = $"page={page}&pageSize=100";
+        if (regulatory) query += "&regulatory=true";
+        return Value(await transport.GetAsync<ReportArchive>($"api/reports/{path}?{query}", token), token);
     }
     public async Task<FbaReportPeriods> ListFbaPeriodsAsync(CancellationToken token = default) =>
         Value(await transport.GetAsync<FbaReportPeriods>("api/reports/monthly/fba-periods", token), token);
 
     public async Task<ReportEntry> GenerateDailyAsync(CancellationToken token = default) =>
         Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, "api/reports/daily", cancellationToken: token), token);
+    public async Task<ReportEntry> GenerateRegulatoryDailyAsync(CancellationToken token) =>
+        Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, "api/reports/daily?regulatory=true", cancellationToken: token), token);
+
+    public Task<ReportEntry> GenerateRegulatoryMonthlyAsync(int year, int month, CancellationToken token) =>
+        GenerateMonthlyReportAsync(year, month, false, token, regulatory: true);
+
     public Task<ReportEntry> GenerateMonthlyAsync(int year, int month, CancellationToken token = default) =>
         GenerateMonthlyReportAsync(year, month, false, token);
     public Task<ReportEntry> GenerateFbaMonthlyAsync(int year, int month, CancellationToken token = default) =>
         GenerateMonthlyReportAsync(year, month, true, token);
-    private async Task<ReportEntry> GenerateMonthlyReportAsync(int year, int month, bool fba, CancellationToken token)
+    private async Task<ReportEntry> GenerateMonthlyReportAsync(int year, int month, bool fba, CancellationToken token, bool regulatory = false)
     {
         if (year < 2000 || year > DateTime.UtcNow.Year) throw new ArgumentOutOfRangeException(nameof(year));
         if (month is < 1 or > 12) throw new ArgumentOutOfRangeException(nameof(month));
         var path = $"api/reports/monthly/{year}/{month}";
         if (fba) path += "?format=fba";
+        else if (regulatory) path += "?regulatory=true";
         return Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, path, cancellationToken: token), token);
     }
     public async Task<RbiApiFile> DownloadAsync(long id, CancellationToken token = default) =>
