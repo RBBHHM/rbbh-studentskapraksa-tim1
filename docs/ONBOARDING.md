@@ -19,7 +19,7 @@ Everything a new developer needs, in order. The README holds the reference detai
 | Database scripts | `docs/database/changes` |
 
 ## 3. Rules that the build enforces
-- **No hardcoded text.** Every visible string is `T["resource.key"]`. Add the key to both `bs.json` and `en.json`.
+- **No hardcoded text.** Every visible string is `T["resource.key"]`. Add the key to `bs.json`, `en.json`, **and** `de.json` — `FrontendSourceGuardTests` checks all three, and the app refuses to start if any culture's key set differs. The guard covers markup attributes (`Label`, `Title`, `Text`, `Message`, `Description`, `Eyebrow`, and any name ending in one of those, e.g. `CancelLabel`), literal strings assigned inside a component's `@code` block, and plain `.cs` files under `Frontend/Components` (field initializers, default parameter values).
 - **No hardcoded options.** Dropdowns and multi-selects come from code lists. A literal `<option>` or a new static business list fails `FrontendSourceGuardTests`.
 - **Forms validate while typing.** Use `LiveValidation` and `FormSummary`; the primary button stays disabled while the form is invalid, and a field message is never repeated in a summary. Do not use `<ValidationSummary>`.
 - **No secrets in Git.** Use user-secrets or environment variables. Never write client secrets, tokens or passwords to logs, tests or docs.
