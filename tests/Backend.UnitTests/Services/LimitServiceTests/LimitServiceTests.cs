@@ -1,5 +1,7 @@
+using ClosedXML.Excel;
 using RBBH.ConnectedParties.BL.Services;
 using RBBH.ConnectedParties.DL.DTO.Limiti;
+using RBBH.ConnectedParties.Localization;
 using UnitTests.Mocks.DB.Limiti;
 
 namespace UnitTests.Services.LimitServiceTests
@@ -306,6 +308,35 @@ namespace UnitTests.Services.LimitServiceTests
         {
             var result = await _service.Delete(99999);
             Assert.True(result.IsNotFoundError);
+        }
+
+        // Import
+
+        private static readonly string[] ImportHeaders = ["Naziv", "Rezidentnost", "FBA ID", "Porezni broj", "Matični broj", "Matbroj",
+            "Tip limita", "Odobreni limit", "Maksimalna očekivana utilizacija", "Rok očekivane utilizacije", "Komentar"];
+
+        private static MemoryStream Workbook(string taxNumber, string tipLimita, string approved, string utilization = "100")
+        {
+            using var workbook = new XLWorkbook();
+            var sheet = workbook.AddWorksheet("Import");
+            for (var column = 0; column < ImportHeaders.Length; column++) sheet.Cell(1, column + 1).Value = ImportHeaders[column];
+            string[] values = ["Test pravno lice d.o.o.", "Rezident", "", taxNumber, "", "", tipLimita, approved, utilization, "", ""];
+            for (var column = 0; column < values.Length; column++) sheet.Cell(2, column + 1).Value = values[column];
+            var stream = new MemoryStream(); workbook.SaveAs(stream); stream.Position = 0; return stream;
+        }
+
+        [Fact]
+        public async Task Import_WithUnparseableApprovedAmount_FailsRowWithLocalizedMessage()
+        {
+            using var stream = Workbook(LimitFixture.ValidTaxNumber, LimitFixture.ValidTipLimita, "abc");
+
+            var result = await _service.Import(stream, "test.user", CancellationToken.None);
+
+            Assert.Equal(0, result.Imported);
+            Assert.Equal(1, result.Failed);
+            var detail = Assert.Single(result.Details);
+            Assert.Equal("odobreniLimit", detail.Field);
+            Assert.Equal(BackendMessages.Message("validation.limits.amount.format"), detail.Message);
         }
     }
 }

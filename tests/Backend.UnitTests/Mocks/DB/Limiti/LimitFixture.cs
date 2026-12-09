@@ -16,6 +16,7 @@ namespace UnitTests.Mocks.DB.Limiti
         public const string ValidTipLimita = "MM";
         public const string ValidTipLimita2 = "SATAFXS";
         public const string InactiveTipLimita = "NEAKTIVAN";
+        public const string ValidTaxNumber = "4200000000099";
 
         public LimitFixture()
         {
@@ -27,7 +28,7 @@ namespace UnitTests.Mocks.DB.Limiti
             var legalEntity1 = new LegalEntity
             {
                 IsResident = true,
-                TaxNumber = "4200000000099",
+                TaxNumber = ValidTaxNumber,
                 MaticniBroj = "99999999",
                 Name = "Test pravno lice d.o.o.",
                 BasisOfConnection = "Test osnov",

@@ -42,7 +42,7 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Controllers
         {
             var field = key.TrimStart('$', '.').Split('.').LastOrDefault();
             return string.IsNullOrWhiteSpace(field) || field.Equals("dto", StringComparison.OrdinalIgnoreCase)
-                ? "podaci"
+                ? BackendMessages.Message("validation.field.generic")
                 : char.ToLowerInvariant(field[0]) + field[1..];
         }
 

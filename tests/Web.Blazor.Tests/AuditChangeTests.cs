@@ -7,7 +7,7 @@ public sealed class AuditChangeTests
     [Fact]
     public void ComparesSnapshotsPerField()
     {
-        var changes = AuditChange.Compare("""{"a":"1","b":"2","c":"3"}""", """{"a":"1","b":"9","d":"4"}""").ToDictionary(item => item.Field);
+        var changes = AuditChange.Compare("""{"a":"1","b":"2","c":"3"}""", """{"a":"1","b":"9","d":"4"}""", null, "Yes", "No", "Unavailable reference").ToDictionary(item => item.Field);
         Assert.Equal(AuditChangeKind.Unchanged, changes["a"].Kind);
         Assert.Equal(AuditChangeKind.Changed, changes["b"].Kind);
         Assert.Equal(AuditChangeKind.Removed, changes["c"].Kind);
@@ -20,7 +20,7 @@ public sealed class AuditChangeTests
         var changes = AuditChange.Compare(
             """{"Definition":{"Name":"Srodstvo","IsActive":true},"PermissionIds":[14,9],"LegalEntityId":42}""",
             """{"Definition":{"Name":"Srodstvo","IsActive":false},"PermissionIds":[9,14],"LegalEntityId":43,"Columns":[{"Name":"Kod"}]}""",
-            new Dictionary<long, string> { [9] = "LIMITI_VIEW", [14] = "PL_VIEW" }, yes: "Da", no: "Ne",
+            new Dictionary<long, string> { [9] = "LIMITI_VIEW", [14] = "PL_VIEW" }, yes: "Da", no: "Ne", unavailable: "Unavailable reference",
             referenceNames: new Dictionary<string, Dictionary<long, string>> { ["LegalEntityId"] = new() { [42] = "Firma A", [43] = "Firma B" } })
             .ToDictionary(change => change.Field);
 
@@ -35,7 +35,7 @@ public sealed class AuditChangeTests
     [Theory]
     [InlineData("not json")]
     [InlineData("[1,2]")]
-    public void UnparseableSnapshotsYieldNoRows(string value) => Assert.Empty(AuditChange.Compare(value, null));
+    public void UnparseableSnapshotsYieldNoRows(string value) => Assert.Empty(AuditChange.Compare(value, null, null, "Yes", "No", "Unavailable reference"));
 
     [Theory]
     [InlineData("CREATE", "success")]

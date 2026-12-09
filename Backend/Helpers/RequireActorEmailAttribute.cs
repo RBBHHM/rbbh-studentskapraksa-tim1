@@ -16,8 +16,8 @@ public sealed class RequireActorEmailAttribute : ActionFilterAttribute
             context.Result = new UnauthorizedObjectResult(new ProblemDetails
             {
                 Status = 401,
-                Title = "Identitet nije potpun.",
-                Detail = "Prijavite se ponovo. Autentificirani email je obavezan."
+                Title = BackendMessages.Message("errors.actor.identity.incomplete.title"),
+                Detail = BackendMessages.Message("errors.actor.identity.incomplete.detail")
             });
         }
     }

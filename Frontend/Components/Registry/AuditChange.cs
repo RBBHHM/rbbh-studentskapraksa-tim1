@@ -10,8 +10,8 @@ public sealed record AuditFieldChange(string Field, string? Old, string? New, Au
 public static class AuditChange
 {
     public static IReadOnlyList<AuditFieldChange> Compare(string? oldValues, string? newValues,
-        IReadOnlyDictionary<long, string>? permissionCodes = null, string yes = "Yes", string no = "No",
-        string unavailable = "Unavailable reference",
+        IReadOnlyDictionary<long, string>? permissionCodes, string yes, string no,
+        string unavailable,
         IReadOnlyDictionary<string, Dictionary<long, string>>? referenceNames = null)
     {
         var before = Flatten(oldValues);

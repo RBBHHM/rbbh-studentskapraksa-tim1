@@ -290,7 +290,7 @@ public class LimitService(ConnectedPartiesDbContext dbContext, IHttpContextAcces
         const NumberStyles styles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
         var text = cell.GetString().Trim();
         if (decimal.TryParse(text, styles, CultureInfo.InvariantCulture, out number) || decimal.TryParse(text, styles, CultureInfo.GetCultureInfo("bs-BA"), out number)) return number;
-        throw new RBBH.ConnectedParties.Exceptions.ValidationException(field, "Unesite ispravan iznos bez separatora hiljada.");
+        throw new RBBH.ConnectedParties.Exceptions.ValidationException(field, BackendMessages.Message("validation.limits.amount.format"));
     }
 
     private static object Snapshot(Limit row) => new { row.CapitalId, row.LegalEntityId, row.TipLimita, row.OdobreniLimit, row.MaksimalnaOcekivanaUtilizacija, row.RokOcekivaneUtilizacije, row.Komentar };
