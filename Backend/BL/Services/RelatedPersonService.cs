@@ -794,7 +794,7 @@ public class RelatedPersonService(
             {
                 result.Failed++;
                 result.Errors.Add(BackendMessages.Message("workbook.row.unreadable", row));
-                result.Details.Add(new(row, "row", "import.invalid_row", "Provjerite format i vrijednosti polja."));
+                result.Details.Add(new(row, "row", "import.invalid_row", BackendMessages.Message("workbook.row.invalid.values")));
             }
         }
 

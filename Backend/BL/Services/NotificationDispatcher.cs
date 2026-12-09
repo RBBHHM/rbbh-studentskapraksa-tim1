@@ -66,7 +66,7 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
                 var link = origin is not null && route.StartsWith("/app/", StringComparison.Ordinal) ? origin + route : null;
                 var html = roleStatus is not null || isHr || isRelease
                     ? RoleRequestMail.Build(roleStatus ?? (isHr ? "hr" : "release"), title, encodedText, link,
-                        origin, localization.DefaultLanguage, MailLogoUrl())
+                        origin, key => localization.Display(key, pack), MailLogoUrl())
                     : $"<p>{encodedText}</p>" + (link is null ? "" : $"<a href=\"{WebUtility.HtmlEncode(link)}\">{WebUtility.HtmlEncode(title)}</a>");
                 var eligibleRecipients = isHr ? HrRelationshipNotices.Recipients(db)
                     : isRelease ? TrackedReleaseService.Recipients(db) : null;

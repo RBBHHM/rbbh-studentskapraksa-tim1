@@ -382,6 +382,7 @@ internal static partial class BrowserHostProgram
                         case "/__fixtures/generation-audit-fails": database.FailGenerationAudit = true; break;
                         case "/__fixtures/bank-source-on": database.BankSourceEnabled = true; break;
                         case "/__fixtures/bank-source-off": database.BankSourceEnabled = false; break;
+                        case "/__fixtures/localization-french":
                         case "/__fixtures/notifications-seed":
                             await using (var scope = backend.Services.CreateAsyncScope())
                             {
@@ -398,6 +399,13 @@ internal static partial class BrowserHostProgram
                                     ("BS", "notifications.fixture.title", "Rola dodijeljena"), ("BS", "notifications.fixture.body", "Odobrena rola {role}."),
                                     ("EN", "notifications.fixture.title", "Role granted"), ("EN", "notifications.fixture.body", "Role {role} was approved.") })
                                     db.CodeLists.Add(new CodeList { Kategorija = "LANGUAGE_PACKS", Kod = language + ":" + key, Naziv = key, Localization = new() { LanguageCode = language, ResourceKey = key, ResourceLabel = label }, KreiraoKorisnik = "fixture" });
+                                if (context.Request.Path == "/__fixtures/localization-french")
+                                {
+                                    db.CodeLists.Add(new CodeList { Kategorija = "LANGUAGES", Kod = "FR", Naziv = "Français", KreiraoKorisnik = "fixture" });
+                                    db.CodeLists.Add(new CodeList { Kategorija = "LANGUAGE_PACKS", Kod = "FR:notifications.title",
+                                        Naziv = "notifications.title", KreiraoKorisnik = "fixture",
+                                        Localization = new() { LanguageCode = "FR", ResourceKey = "notifications.title", ResourceLabel = "Mes notifications" } });
+                                }
                                 var now = DateTime.UtcNow;
                                 db.Notifications.AddRange(
                                     new ApplicationNotification { RecipientSubject = "fixture-user", RecipientEmail = "fixture@example.test", EventKey = "fixture.a", TitleKey = "notifications.fixture.title", BodyKey = "notifications.fixture.body", ParametersJson = "{\"role\":\"FL\"}", Route = "/app/profile", CreatedAt = now.AddMinutes(-1) },

@@ -121,7 +121,7 @@ public sealed partial class RoleCatalogService(ConnectedPartiesDbContext db, IHt
         foreach (var link in links.Where(link => link.Request.Status == "pending"))
         {
             link.Request.Status = "rejected";
-            link.Request.DecisionNote = "Tražena rola je obrisana. Podnesite novi zahtjev.";
+            link.Request.DecisionNote = BackendMessages.Message("roles.deleted.request");
             link.Request.ProcessedBy = AuthenticatedActor.Username(Actor);
             link.Request.ProcessedAt = DateTime.UtcNow;
             link.Request.Version++;

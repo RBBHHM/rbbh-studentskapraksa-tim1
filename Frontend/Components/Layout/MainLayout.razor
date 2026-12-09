@@ -16,7 +16,7 @@
             </a>
             <div class="app-header__actions">
                 <RBI.DesignSystem.Components.Theme.RbiThemePicker Label="@T["theme.toggle"]" LightLabel="@T["theme.light"]" DarkLabel="@T["theme.dark"]" SystemLabel="@T["theme.system"]" />
-                <div class="app-header__language"><LanguageSwitcher /></div>
+                <div class="app-header__language"><LanguageSwitcher Languages="Runtime.Languages" /></div>
                 <AuthorizeView><Authorized>
                     <RoleRequestButton Class="app-role-request" />
                     <NotificationBell />
@@ -38,7 +38,7 @@
     <div class="app-body">
         <aside id="app-aside" class="app-aside" data-open="@(_menuOpen ? "true" : "false")" role="@(_menuOpen ? "dialog" : null)" aria-label="@(_menuOpen ? T["nav.title"] : null)">
             <NavMenu />
-            @if (_menuOpen) { <div class="app-aside__language"><LanguageSwitcher Id="app-culture-menu" /></div> }
+            @if (_menuOpen) { <div class="app-aside__language"><LanguageSwitcher Id="app-culture-menu" Languages="Runtime.Languages" /></div> }
         </aside>
         <main id="app-main" tabindex="-1" class="app-main">@Body</main>
     </div>

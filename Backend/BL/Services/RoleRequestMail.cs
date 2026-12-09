@@ -4,31 +4,12 @@ namespace RBBH.ConnectedParties.BL.Services;
 
 internal static class RoleRequestMail
 {
-    public static string Build(string status, string title, string encodedDetails, string? link, string? origin, string language, string? logoUrl = null)
+    public static string Build(string status, string title, string encodedDetails, string? link, string? origin, Func<string, string> text, string? logoUrl = null)
     {
-        var (badge, action, product, footer) = language switch
-        {
-            "EN" => (status switch { "approved" => "Approved", "rejected" => "Rejected", _ => "Awaiting review" },
-                status == "submitted" ? "Review request" : "View decision", "Related Parties Register", "Automatic message from the Related Parties Register."),
-            "DE" => (status switch { "approved" => "Genehmigt", "rejected" => "Abgelehnt", _ => "In Prüfung" },
-                status == "submitted" ? "Antrag prüfen" : "Entscheidung ansehen", "Register verbundener Personen", "Automatische Nachricht aus dem Register verbundener Personen."),
-            _ => (status switch { "approved" => "Odobreno", "rejected" => "Odbijeno", _ => "Čeka odluku" },
-                status == "submitted" ? "Pregledaj zahtjev" : "Pogledaj odluku", "Registar povezanih lica", "Automatska obavijest iz Registra povezanih lica.")
-        };
-        if (status == "hr")
-            (badge, action) = language switch
-            {
-                "EN" => ("HR notice", "Open the register"),
-                "DE" => ("HR-Mitteilung", "Register öffnen"),
-                _ => ("HR obavijest", "Otvori registar")
-            };
-        if (status == "release")
-            (badge, action) = language switch
-            {
-                "EN" => ("Release", "Open release notes"),
-                "DE" => ("Version", "Versionshinweise öffnen"),
-                _ => ("Nova verzija", "Otvori bilješke")
-            };
+        var badge = text($"mail.{status}.badge");
+        var action = text(status is "approved" or "rejected" ? "mail.decision.action" : $"mail.{status}.action");
+        var product = text("mail.product");
+        var footer = text("mail.footer");
         var badgeBackground = status switch { "approved" => "#e3f4e9", "rejected" => "#fce8e8", _ => "#fff2bd" };
         const string font = "Amalia, 'Segoe UI', Arial, sans-serif";
         var assets = origin is null ? null : WebUtility.HtmlEncode(origin + "/_content/RBI.DesignSystem/assets");
@@ -58,7 +39,7 @@ internal static class RoleRequestMail
                 <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:560px;border:1px solid #e4e6e8;border-radius:18px;overflow:hidden">
                   <tr><td bgcolor="#fee600" height="5" style="font-size:1px;line-height:5px">&nbsp;</td></tr>
                   <tr><td align="center" style="padding:30px 24px 23px;font:700 13px {font};color:#4d525a">
-                    {brand}Raiffeisen Bank BiH
+                    {brand}{WebUtility.HtmlEncode(text("mail.brand"))}
                   </td></tr>
                   <tr><td align="center" style="padding:0 24px 34px;font-family:{font}">
                     <span style="display:inline-block;background:{badgeBackground};padding:7px 14px;border-radius:24px;font-size:13px;font-weight:700">{WebUtility.HtmlEncode(badge)}</span>
