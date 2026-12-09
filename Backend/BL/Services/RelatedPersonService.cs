@@ -71,8 +71,8 @@ public class RelatedPersonService(
         .. V2Columns.Skip(16).Take(4)
     ];
 
-    internal static byte[] CreateImportTemplate() => RegistryExcelExporter.CreateTemplate(
-        RegistryExcelExporter.PhysicalTitle, TemplateColumns.Select(column => column.AcceptedHeaders[0]).ToArray(),
+    internal static byte[] CreateImportTemplate(IReadOnlyDictionary<string, IReadOnlyList<string>> dropdowns) => RegistryExcelExporter.CreateTemplate(
+        RegistryExcelExporter.PhysicalTitle, TemplateColumns.Select(column => column.AcceptedHeaders[0]).ToArray(), dropdowns,
         4, 5, 6, 17, 18, 19);
 
     private readonly ConnectedPartiesDbContext _dbContext = dbContext;

@@ -56,7 +56,11 @@
     "audit.action.work.auth.insert": "Dodjela ovlaštenja",
     "audit.action.work.auth.update": "Izmjena ovlaštenja",
     "audit.action.work.auth.delete": "Uklanjanje ovlaštenja",
-    "workbook.row.invalid.values": "Provjerite format i vrijednosti polja."
+    "workbook.row.invalid.values": "Provjerite format i vrijednosti polja.",
+    "workbook.dropdown.title": "Izbor vrijednosti",
+    "workbook.dropdown.prompt": "Odaberite vrijednost iz padajuće liste.",
+    "workbook.dropdown.error-title": "Neispravna vrijednost",
+    "workbook.dropdown.error-message": "Odaberite vrijednost iz liste."
   },
   "EN": {
     "mail.brand": "Raiffeisen Bank BiH",
@@ -115,7 +119,11 @@
     "audit.action.work.auth.insert": "Grant authorization",
     "audit.action.work.auth.update": "Update authorization",
     "audit.action.work.auth.delete": "Revoke authorization",
-    "workbook.row.invalid.values": "Check the format and values of the fields."
+    "workbook.row.invalid.values": "Check the format and values of the fields.",
+    "workbook.dropdown.title": "Select a value",
+    "workbook.dropdown.prompt": "Select a value from the drop-down list.",
+    "workbook.dropdown.error-title": "Invalid value",
+    "workbook.dropdown.error-message": "Select a value from the list."
   },
   "DE": {
     "mail.brand": "Raiffeisen Bank BiH",
@@ -174,6 +182,10 @@
     "audit.action.work.auth.insert": "Berechtigung erteilen",
     "audit.action.work.auth.update": "Berechtigung ändern",
     "audit.action.work.auth.delete": "Berechtigung entziehen",
-    "workbook.row.invalid.values": "Prüfen Sie das Format und die Werte der Felder."
+    "workbook.row.invalid.values": "Prüfen Sie das Format und die Werte der Felder.",
+    "workbook.dropdown.title": "Wert auswählen",
+    "workbook.dropdown.prompt": "Wählen Sie einen Wert aus der Dropdown-Liste.",
+    "workbook.dropdown.error-title": "Ungültiger Wert",
+    "workbook.dropdown.error-message": "Wählen Sie einen Wert aus der Liste."
   }
 }

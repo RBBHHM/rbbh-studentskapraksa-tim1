@@ -7,7 +7,7 @@ public sealed record GuideSection(string Id, string[] Permissions, int Points);
 public static class GuideContent
 {
     private static readonly GuideSection[] Sections = [new("physical", ["FL_VIEW"], 8), new("legal", ["PL_VIEW"], 6),
-        new("limits", ["LIMITI_VIEW", "KAPITAL_VIEW"], 5), new("reports", [], 8), new("general", [], 4), new("administration", ["ADMINISTRATION_VIEW"], 5)];
+        new("limits", ["LIMITI_VIEW", "KAPITAL_VIEW"], 5), new("reports", [], 8), new("general", [], 5), new("administration", ["ADMINISTRATION_VIEW"], 5)];
     public static IReadOnlyList<GuideSection> Visible(ApplicationProfile profile) => Sections.Where(section =>
         section.Permissions.Length == 0 ? ApplicationAccess.HasEffectiveApplicationAccess(profile) : section.Permissions.Any(profile.Permissions.Contains)).ToArray();
 }

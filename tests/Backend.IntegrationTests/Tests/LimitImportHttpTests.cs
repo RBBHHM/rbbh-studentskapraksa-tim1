@@ -33,7 +33,7 @@ public abstract class LimitImportFixture : AuthenticatedApiFixture
     protected async Task<byte[]> File(decimal? changed = null)
     {
         using var source = new MemoryStream(await Client.GetByteArrayAsync("/api/limiti/export")); using var workbook = new XLWorkbook(source);
-        if (changed.HasValue) workbook.Worksheet(1).Cell(2, 8).Value = changed.Value;
+        if (changed.HasValue) workbook.Worksheet(1).Cell(3, 8).Value = changed.Value;
         using var output = new MemoryStream(); workbook.SaveAs(output); return output.ToArray();
     }
     protected async Task<HttpResponseMessage> Import(byte[] bytes, HttpClient? client = null)
@@ -56,7 +56,7 @@ public sealed class LimitImportHttpTests : LimitImportFixture
             Assert.Equal("creator", audit.Username);
         });
         using var original = new MemoryStream(await File()); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);
-        Assert.Equal(18, sheet.LastColumnUsed()!.ColumnNumber()); sheet.Cell(2, 15).Value = "Forged actor"; sheet.Cell(2, 12).Value = 999999;
+        Assert.Equal(18, sheet.LastColumnUsed()!.ColumnNumber()); sheet.Cell(3, 15).Value = "Forged actor"; sheet.Cell(3, 12).Value = 999999;
         using var edited = new MemoryStream(); workbook.SaveAs(edited);
         var target = new LimitImportHttpTests(); await target.InitializeAsync();
         try
@@ -76,7 +76,7 @@ public sealed class LimitImportHttpTests : LimitImportFixture
     public async Task MixedRowsAndRepeatedImportReportExactFailuresWithoutDuplicateWrites()
     {
         await Seed(); await Create(); using var original = new MemoryStream(await File(200)); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);
-        sheet.Row(2).CopyTo(sheet.Row(3)); sheet.Cell(3, 7).Value = "UNKNOWN"; sheet.Row(2).CopyTo(sheet.Row(4));
+        sheet.Row(3).CopyTo(sheet.Row(4)); sheet.Cell(4, 7).Value = "UNKNOWN"; sheet.Row(3).CopyTo(sheet.Row(5));
         using var edited = new MemoryStream(); workbook.SaveAs(edited);
         var first = await Import(edited.ToArray()); var data = await first.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(1, data.GetProperty("imported").GetInt32()); Assert.Equal(2, data.GetProperty("failed").GetInt32()); Assert.Equal(2, data.GetProperty("details").GetArrayLength());
@@ -87,7 +87,9 @@ public sealed class LimitImportHttpTests : LimitImportFixture
     public async Task PriorFourteenColumnExportIsAcceptedAsLegacyImport()
     {
         await Seed(); await Create(); using var original = new MemoryStream(await File(200)); using var workbook = new XLWorkbook(original);
-        workbook.Worksheet(1).Columns(15, 18).Delete(); using var edited = new MemoryStream(); workbook.SaveAs(edited);
+        workbook.Worksheet(1).Columns(15, 18).Delete();
+        workbook.Worksheet(1).Row(1).Delete();
+        using var edited = new MemoryStream(); workbook.SaveAs(edited);
         var response = await Import(edited.ToArray()); Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(1, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("imported").GetInt32());
     }
@@ -102,12 +104,12 @@ public sealed class LimitImportHttpTests : LimitImportFixture
         using var original = new MemoryStream(await File(200));
         using var workbook = new XLWorkbook(original);
         var sheet = workbook.Worksheet(1);
-        sheet.Cell(2, 6).Clear(XLClearOptions.Contents);
+        sheet.Cell(3, 6).Clear(XLClearOptions.Contents);
 
         for (var index = 0; index < identifierCount; index++)
         {
-            if (index > 0) sheet.Row(2).CopyTo(sheet.Row(index + 2));
-            sheet.Cell(index + 2, 3).Value = index == identifierCount - 1 ? "12345" : $"9{index:D5}";
+            if (index > 0) sheet.Row(3).CopyTo(sheet.Row(index + 3));
+            sheet.Cell(index + 3, 3).Value = index == identifierCount - 1 ? "12345" : $"9{index:D5}";
         }
 
         using var edited = new MemoryStream();
@@ -146,7 +148,7 @@ public sealed class LimitImportHttpTests : LimitImportFixture
     public async Task ContradictoryPartyIdentifiersAndOverlongCommentsAreRejectedPerRow()
     {
         await Seed(); await Create(); using var original = new MemoryStream(await File(200)); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);
-        sheet.Cell(2, 6).Value = "UNKNOWN"; sheet.Row(2).CopyTo(sheet.Row(3)); sheet.Cell(3, 6).Value = "00123"; sheet.Cell(3, 11).Value = new string('X', 1001);
+        sheet.Cell(3, 6).Value = "UNKNOWN"; sheet.Row(3).CopyTo(sheet.Row(4)); sheet.Cell(4, 6).Value = "00123"; sheet.Cell(4, 11).Value = new string('X', 1001);
         using var edited = new MemoryStream(); workbook.SaveAs(edited); var response = await Import(edited.ToArray()); var result = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, result.GetProperty("imported").GetInt32()); Assert.Equal(2, result.GetProperty("failed").GetInt32());
         await InDatabase(async db => { Assert.Single(db.Limiti); Assert.Single(db.AuditLogs); });

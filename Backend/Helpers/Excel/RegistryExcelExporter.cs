@@ -11,21 +11,23 @@ public static class RegistryExcelExporter
 
     internal const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-    internal static byte[] CreateTemplate(string sheetName, IReadOnlyList<string> headers, params int[] textColumns) =>
-        Create(sheetName, headers, [], textColumns: textColumns);
+    internal static byte[] CreateTemplate(string sheetName, IReadOnlyList<string> headers,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? dropdowns = null, params int[] textColumns) =>
+        Create(sheetName, headers, [], includeTitle: true, textColumns: textColumns, dropdowns: dropdowns);
 
     public static byte[] Create(
         string sheetName,
         IReadOnlyList<string> headers,
         IEnumerable<IReadOnlyList<object?>> rows,
         bool includeTitle = false,
-        IReadOnlyList<int>? textColumns = null)
+        IReadOnlyList<int>? textColumns = null,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? dropdowns = null)
     {
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add(SafeSheetName(sheetName));
 
         var headerRow = includeTitle ? TitledHeaderRow : 1;
-        sheet.Style.Font.FontName = includeTitle || textColumns is not null ? "Amalia" : "Arial";
+        sheet.Style.Font.FontName = "Amalia";
         sheet.Style.Font.FontSize = 10;
 
         if (includeTitle)
@@ -60,10 +62,20 @@ public static class RegistryExcelExporter
         sheet.Row(headerRow).Height = 26;
         sheet.SheetView.FreezeRows(headerRow);
         sheet.Range(headerRow, 1, rowNumber - 1, headers.Count).SetAutoFilter();
-        sheet.Columns().AdjustToContents(12, 48);
+        sheet.Columns(1, headers.Count).AdjustToContents(12, 48);
+        for (var index = 0; index < headers.Count; index++)
+        {
+            var column = sheet.Column(index + 1);
+            var dateColumn = column.CellsUsed().Any(cell => cell.DataType == XLDataType.DateTime);
+            var minimum = dateColumn ? 25 : 18;
+            column.Width = Math.Clamp(Math.Max(column.Width, headers[index].Length + 5), minimum, 54);
+        }
 
         foreach (var column in textColumns ?? [])
             sheet.Column(column).Style.NumberFormat.Format = "@";
+
+        if (dropdowns is not null)
+            WorkbookDropdowns.Apply(workbook, sheet, headers, headerRow, dropdowns);
 
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);

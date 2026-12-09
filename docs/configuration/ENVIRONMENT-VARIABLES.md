@@ -1,8 +1,8 @@
 # Environment configuration
 
 Use `__` for nested environment keys. Keep secrets outside Git. Backend dotenv is
-loaded from its working directory: the optional local example is `.env.example`;
-copy it to `Backend/.env` for `dotnet run --project Backend/RelatedPartiesRegister.csproj`.
+loaded from its working directory: place local settings in `Backend/.env`
+and run the API with `Backend` as the working directory. Running `dotnet run --project Backend/RelatedPartiesRegister.csproj` from the repository root does not load `Backend/.env`.
 The Blazor frontend does not load that file. Prefer its existing user-secrets ID
 for local identity credentials. See root README for seeded demo versus real app modes.
 
@@ -13,7 +13,7 @@ for local identity credentials. See root README for seeded demo versus real app 
 | `ASPNETCORE_ENVIRONMENT` | `Development` allows explicit local fallbacks; Production fails closed. |
 | `Database__ServerName`, `Database__Name` | SQL target. Leave both blank only for Development InMemory. |
 | `Database__IntegratedSecurity`, `Database__User`, `Database__Password` | Integrated identity or SQL login. Use least privilege and trusted TLS. |
-| `Database__ApplyMigrations` | Defaults false; startup does not migrate or seed production data. |
+| `Database__ApplyMigrations` | Defaults false. Only in Development, set true explicitly to apply pending migrations at API startup against the configured database. Leave disabled for deployment environments. The design-time `dotnet ef` factory does not load `Backend/.env`; provide its database settings as process environment variables when using EF commands. |
 | `KeycloakSettings__Enabled` | Development-only local identity when false; no seeded Admin or real SSO. Outside Development authentication must be enabled and fully configured. |
 | `KeycloakSettings__Issuer` | Approved HTTPS issuer. |
 | `KeycloakSettings__ClientId`, `KeycloakSettings__ClientSecret` | Backend confidential client. Required with enabled production authentication. |
@@ -27,6 +27,24 @@ for local identity credentials. See root README for seeded demo versus real app 
 | `AllowedHosts` | Explicit application hosts; Production rejects wildcard trust. Probe Host must match. |
 | `Cors__AllowedOrigins__0` | Approved browser origins only; no automatic broadening. |
 | `IdentityBinding__AllowVerifiedEmailFirstLink` | Approval-gated initial identity linkage; keep false pending production reconciliation. |
+
+### Notification delivery checks
+
+| Committed event | Recipient and condition | Inbox / email |
+| --- | --- | --- |
+| Administrator creates a user (first account) | The new account's registered address; inbox is bound to the local user ID, so an unconfirmed placeholder does not expose it to an unrelated subject. | Welcome; additionally roles assigned if any non-guest roles were supplied. |
+| Roles assigned, changed or all removed (including role transfer) | Affected account's registered address; only an effective role-set change generates an application notice. | Roles assigned, changed or removed; the same operation can be repeated without a new notice if the effective set is unchanged. |
+| Account deactivated or reactivated | Affected account's registered address, on an actual active-state transition. | Account status notice; deactivation has no profile link. |
+| Account permanently deleted | Former account's registered address. | Email only (no surviving account-bound inbox notice); no profile link. |
+| Direct SQL user insert, role or active-state change, delete | Same account/address rules, after transaction commit and the next `StageUserLifecycleNotices` pass. | Same lifecycle notices; existing accounts at migration time are a baseline, not a new welcome. A rolled-back or net-zero role change produces none. |
+| Access request submitted | Current eligible administration managers, at their registered addresses; only a verified token address or confirmed account address can submit. | Each reviewer gets an inbox notice and queued email; retrying the same client request ID does not create another request or notice. No managers returns 503. |
+| Access request approved or rejected | Requester's recorded address (current confirmed account address when available). | Requester gets an inbox notice and queued email. Approval of a new identity also creates a welcome notice. Repeated identical decisions do not create more notices. |
+| Related person added or relationship expires | Active, confirmed Human Resources users with valid addresses, subject to current HR role at delivery. | Inbox and queued email; expired relationships are staged by the background worker. |
+| Release registered | Active, confirmed IT admins with release-management permission; only valid addresses receive email, and eligibility is rechecked at delivery. | Inbox and (where address is valid) queued email; registering an existing release again is a no-op. |
+
+Lifecycle SQL triggers record committed events; the staging procedure processes up to 100 events per pass and suppresses copies already written by the application within the same SQL transaction. The worker polls every 30 seconds; a SQL staging failure logs its SQL error number separately and does not prevent dispatch of previously queued mail. SQL Server error 2812 indicates a missing stored procedure; verify the applied migration and procedure on the same database connection before treating it as an email transport error. Delivery claims are leased for two minutes, processed in batches of 50, and retried after exponential backoff up to five attempts. A transport acceptance followed by a crash before recording `DeliveredAt` can cause another send when the lease expires: this is **at-least-once**, not exactly-once mail. Monitor exhausted deliveries via `/metrics`; do not infer delivery from an inbox row.
+
+To check a disposable SQL test database, configure `RBBH_TEST_SQLSERVER` securely and run the two focused SQL classes (`DatabaseUserNotificationSqlTests`, `NotificationBacklogSqlTests`). Confirm the deployed migration `20261130010000_TrackDatabaseUserNotifications` and its `dbo.StageUserLifecycleNotices` procedure are installed before depending on direct-SQL notices; do not copy credentials into logs. To check transport, run `EmailDiagnosticsTests` (isolated HTTP handler), inspect `/api/notifications` as the intended recipient, and inspect `/api/email-log` only in Development demo mode as that same recipient. A demo entry means **recorded**, a successful HTTP POST means **accepted by the transport**, and neither confirms arrival in a mailbox. Inbox confirmation requires recipient-side verification; test an approved mail service only with an authorized test address and inspect that test inbox separately.
 
 ### Backend module configuration
 

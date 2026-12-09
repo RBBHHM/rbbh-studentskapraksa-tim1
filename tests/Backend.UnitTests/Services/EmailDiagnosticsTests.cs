@@ -39,6 +39,7 @@ public sealed class EmailDiagnosticsTests
         var entry = Assert.Single(logger.Invocations, item => item.Method.Name == "Log");
         Assert.DoesNotContain(PrivateValue, entry.Arguments[2].ToString());
         Assert.Null(entry.Arguments[3]);
+        if (status == 200) Assert.Contains("accepted", entry.Arguments[2].ToString(), StringComparison.OrdinalIgnoreCase);
         if (status == 500) Assert.Contains("InternalServerError", entry.Arguments[2].ToString());
     }
 

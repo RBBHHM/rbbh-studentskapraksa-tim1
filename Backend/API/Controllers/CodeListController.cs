@@ -417,7 +417,7 @@ public partial class CodeListController(ICodeListService codeListService, Connec
             .Select(row => row.Naziv).Take(5001).ToListAsync(ct);
         if (values.Count > 5000) return BadRequest(new ProblemDetails { Status = 400, Title = BackendMessages.Message("errors.workbook.export.limit") });
         var bytes = RBBH.ConnectedParties.Helpers.Excel.RegistryExcelExporter.Create("Šifrarnik", ["Vrijednost"],
-            values.Select(value => (IReadOnlyList<object?>)[value]));
+            values.Select(value => (IReadOnlyList<object?>)[value]), includeTitle: true);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "codebook.xlsx");
     }
 
@@ -461,22 +461,23 @@ public partial class CodeListController(ICodeListService codeListService, Connec
             RBBH.ConnectedParties.Helpers.Excel.WorkbookEnvelope.Validate(seekable);
             using var workbook = new XLWorkbook(seekable);
             var ws = workbook.Worksheet(1);
+            var headerRow = RBBH.ConnectedParties.Helpers.Excel.ExcelImportSchema.FindRegistryHeaderRow(ws, "Šifrarnik");
             var lastColumn = ws.LastColumnUsed()?.ColumnNumber() ?? 0;
             var lastRow = ws.LastRowUsed()?.RowNumber() ?? 0;
             if (lastColumn != 1)
                 return BadRequest(new { error = BackendMessages.Message("workbook.codelist.schema.count", lastColumn) });
-            if (lastRow < 2)
+            if (lastRow <= headerRow)
                 return BadRequest(new { error = BackendMessages.Message("workbook.codelist.data.required") });
-            if (lastRow - 1 > 5_000)
+            if (lastRow - headerRow > 5_000)
                 return BadRequest(new { error = BackendMessages.Message("workbook.codelist.data.limit") });
 
             if (ws.CellsUsed().Any(cell => cell.HasFormula))
                 return BadRequest(new { error = BackendMessages.Message("workbook.data.formula") });
-            var header = ws.Cell(1, 1).GetString().Trim().ToLowerInvariant();
+            var header = ws.Cell(headerRow, 1).GetString().Trim().ToLowerInvariant();
             if (header is not ("vrijednost" or "value" or "naziv" or "name"))
-                return BadRequest(new { error = BackendMessages.Message("workbook.codelist.header", ws.Cell(1, 1).GetString().Trim()) });
+                return BadRequest(new { error = BackendMessages.Message("workbook.codelist.header", ws.Cell(headerRow, 1).GetString().Trim()) });
 
-            foreach (var row in ws.RowsUsed().Skip(1))
+            foreach (var row in ws.RowsUsed().Skip(headerRow))
             {
                 HttpContext.RequestAborted.ThrowIfCancellationRequested();
                 var val = row.Cell(1).GetString()?.Trim();

@@ -10,7 +10,7 @@
                 <LimitEntityPicker Id="limit-entity" @bind-Value="Model.LegalEntityId" DataChanged="data => _entity = data" Disabled="_submission.IsSubmitting" />
             </RbiField>
             <RbiField TValue="string" Label="@T["limit.type"]" Required For="@(() => Model.TipLimita)">
-                <RbiSelect TValue="string" @bind-Value="Model.TipLimita"><option value="">@T["common.select"]</option>@foreach (var type in Types) { <option value="@type.Kod">@type.Naziv</option> }</RbiSelect>
+                <RbiSelect TValue="string" @bind-Value="Model.TipLimita"><option value="">@T["common.select"]</option>@foreach (var type in Types) { <option value="@type.Kod">@type.Kod</option> }</RbiSelect>
             </RbiField>
             <RbiField TValue="decimal?" Id="limit-approved" Label="@T["limit.approved"]" For="@(() => Model.OdobreniLimit)"><InputNumber TValue="decimal?" id="limit-approved" class="rbi-control" @bind-Value="Model.OdobreniLimit" min="0" step="any" ParsingErrorMessage="@T["limit.number"]" /></RbiField>
             <RbiField TValue="decimal?" Id="limit-expected" Label="@T["limit.expected"]" For="@(() => Model.MaksimalnaOcekivanaUtilizacija)"><InputNumber TValue="decimal?" id="limit-expected" class="rbi-control" @bind-Value="Model.MaksimalnaOcekivanaUtilizacija" min="0" step="any" ParsingErrorMessage="@T["limit.number"]" /></RbiField>

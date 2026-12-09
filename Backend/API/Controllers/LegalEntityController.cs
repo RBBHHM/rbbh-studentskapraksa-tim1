@@ -9,6 +9,7 @@ using System.Security.Claims;
 using RBBH.ConnectedParties.Helpers.Excel;
 using RBBH.ConnectedParties.Helpers.Constants;
 using RBBH.ConnectedParties.Exceptions;
+using RBBH.ConnectedParties.DL.Persistence;
 
 namespace RBBH.ConnectedParties.API.Controllers;
 
@@ -55,7 +56,7 @@ public class LegalEntityController : ControllerBase
 
     [HttpGet("export")]
     [Authorize(Policy = ApplicationPolicies.LegalPersonsRead)]
-    public async Task<IActionResult> Export()
+    public async Task<IActionResult> Export([FromServices] ConnectedPartiesDbContext db)
     {
         var items = await _legalEntityService.GetAllForExportAsync();
         var bytes = RegistryExcelExporter.Create(
@@ -68,7 +69,8 @@ public class LegalEntityController : ControllerBase
                 item.GccNumber, item.GccName, item.IsLargeExposure, item.BasisOfConnection, item.ConnectionDescription,
                 item.ConnectedWithBank, item.DateFrom, item.DateTo, item.Status, item.CreatedBy, item.CreatedAt,
                 item.ModifiedBy, item.ModifiedAt, item.VerifiedBy, item.VerifiedAt]),
-            includeTitle: true);
+            includeTitle: true,
+            dropdowns: await WorkbookDropdowns.Load(db, HttpContext.RequestAborted));
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"pravna-lica-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 
@@ -200,8 +202,9 @@ public class LegalEntityController : ControllerBase
 
     [HttpGet("import/template")]
     [Authorize(Policy = ApplicationPolicies.LegalPersonsCreate)]
-    public IActionResult DownloadImportTemplate() => File(
-        BL.Services.LegalEntityService.CreateImportTemplate(), RegistryExcelExporter.WorkbookContentType, "predlozak-pravna-lica.xlsx");
+    public async Task<IActionResult> DownloadImportTemplate([FromServices] ConnectedPartiesDbContext db) => File(
+        BL.Services.LegalEntityService.CreateImportTemplate(await WorkbookDropdowns.Load(db, HttpContext.RequestAborted)),
+        RegistryExcelExporter.WorkbookContentType, "predlozak-pravna-lica.xlsx");
 
     /// <summary>Uvozi evidenciju lica iz Excel predloška ili podržanog exporta.</summary>
     [HttpPost("import")]

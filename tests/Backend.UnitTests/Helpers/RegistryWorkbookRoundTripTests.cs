@@ -1,4 +1,6 @@
 using ClosedXML.Excel;
+using System.IO.Compression;
+using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,6 +13,10 @@ using RBBH.ConnectedParties.DL.DTO.LegalEntity;
 using RBBH.ConnectedParties.DL.DTO.RelatedPersons;
 using RBBH.ConnectedParties.DL.Entities.RelatedPersons;
 using RBBH.ConnectedParties.DL.Mapper;
+using RBBH.ConnectedParties.DL.Entities.Sifarnici;
+using RBBH.ConnectedParties.DL.Entities.Report;
+using RBBH.ConnectedParties.Helpers.Excel;
+using RBBH.ConnectedParties.Localization;
 using UnitTests.Mocks.DB;
 using UnitTests.Mocks.DB.Limiti;
 
@@ -18,6 +24,30 @@ namespace UnitTests.Helpers;
 
 public sealed class RegistryWorkbookRoundTripTests
 {
+    [Fact]
+    public void DropdownPromptsUseTheActiveLanguagePackWithoutChangingFormatValues()
+    {
+        using var scope = BackendMessages.Use(new Dictionary<string, string>
+        {
+            ["workbook.dropdown.title"] = "Select a value",
+            ["workbook.dropdown.prompt"] = "Select from the list.",
+            ["workbook.dropdown.error-title"] = "Invalid value",
+            ["workbook.dropdown.error-message"] = "Use an offered value."
+        });
+        var bytes = RegistryExcelExporter.Create("Test", ["Rezidentnost"], [],
+            includeTitle: true, dropdowns: new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["Rezidentnost"] = ["Rezident", "Nerezident"]
+            });
+        using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        using var xml = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var validation = XDocument.Load(xml).Descendants().Single(element => element.Name.LocalName == "dataValidation");
+        Assert.Equal("Select a value", (string?)validation.Attribute("promptTitle"));
+        Assert.Equal("Select from the list.", (string?)validation.Attribute("prompt"));
+        Assert.Equal("Invalid value", (string?)validation.Attribute("errorTitle"));
+        Assert.Equal("Use an offered value.", (string?)validation.Attribute("error"));
+    }
+
     [Fact]
     public async Task LegalExportOmitsExtraRegistrationColumnAndCanBeImported()
     {
@@ -36,8 +66,20 @@ public sealed class RegistryWorkbookRoundTripTests
             DateFrom = new DateTime(2026, 1, 1)
         }, "creator");
 
-        var controller = new LegalEntityController(sourceService, Mock.Of<IAuditService>());
-        var file = Assert.IsType<FileContentResult>(await controller.Export());
+        var controller = new LegalEntityController(sourceService, Mock.Of<IAuditService>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var file = Assert.IsType<FileContentResult>(await controller.Export(source));
+        using (var zip = new ZipArchive(new MemoryStream(file.FileContents), ZipArchiveMode.Read))
+        {
+            using var xml = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            var validation = XDocument.Load(xml).Descendants()
+                .Single(element => element.Name.LocalName == "dataValidation" &&
+                    (string?)element.Attribute("sqref") == "B3:B5002");
+            Assert.False(bool.TryParse((string?)validation.Attribute("showDropDown"), out var hidden) && hidden ||
+                (string?)validation.Attribute("showDropDown") == "1");
+        }
         using var stream = new MemoryStream(file.FileContents);
         using (var workbook = new XLWorkbook(stream))
         {
@@ -49,6 +91,10 @@ public sealed class RegistryWorkbookRoundTripTests
             Assert.Equal("Velika izloženost", sheet.Cell("H2").GetString());
             Assert.Equal("creator", sheet.Cell("O3").GetString());
             Assert.Equal("Verifikovano", sheet.Cell("T2").GetString());
+            Assert.True(sheet.Column("L").Width >= 25);
+            Assert.True(sheet.Column("J").Width >= "Opis povezanosti".Length + 5);
+            AssertDropdown(sheet, "B3", "Rezident", "Nerezident");
+            AssertDropdown(sheet, "K3", "Da", "Ne");
         }
 
         stream.Position = 0;
@@ -116,7 +162,7 @@ public sealed class RegistryWorkbookRoundTripTests
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
-        var file = Assert.IsType<FileContentResult>(await controller.Export());
+        var file = Assert.IsType<FileContentResult>(await controller.Export(source));
         using var stream = new MemoryStream(file.FileContents);
         using (var workbook = new XLWorkbook(stream))
         {
@@ -127,6 +173,7 @@ public sealed class RegistryWorkbookRoundTripTests
             Assert.Equal("Ime i prezime povezanog lica", sheet.Cell("K2").GetString());
             Assert.Equal("Zulu Example", sheet.Cell("K3").GetString());
             Assert.Equal("Verifikovano", sheet.Cell("AC2").GetString());
+            AssertDropdown(sheet, "C3", "Rezident", "Nerezident");
         }
 
         stream.Position = 0;
@@ -144,8 +191,11 @@ public sealed class RegistryWorkbookRoundTripTests
     {
         using var target = InMemoryContextFactory.Create();
         var service = new LegalEntityService(target, NullLogger<LegalEntityService>.Instance);
-        var controller = new LegalEntityController(service, Mock.Of<IAuditService>());
-        using var stream = FillTemplate(controller.DownloadImportTemplate(), new Dictionary<string, string>
+        var controller = new LegalEntityController(service, Mock.Of<IAuditService>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        using var stream = FillTemplate(await controller.DownloadImportTemplate(target), new Dictionary<string, string>
         {
             ["Naziv"] = "Example Company", ["Tip"] = "Nerezident", ["FBA ID"] = "00012",
             ["Matbroj"] = "00200", ["Osnov povezanosti"] = "VL", ["Pov. lice sa Bankom"] = "Da",
@@ -168,8 +218,11 @@ public sealed class RegistryWorkbookRoundTripTests
     {
         using var target = InMemoryContextFactory.Create();
         var service = new RelatedPersonService(target, Mock.Of<IEmailService>(), Options.Create(new EmailSettings()));
-        var controller = new RelatedPersonController(service, Mock.Of<IAuditService>());
-        using var stream = FillTemplate(controller.DownloadImportTemplate(), new Dictionary<string, string>
+        var controller = new RelatedPersonController(service, Mock.Of<IAuditService>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        using var stream = FillTemplate(await controller.DownloadImportTemplate(target), new Dictionary<string, string>
         {
             ["Ime"] = "Example", ["Prezime"] = "Person", ["Rezidentnost"] = "Nerezident",
             ["Broj pasoša"] = "BA123", ["FBA ID"] = "00012", ["Osnov povezanosti"] = "VL",
@@ -191,8 +244,11 @@ public sealed class RegistryWorkbookRoundTripTests
         var fixture = new LimitFixture();
         using var target = fixture._dbContext;
         var service = new LimitService(target);
-        var controller = new LimitController(service, Mock.Of<IAuditService>());
-        using var stream = FillTemplate(controller.DownloadImportTemplate(), new Dictionary<string, string>
+        var controller = new LimitController(service, Mock.Of<IAuditService>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        using var stream = FillTemplate(await controller.DownloadImportTemplate(target), new Dictionary<string, string>
         {
             ["FBA ID"] = "9001", ["Tip limita"] = LimitFixture.ValidTipLimita,
             ["Odobreni limit"] = "1000", ["Maksimalna očekivana utilizacija"] = "500"
@@ -205,20 +261,94 @@ public sealed class RegistryWorkbookRoundTripTests
         Assert.Contains(target.Limiti, limit => limit.LegalEntityId == fixture.ValidLegalEntityId2 && limit.CreatedBy == "importer");
     }
 
+    [Fact]
+    public async Task TemplatesOfferOnlyActiveCodebookChoicesAndValidateEmptyRows()
+    {
+        using var db = InMemoryContextFactory.Create();
+        var definition = new CodeListDefinition { Name = "OSNOV_POVEZANOSTI" };
+        var special = new CodeListDefinition { Name = "OSNOV_POSEBNOG_ODNOSA" };
+        var limits = new CodeListDefinition { Name = "VRSTE_LIMITA" };
+        db.CodeListDefinitions.AddRange(definition, special, limits);
+        db.CodeLists.AddRange(
+            new CodeList { Definition = definition, Kod = "VL", Naziv = "Vlasništvo", KreiraoKorisnik = "test" },
+            new CodeList { Definition = definition, Kod = "OLD", Naziv = "Neaktivno", Aktivan = false, KreiraoKorisnik = "test" },
+            new CodeList { Definition = special, Kod = "NKF", Naziv = "Nosilac ključne funkcije", KreiraoKorisnik = "test" },
+            new CodeList { Definition = limits, Kod = "SATAOVL", Naziv = "Odobreni limit", KreiraoKorisnik = "test" });
+        await db.SaveChangesAsync();
+
+        var choices = await WorkbookDropdowns.Load(db, default);
+        var controller = new LegalEntityController(
+            new LegalEntityService(db, NullLogger<LegalEntityService>.Instance), Mock.Of<IAuditService>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var file = Assert.IsType<FileContentResult>(await controller.DownloadImportTemplate(db));
+        using var workbook = new XLWorkbook(new MemoryStream(file.FileContents));
+        var sheet = workbook.Worksheet(1);
+        Assert.Equal("Pravna lica", sheet.Cell("A1").GetString());
+        var column = sheet.Row(2).CellsUsed().Single(cell => cell.GetString() == "Osnov povezanosti").Address.ColumnNumber;
+        Assert.True(sheet.Column(column).Width >= "Osnov povezanosti".Length + 5);
+        AssertDropdown(sheet, $"{XLHelper.GetColumnLetterFromNumber(column)}3", "VL");
+        AssertDropdown(sheet, $"{XLHelper.GetColumnLetterFromNumber(column)}5002", "VL");
+        Assert.DoesNotContain("Vlasništvo", choices["Osnov povezanosti"]);
+        Assert.DoesNotContain("OLD", choices["Osnov povezanosti"]);
+        Assert.Equal(["NKF"], choices["Osnov posebnog odnosa"]);
+        Assert.Equal(["SATAOVL"], choices["Tip limita"]);
+    }
+
+    [Fact]
+    public async Task CapitalExportIncludesCurrentAndAllPastPeriodsWithTitleAndAmalia()
+    {
+        using var db = InMemoryContextFactory.Create();
+        db.Capitals.AddRange(
+            new Capital { CoreCapital = 10, RegulatoryCapital = 20, SupplementaryCapital = 30,
+                CapitalDate = new DateTime(2024, 1, 1), ValidTill = new DateTime(2024, 12, 31), IsActive = false },
+            new Capital { CoreCapital = 11, RegulatoryCapital = 21, SupplementaryCapital = 31,
+                CapitalDate = new DateTime(2025, 1, 1), ValidTill = new DateTime(2025, 12, 31), IsActive = false },
+            new Capital { CoreCapital = 12, RegulatoryCapital = 22, SupplementaryCapital = 32,
+                CapitalDate = new DateTime(2026, 1, 1), ValidTill = new DateTime(2026, 12, 31), IsActive = true });
+        await db.SaveChangesAsync();
+
+        var file = Assert.IsType<FileContentResult>(
+            await new CapitalController(new CapitalService(db)).Export(default));
+        using var workbook = new XLWorkbook(new MemoryStream(file.FileContents));
+        var sheet = workbook.Worksheet(1);
+        AssertTitleAndFont(sheet, "Kapital");
+        Assert.Equal(12m, sheet.Cell("A3").GetValue<decimal>());
+        Assert.Equal(11m, sheet.Cell("A4").GetValue<decimal>());
+        Assert.Equal(10m, sheet.Cell("A5").GetValue<decimal>());
+        Assert.True(sheet.Column(4).Width >= 25);
+    }
+
     private static MemoryStream FillTemplate(IActionResult template, IReadOnlyDictionary<string, string> values)
     {
         var file = Assert.IsType<FileContentResult>(template);
         using var downloaded = new MemoryStream(file.FileContents);
         using var workbook = new XLWorkbook(downloaded);
         var sheet = workbook.Worksheet(1);
-        Assert.Equal(1, sheet.LastRowUsed()!.RowNumber());
-        var columns = sheet.Row(1).CellsUsed().ToDictionary(cell => cell.GetString(), cell => cell.Address.ColumnNumber);
+        Assert.Equal(2, sheet.LastRowUsed()!.RowNumber());
+        var columns = sheet.Row(2).CellsUsed().ToDictionary(cell => cell.GetString(), cell => cell.Address.ColumnNumber);
         foreach (var (header, value) in values)
-            sheet.Cell(2, columns[header]).Value = value;
+            sheet.Cell(3, columns[header]).Value = value;
         var stream = new MemoryStream();
         workbook.SaveAs(stream);
         stream.Position = 0;
         return stream;
+    }
+
+    private static void AssertDropdown(IXLWorksheet sheet, string address, params string[] expected)
+    {
+        var validation = sheet.Cell(address).GetDataValidation();
+        Assert.True(validation.AllowedValues == XLAllowedValues.List,
+            $"{address}: {validation.AllowedValues}, header: {sheet.Cell(2, sheet.Cell(address).Address.ColumnNumber).GetString()}");
+        Assert.Equal(XLErrorStyle.Stop, validation.ErrorStyle);
+        Assert.True(validation.ShowInputMessage);
+        Assert.Equal(XLColor.FromHtml("#FFD24D"), sheet.Cell(sheet.AutoFilter.Range!.RangeAddress.FirstAddress.RowNumber,
+            sheet.Cell(address).Address.ColumnNumber).Style.Fill.BackgroundColor);
+        var name = validation.Value.TrimStart('=');
+        var range = sheet.Workbook.DefinedName(name)!.Ranges.Single();
+        Assert.Equal(expected, range.Cells().Select(cell => cell.GetString()).ToArray());
+        Assert.Equal(XLWorksheetVisibility.VeryHidden, range.Worksheet.Visibility);
     }
 
     private static void AssertTitleAndFont(IXLWorksheet sheet, string title)

@@ -40,20 +40,18 @@ public class CapitalController(ICapitalService capitalService) : BaseResuItContr
     public Task<BL.Services.ReferencePage<CapitalHistoryDTO>> History(CancellationToken ct, int page = 1, int pageSize = 20) =>
         _capitalService.History(page, pageSize, ct);
 
-    /// <summary>Izvoz kapitala u Excel — samo 4 kolone kapitala.</summary>
+    /// <summary>Izvoz svih zabilježenih perioda kapitala u Excel.</summary>
     [HttpGet("export")]
     [Authorize(Policy = ApplicationPolicies.CapitalRead)]
-    public async Task<IActionResult> Export()
+    public async Task<IActionResult> Export(CancellationToken ct)
     {
-        var result = await _capitalService.Get();
-        if (!result.IsSuccessful) return HTTPExceptiontFromResult(result).Result!;
-        var rows = result.Value is null
-            ? []
-            : new[] { (IReadOnlyList<object?>)[result.Value.CoreCapital, result.Value.RegulatoryCapital, result.Value.SupplementaryCapital, result.Value.CapitalDate, result.Value.ValidTill] };
+        var history = await _capitalService.ExportHistory(ct);
         var bytes = RegistryExcelExporter.Create(
             "Kapital",
             ["Osnovni kapital", "Regulatorni kapital", "Dopunski kapital", "Vrijedi od", "Vrijedi do"],
-            rows);
+            history.Select(item => (IReadOnlyList<object?>)
+                [item.CoreCapital, item.RegulatoryCapital, item.SupplementaryCapital, item.EffectiveDate, item.ValidTill]),
+            includeTitle: true);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"kapital-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 

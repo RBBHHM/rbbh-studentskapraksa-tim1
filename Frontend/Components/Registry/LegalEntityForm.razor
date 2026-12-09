@@ -21,7 +21,7 @@
             </RbiRadioGroup>
             <RbiField TValue="string" Label="@T["person.basis"]" Required For="@(() => Model.BasisOfConnection)">
                 <RbiSelect TValue="string" @bind-Value="Model.BasisOfConnection" @bind-Value:after="BasisChanged"><option value="">@T["common.select"]</option>
-                    @foreach (var option in Bases) { <option value="@option.Kod">@option.Naziv</option> }
+                    @foreach (var option in Bases) { <option value="@option.Kod">@option.Kod</option> }
                 </RbiSelect>
             </RbiField>
             <RbiField TValue="string" Label="@T["person.description"]" For="@(() => Model.ConnectionDescription)"><RbiTextArea @bind-Value="Model.ConnectionDescription" ReadOnly /></RbiField>

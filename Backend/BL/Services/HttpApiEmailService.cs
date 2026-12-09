@@ -19,7 +19,7 @@ public sealed class HttpApiEmailService(
         {
             using var response = await httpClient.PostAsJsonAsync(settings.SendEmailWithHtmlBodyUrl, email, cancellationToken);
             response.EnsureSuccessStatusCode();
-            logger.LogInformation("Email delivered through the configured HTTP transport.");
+            logger.LogInformation("Email accepted by the configured HTTP transport.");
         }
         catch (HttpRequestException exception)
         {

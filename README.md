@@ -117,7 +117,7 @@ Production authentication also needs a registered shared `IDistributedCache` and
 - Identity binding uses the Keycloak subject; email and username changes are handled through the application user record.
 
 ## Database
-SQL Server is the only persistent provider. The application never creates the schema, migrates or seeds data at startup.
+SQL Server is the only persistent provider. Production never creates the schema, migrates or seeds data at startup. Development can explicitly opt in to pending migrations with `Database__ApplyMigrations=true`; it is disabled by default.
 
 1. Change the EF model and add a migration: `dotnet ef migrations add <Name> --project Backend/RelatedPartiesRegister.csproj --startup-project Backend/RelatedPartiesRegister.csproj`.
 2. Run backend unit and integration tests; check the migration on a copy or an empty database.
@@ -127,7 +127,7 @@ SQL Server is the only persistent provider. The application never creates the sc
 
 Data sources for lookups: the bank database server `bosnadb\HEAD` provides `kod.dbo.komitent` (`porez_broj`, `matbroj`, `naziv`) and `glava.dbo.grupekom` (`brojg`, `naziv_grupe`).
 
-Local SQL: `Database__ServerName=localhost\SQLEXPRESS`, `Database__Name=RPR_Local`, `Database__IntegratedSecurity=true`, then `dotnet ef database update`.
+Local SQL: configure `Database__ServerName=localhost\SQLEXPRESS`, `Database__Name=RPR_Local`, `Database__IntegratedSecurity=true` in the process environment and run `dotnet ef database update`. The EF design-time factory does not load `Backend/.env`; launching the API from `Backend` with `Database__ApplyMigrations=true` is an alternative for an approved Development database. The application language-pack cache is invalidated when migrations update `LANGUAGE_PACKS` and advance its definition version.
 
 ## Testing
 ```powershell
@@ -174,6 +174,26 @@ remaining frontend and backend display resources in BS, EN and DE. Existing
 entries are preserved. Background email uses `Localization__DefaultLanguage`
 and resolves its text when delivered. Workbook headers that identify import
 columns form part of the supported Excel formats.
+Registry and limit Excel exports and import templates provide dropdowns for
+residency, yes/no fields and active codebook *codes* (including relationship
+bases and limit types), not their long descriptions. The lists are stored on
+a hidden worksheet and cover
+at least the first 5,000 data rows (and all existing exported rows); Excel
+blocks values outside the lists when entered interactively. Imports still
+validate values server-side, including pasted data. Generated reports offer
+dropdowns for their fixed person-type and FBA yes/no columns; unconstrained
+and calculated fields remain unchanged. Excel exports use Amalia and a title
+above the column headers; capital export includes current and historical
+periods rather than only the current value. Imports accept both titled
+workbooks and the previous single-header-row format.
+The relationship-basis and limit-type selectors in the application also
+display their short codes; codebook names remain available as descriptions.
+Dropdown columns have a distinct header color and a prompt on selection.
+Excel shows the selection arrow only when an editable data cell is selected;
+the arrows in the header row are table filters. Download a new workbook after
+restarting the backend to pick up changes to the generator. If your
+organization requires an Excel sensitivity label, select one and enable
+editing before filling a downloaded template.
 
 GitHub Actions registers one **PROD** release per push to `main`. Its version is
 the final commit SHA. The notes cover the push's full `before..after` range,

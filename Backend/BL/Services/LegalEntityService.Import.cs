@@ -43,8 +43,8 @@ public partial class LegalEntityService
         .Select(column => column == 11 ? new ExcelImportSchema.Column("Matbroj", "Matbroj", "Matični broj")
             : V2Columns[column - 1]).ToArray();
 
-    internal static byte[] CreateImportTemplate() => RegistryExcelExporter.CreateTemplate(
-        RegistryExcelExporter.LegalTitle, TemplateColumns.Select(column => column.AcceptedHeaders[0]).ToArray(), 3, 4, 5, 6);
+    internal static byte[] CreateImportTemplate(IReadOnlyDictionary<string, IReadOnlyList<string>> dropdowns) => RegistryExcelExporter.CreateTemplate(
+        RegistryExcelExporter.LegalTitle, TemplateColumns.Select(column => column.AcceptedHeaders[0]).ToArray(), dropdowns, 3, 4, 5, 6);
 
     /// <inheritdoc />
     public async Task<ImportResultDTO> ImportFromExcelAsync(Stream stream, string createdBy)

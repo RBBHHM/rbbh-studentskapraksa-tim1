@@ -96,7 +96,7 @@ public partial class ReportService : IReportService
     public async Task<ReportDTO> GenerateRegulatoryDailyAsync(string createdBy)
     {
         if (!await CanReadDailyFinanceAsync())
-            throw new BusinessRuleException(403, "errors.forbidden");
+            throw new BusinessRuleException(403, "forbidden");
         if (_configuration?.GetValue<bool>("FinanceDaily:Enabled") != true)
             throw new BusinessRuleException(503, "finance.source_not_configured");
 
@@ -170,13 +170,13 @@ public partial class ReportService : IReportService
             throw new ValidationException("identifier",
                 BackendMessages.Message("validation.report.limits.missing", legalEntity.Name));
 
-        return BuildLimitsExcel(rows);
+        return await BuildLimitsExcel(rows);
     }
 
     public async Task<byte[]> ExportAllClientsWithLimitsAsync()
     {
         var rows = await GetLimitExportRowsAsync(legalEntityId: null);
-        return BuildLimitsExcel(rows);
+        return await BuildLimitsExcel(rows);
     }
 
     public async Task<byte[]> ExportGeneratedReportAsync(long reportId)
@@ -186,7 +186,7 @@ public partial class ReportService : IReportService
         if (report.DataSource == FbaMonthlySource)
         {
             if (!await CanReadDailyFinanceAsync())
-                throw new BusinessRuleException(403, "errors.forbidden");
+                throw new BusinessRuleException(403, "forbidden");
             var fba = JsonSerializer.Deserialize<FbaMonthlySnapshot>(report.DataSnapshot ?? "")
                 ?? throw new BusinessRuleException(503, "finance.incomplete_period");
             return CreateFbaWorkbook(fba);
@@ -194,7 +194,7 @@ public partial class ReportService : IReportService
         if (report.DataSource is InternalMonthlySource or InternalDailySource or LegacyInternalDailySource)
         {
             if (!await CanReadDailyFinanceAsync())
-                throw new BusinessRuleException(403, "errors.forbidden");
+                throw new BusinessRuleException(403, "forbidden");
             var monthly = JsonSerializer.Deserialize<MonthlyPartySnapshot>(report.DataSnapshot ?? "")
                 ?? throw new BusinessRuleException(503, "finance.incomplete_period");
             return CreateInternalFinanceWorkbook(monthly, report.DataSource is InternalDailySource or LegacyInternalDailySource);
@@ -202,7 +202,7 @@ public partial class ReportService : IReportService
         if (report.DataSource == DailyFinanceSource)
         {
             if (!await CanReadDailyFinanceAsync())
-                throw new BusinessRuleException(403, "errors.forbidden");
+                throw new BusinessRuleException(403, "forbidden");
             var daily = JsonSerializer.Deserialize<DailyFinanceSnapshot>(report.DataSnapshot ?? "")
                 ?? throw new BusinessRuleException(503, "finance.incomplete_period");
             return CreateDailyFinanceWorkbook(daily);
@@ -399,6 +399,7 @@ public partial class ReportService : IReportService
         }
         sheet.Columns(1, 8).AdjustToContents();
         sheet.SheetView.FreezeRows(3);
+        WorkbookDropdowns.Apply(workbook, sheet, headers, 3, ReportPersonTypeDropdown(headers[0]));
         using var output = new MemoryStream();
         workbook.SaveAs(output);
         return output.ToArray();
@@ -448,7 +449,7 @@ public partial class ReportService : IReportService
     private async Task<ReportDTO> GenerateInternalMonthlyAsync(int year, int month, string createdBy)
     {
         if (!await CanReadDailyFinanceAsync())
-            throw new BusinessRuleException(403, "errors.forbidden");
+            throw new BusinessRuleException(403, "forbidden");
 
         var date = new DateTime(year, month, DateTime.DaysInMonth(year, month));
         if (date >= DateTime.UtcNow.Date)
@@ -731,13 +732,20 @@ public partial class ReportService : IReportService
             BackendMessages.Message("workbook.reports.name"),
             BackendMessages.Message("workbook.reports.account")
         ];
+        var title = sheet.Range(1, 1, 1, headers.Length).Merge();
+        title.FirstCell().Value = name;
+        title.Style.Fill.BackgroundColor = XLColor.FromHtml("#1B1B1B");
+        title.Style.Font.FontColor = XLColor.White;
+        title.Style.Font.FontSize = 20;
+        title.Style.Font.Bold = true;
+        sheet.Row(1).Height = 38;
         for (var index = 0; index < headers.Length; index++)
-            sheet.Cell(1, index + 1).Value = headers[index];
-        var header = sheet.Range(1, 1, 1, headers.Length);
+            sheet.Cell(2, index + 1).Value = headers[index];
+        var header = sheet.Range(2, 1, 2, headers.Length);
         header.Style.Font.Bold = true;
         header.Style.Alignment.WrapText = true;
         header.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        sheet.Row(1).Height = 32;
+        sheet.Row(2).Height = 32;
         sheet.Column(1).Width = 14;
         for (var column = 2; column <= wcvColumn; column++)
             sheet.Column(column).Width = 21;
@@ -748,7 +756,7 @@ public partial class ReportService : IReportService
         for (var index = 0; index < snapshot.Parties.Count; index++)
         {
             var item = snapshot.Parties[index];
-            var row = index + 2;
+            var row = index + 3;
             sheet.Cell(row, 1).Value = snapshot.Date;
             for (var metric = 0; metric < InternalMonthlyMetrics.Length; metric++)
                 sheet.Cell(row, metric + 2).Value = item.Amounts[metric];
@@ -760,16 +768,23 @@ public partial class ReportService : IReportService
         }
         if (snapshot.Parties.Count > 0)
         {
-            var lastRow = snapshot.Parties.Count + 1;
-            sheet.Range(2, 1, lastRow, 1).Style.DateFormat.Format = "dd.mm.yyyy.";
-            sheet.Range(2, 2, lastRow, wcvColumn).Style.NumberFormat.Format = "#,##0.00";
-            sheet.Range(1, 1, lastRow, headers.Length).SetAutoFilter();
+            var lastRow = snapshot.Parties.Count + 2;
+            sheet.Range(3, 1, lastRow, 1).Style.DateFormat.Format = "dd.mm.yyyy.";
+            sheet.Range(3, 2, lastRow, wcvColumn).Style.NumberFormat.Format = "#,##0.00";
+            sheet.Range(2, 1, lastRow, headers.Length).SetAutoFilter();
         }
-        sheet.SheetView.FreezeRows(1);
+        sheet.SheetView.FreezeRows(2);
+        WorkbookDropdowns.Apply(workbook, sheet, headers, 2, ReportPersonTypeDropdown(headers[wcvColumn]));
         using var output = new MemoryStream();
         workbook.SaveAs(output);
         return output.ToArray();
     }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> ReportPersonTypeDropdown(string header) =>
+        new Dictionary<string, IReadOnlyList<string>>
+        {
+            [header] = [BackendMessages.Message("workbook.reports.physical"), BackendMessages.Message("workbook.reports.legal")]
+        };
 
     private sealed record LegacyExposure(string? Currency, bool? IsLimitBreached, decimal? RegulatoryCapital, decimal? CoreCapital, bool IsActive = true);
 
@@ -846,17 +861,20 @@ public partial class ReportService : IReportService
             .ToListAsync(Cancellation);
     }
 
-    private static byte[] BuildLimitsExcel(List<LimitExportRow> rows) =>
+    private async Task<byte[]> BuildLimitsExcel(List<LimitExportRow> rows) =>
         RegistryExcelExporter.Create(
             "Limiti",
             ["Naziv", "Rezidentnost", "FBA ID", "Porezni broj", "Matični broj", "Matbroj", "Tip limita", "Odobreni limit", "Maksimalna očekivana utilizacija", "Rok očekivane utilizacije", "Komentar", "Regulatorni kapital", "Osnovni kapital"],
             rows.Select(r => (IReadOnlyList<object?>)
-            [r.Naziv, r.IsResident ? "Rezident" : "Nerezident", r.FbaId, r.TaxNumber, r.MaticniBroj, r.Matbroj, r.TipLimita, r.OdobreniLimit, r.MaksimalnaOcekivanaUtilizacija, r.RokOcekivaneUtilizacije, r.Komentar, r.RegulatorniKapital, r.OsnovniKapital]));
+            [r.Naziv, r.IsResident ? "Rezident" : "Nerezident", r.FbaId, r.TaxNumber, r.MaticniBroj, r.Matbroj, r.TipLimita, r.OdobreniLimit, r.MaksimalnaOcekivanaUtilizacija, r.RokOcekivaneUtilizacije, r.Komentar, r.RegulatorniKapital, r.OsnovniKapital]),
+            includeTitle: true,
+            dropdowns: await WorkbookDropdowns.Load(_context, Cancellation));
 
     private static byte[] GenerateExposureExcel(List<ExposureSnapshotRow> rows, bool isFinrep, string sheetTitle)
     {
         using var workbook = new XLWorkbook();
         var ws = workbook.Worksheets.Add("Izvještaj");
+        ws.Style.Font.FontName = "Amalia";
 
         ws.Cell(1, 1).Value = sheetTitle;
         ws.Cell(1, 1).Style.Font.Bold = true;

@@ -78,7 +78,7 @@ namespace IntegrationTests.Tests.Report
             using var ms = new MemoryStream(bytes);
             var ws = new XLWorkbook(ms).Worksheet(1);
             var last = ws.LastRowUsed();
-            return last is null ? 0 : Math.Max(0, last.RowNumber() - 1); // header red = 1
+            return last is null ? 0 : Math.Max(0, last.RowNumber() - 2); // title and header
         }
 
         // Export svih klijenata - vraća .xlsx sa redom po limitu (prava baza)

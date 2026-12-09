@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using RBBH.ConnectedParties.Helpers.Excel;
 using RBBH.ConnectedParties.Helpers.Constants;
+using RBBH.ConnectedParties.DL.Persistence;
 
 namespace RBBH.ConnectedParties.API.Controllers;
 
@@ -41,7 +42,7 @@ public class LimitController(ILimitService limitService, IAuditService auditServ
     /// </summary>
     [HttpGet("export")]
     [Authorize(Policy = ApplicationPolicies.LimitsRead)]
-    public async Task<IActionResult> Export([FromQuery] long? legalEntityId = null, [FromQuery] string? matbroj = null, [FromQuery] DateTime? asOf = null)
+    public async Task<IActionResult> Export([FromServices] ConnectedPartiesDbContext db, [FromQuery] long? legalEntityId = null, [FromQuery] string? matbroj = null, [FromQuery] DateTime? asOf = null)
     {
         var result = await _limitService.ExportData(legalEntityId, matbroj, asOf, HttpContext.RequestAborted);
         if (!result.IsSuccessful) return HTTPExceptiontFromResult(result).Result!;
@@ -49,7 +50,9 @@ public class LimitController(ILimitService limitService, IAuditService auditServ
             "Limiti",
             ["Naziv", "Rezidentnost", "FBA ID", "Porezni broj", "Matični broj", "Matbroj", "Tip limita", "Odobreni limit", "Maksimalna očekivana utilizacija", "Rok očekivane utilizacije", "Komentar", "Regulatorni kapital", "Osnovni kapital", "Datum kapitala", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno"],
             result.Value.Select(item => (IReadOnlyList<object?>)
-            [item.Naziv, item.IsResident ? "Rezident" : "Nerezident", item.FbaId, item.TaxNumber, item.MaticniBroj, item.Matbroj, item.TipLimita, item.OdobreniLimit, item.MaksimalnaOcekivanaUtilizacija, item.RokOcekivaneUtilizacije, item.Komentar, item.RegulatorniKapital, item.OsnovniKapital, item.DatumKapitala, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt]));
+            [item.Naziv, item.IsResident ? "Rezident" : "Nerezident", item.FbaId, item.TaxNumber, item.MaticniBroj, item.Matbroj, item.TipLimita, item.OdobreniLimit, item.MaksimalnaOcekivanaUtilizacija, item.RokOcekivaneUtilizacije, item.Komentar, item.RegulatorniKapital, item.OsnovniKapital, item.DatumKapitala, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt]),
+            includeTitle: true,
+            dropdowns: await WorkbookDropdowns.Load(db, HttpContext.RequestAborted));
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"limiti-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 
@@ -119,8 +122,9 @@ public class LimitController(ILimitService limitService, IAuditService auditServ
 
     [HttpGet("import/template")]
     [Authorize(Policy = ApplicationPolicies.LimitsCreate)]
-    public IActionResult DownloadImportTemplate() => File(
-        BL.Services.LimitService.CreateImportTemplate(), RegistryExcelExporter.WorkbookContentType, "predlozak-limiti.xlsx");
+    public async Task<IActionResult> DownloadImportTemplate([FromServices] ConnectedPartiesDbContext db) => File(
+        BL.Services.LimitService.CreateImportTemplate(await WorkbookDropdowns.Load(db, HttpContext.RequestAborted)),
+        RegistryExcelExporter.WorkbookContentType, "predlozak-limiti.xlsx");
 
     [HttpPost("import"), Authorize(Policy = ApplicationPolicies.LimitsCreate), Consumes("multipart/form-data")]
     public async Task<IActionResult> Import(IFormFile file, CancellationToken ct)

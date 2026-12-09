@@ -109,8 +109,10 @@ namespace UnitTests.Services.ReportServiceTests
             using var stream = new MemoryStream(await service.ExportGeneratedReportAsync(report.Id));
             using var workbook = new XLWorkbook(stream);
             var sheet = workbook.Worksheet("Dnevni izvještaj");
+            Assert.Equal(XLAllowedValues.List, sheet.Cell("A4").GetDataValidation().AllowedValues);
             Assert.Equal("0000123", sheet.Cell("B4").GetString());
             Assert.Equal("0000042", sheet.Cell("D4").GetString());
+            Assert.Equal("Amalia", sheet.Cell("D4").Style.Font.FontName);
             Assert.Equal(130m, sheet.Cell("G4").GetValue<decimal>());
             Assert.Equal(12m, sheet.Cell("H4").GetValue<decimal>());
             Assert.True(sheet.Cell("H5").IsEmpty());
@@ -149,14 +151,16 @@ namespace UnitTests.Services.ReportServiceTests
             using var stream = new MemoryStream(await service.ExportGeneratedReportAsync(report.Id));
             using var workbook = new XLWorkbook(stream);
             var sheet = workbook.Worksheet(1);
-            Assert.Equal("Datum", sheet.Cell("A1").GetString());
-            Assert.Equal("Krediti", sheet.Cell("B1").GetString());
-            Assert.Equal("Bilans_VB_Neto", sheet.Cell("AC1").GetString());
-            Assert.Equal("WCV", sheet.Cell("AD1").GetString());
-            Assert.Equal(date, sheet.Cell("A2").GetDateTime());
-            Assert.Equal(12.50m, sheet.Cell("B2").GetValue<decimal>());
-            Assert.Equal(4m, sheet.Cell("AD2").GetValue<decimal>());
-            Assert.Equal("0000042", sheet.Cell("AH2").GetString());
+            Assert.Equal(sheet.Name, sheet.Cell("A1").GetString());
+            Assert.Equal("Datum", sheet.Cell("A2").GetString());
+            Assert.Equal("Krediti", sheet.Cell("B2").GetString());
+            Assert.Equal("Bilans_VB_Neto", sheet.Cell("AC2").GetString());
+            Assert.Equal("WCV", sheet.Cell("AD2").GetString());
+            Assert.Equal(date, sheet.Cell("A3").GetDateTime());
+            Assert.Equal(12.50m, sheet.Cell("B3").GetValue<decimal>());
+            Assert.Equal(4m, sheet.Cell("AD3").GetValue<decimal>());
+            Assert.Equal("0000042", sheet.Cell("AH3").GetString());
+            Assert.Equal("Amalia", sheet.Cell("AH3").Style.Font.FontName);
         }
 
         [Fact]
@@ -186,10 +190,13 @@ namespace UnitTests.Services.ReportServiceTests
             Assert.Equal("Regulatorno izvještavanje", sheet.Cell("E3").GetString());
             Assert.Equal("DPD", sheet.Cell("M3").GetString());
             Assert.Equal("Sadržaj referentnih članova ZoB", sheet.Cell("O3").GetString());
+            Assert.Equal("Amalia", sheet.Cell("O3").Style.Font.FontName);
+            Assert.Equal(XLAllowedValues.List, sheet.Cell("G4").GetDataValidation().AllowedValues);
+            Assert.Equal(XLAllowedValues.List, sheet.Cell("N5003").GetDataValidation().AllowedValues);
         }
 
-        private const int HeaderRow = 1;
-        private const int FirstDataRow = 2;
+        private const int HeaderRow = 2;
+        private const int FirstDataRow = 3;
 
         private static ReportService NewService(out ConnectedPartiesDbContext ctx)
         {
@@ -460,6 +467,7 @@ namespace UnitTests.Services.ReportServiceTests
             ws.Cell(HeaderRow, 1).GetString().Should().Be("Naziv");
             ws.Cell(HeaderRow, 2).GetString().Should().Be("Rezidentnost");
             ws.Cell(HeaderRow, 7).GetString().Should().Be("Tip limita");
+            ws.Cell(FirstDataRow, 2).GetDataValidation().AllowedValues.Should().Be(XLAllowedValues.List);
             ws.Cell(HeaderRow, 8).GetString().Should().Be("Odobreni limit");
             ws.Cell(HeaderRow, 12).GetString().Should().Be("Regulatorni kapital");
             ws.Cell(HeaderRow, 13).GetString().Should().Be("Osnovni kapital");

@@ -12,6 +12,7 @@ public interface ICapitalService
     Task<Result<CapitalDTO?>> Get();
     Task<Result<CapitalDTO?>> AsOf(DateTime date, CancellationToken ct);
     Task<BL.Services.ReferencePage<CapitalHistoryDTO>> History(int page, int pageSize, CancellationToken ct);
+    Task<IReadOnlyList<CapitalHistoryDTO>> ExportHistory(CancellationToken ct);
 
     /// <summary>Dodaje novu nepromjenjivu reviziju kapitala.</summary>
     Task<Result<CapitalDTO>> Upsert(UpdateCapitalDTO dto, string korisnik, bool create = false);

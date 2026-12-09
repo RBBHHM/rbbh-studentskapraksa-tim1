@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ClosedXML.Excel;
 using IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -153,6 +154,13 @@ public sealed class LocalizationHttpTests : LocalizationFixture
         Assert.Equal(HttpStatusCode.Created, (await Client.PostAsJsonAsync("/api/code-lists", new { kategorija = "Roundtrip", kod = "A", naziv = "One" })).StatusCode);
         var exported = await Client.GetAsync("/api/code-lists/Roundtrip/export"); Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
         var bytes = await exported.Content.ReadAsByteArrayAsync();
+        using (var workbook = new XLWorkbook(new MemoryStream(bytes)))
+        {
+            var sheet = workbook.Worksheet(1);
+            Assert.Equal("Šifrarnik", sheet.Cell("A1").GetString());
+            Assert.Equal("Vrijednost", sheet.Cell("A2").GetString());
+            Assert.Equal("Amalia", sheet.Cell("A3").Style.Font.FontName);
+        }
         using var form = new MultipartFormDataContent(); form.Add(new ByteArrayContent(bytes), "file", "codebook.xlsx");
         var imported = await Client.PostAsync("/api/code-lists/Roundtrip/import?dryRun=false", form);
         Assert.Equal(HttpStatusCode.OK, imported.StatusCode);

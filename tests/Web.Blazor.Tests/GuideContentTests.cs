@@ -44,4 +44,19 @@ public sealed class GuideContentTests
             for (var point = 1; point <= section.Points; point++) Assert.False(string.IsNullOrWhiteSpace(resource.GetProperty($"guide.{section.Id}.point{point}").GetString()));
         }
     }
+
+    [Theory]
+    [InlineData("bs", "Izvještajni mjesec", "Zatraži rolu")]
+    [InlineData("en", "Reporting month", "Request role")]
+    [InlineData("de", "Berichtsmonat", "Rolle beantragen")]
+    public void GuideDescribesActualPeriodPickerAndAccessRequest(string culture, string periodLabel, string requestLabel)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "RelatedPartiesRegister.slnx"))) directory = directory.Parent;
+        Assert.NotNull(directory);
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory.FullName, "Frontend", "Localization", culture + ".json")));
+        var resource = document.RootElement.GetProperty("translations");
+        Assert.Contains(periodLabel, resource.GetProperty("guide.reports.point6").GetString());
+        Assert.Contains(requestLabel, resource.GetProperty("guide.general.point5").GetString());
+    }
 }

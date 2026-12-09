@@ -12,7 +12,7 @@ public sealed class BusinessResourceContractTests
         Assert.NotEmpty(BackendMessages.All);
         foreach (var (key, label) in BackendMessages.All)
         {
-            Assert.Matches("^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$", key);
+            Assert.Matches("^[a-z][a-z0-9]*(\\.[a-z][a-z0-9-]*)+$", key);
             Assert.False(string.IsNullOrWhiteSpace(label)); Assert.NotEqual(key, label);
             Assert.InRange(label.Length, 1, 4000);
         }

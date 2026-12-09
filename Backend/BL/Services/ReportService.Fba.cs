@@ -8,6 +8,7 @@ using RBBH.ConnectedParties.DL.DTO.Report;
 using RBBH.ConnectedParties.DL.Entities.RelatedPersons;
 using RBBH.ConnectedParties.DL.Entities.Report;
 using RBBH.ConnectedParties.Exceptions;
+using RBBH.ConnectedParties.Helpers.Excel;
 
 namespace RBBH.ConnectedParties.BL.Services;
 
@@ -30,7 +31,7 @@ public partial class ReportService
         if (date >= DateTime.UtcNow.Date)
             throw new BusinessRuleException(400, "report.invalid_period");
         if (!await CanReadDailyFinanceAsync())
-            throw new BusinessRuleException(403, "errors.forbidden");
+            throw new BusinessRuleException(403, "forbidden");
 
         var finance = _finance;
         var settings = _configuration?.GetSection("FinanceMonthly").Get<FinanceMonthlyOptions>();
@@ -258,6 +259,10 @@ public partial class ReportService
         }
         sheet.Range(3, 1, monthly.Rows.Count + 3, headers.Length).SetAutoFilter();
         sheet.SheetView.Freeze(3, 3);
+        var flags = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var column in new[] { 7, 8, 9, 10, 11, 12, 14 })
+            flags[headers[column - 1]] = ["DA", "NE"];
+        WorkbookDropdowns.Apply(workbook, sheet, headers, 3, flags);
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();

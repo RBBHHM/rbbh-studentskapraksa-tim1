@@ -39,6 +39,16 @@ public sealed class CapitalService(ConnectedPartiesDbContext db, IHttpContextAcc
         return new(items, total, page, pageSize);
     }
 
+    public async Task<IReadOnlyList<CapitalHistoryDTO>> ExportHistory(CancellationToken ct) =>
+        await db.Capitals.AsNoTracking()
+            .OrderByDescending(row => row.CapitalDate).ThenByDescending(row => row.Id)
+            .Select(row => new CapitalHistoryDTO
+            {
+                Id = row.Id, EffectiveDate = row.CapitalDate, ValidTill = row.ValidTill,
+                RegulatoryCapital = row.RegulatoryCapital, CoreCapital = row.CoreCapital,
+                SupplementaryCapital = row.SupplementaryCapital, RecordedAt = row.CreatedAt, RecordedBy = row.CreatedBy
+            }).ToListAsync(ct);
+
     public async Task<Result<CapitalDTO>> Upsert(UpdateCapitalDTO dto, string username, bool create = false)
     {
         const decimal maximum = 9_999_999_999_999_999.99m;
