@@ -195,7 +195,7 @@ public partial class ReportService
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add(monthly.Date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture));
         sheet.Style.Font.FontName = "Amalia";
-        sheet.Cell(1, 1).Value = "Registar povezanih lica i lica u posebnom odnosu sa Bankom";
+        sheet.Cell(1, 1).Value = BackendMessages.Message("workbook.export.fba.title");
         sheet.Range(1, 1, 1, 5).Merge();
         sheet.Cell(2, 1).Value = monthly.Date;
         sheet.Range(2, 1, 2, 5).Merge().Style.DateFormat.Format = "dd.mm.yyyy.";
@@ -208,11 +208,14 @@ public partial class ReportService
         sheet.Row(2).Height = 16;
         string[] headers =
         [
-            "Redni broj", "ID / FBA", "Identifikacijski/matični broj", "Naziv / Ime i prezime",
-            "Regulatorno izvještavanje",
-            "Osnov povezanosti prema novom ZoB-u i pratećim Odlukama", "Povezano lice sa Bankom",
-            "Lice u posebnom odnosu sa bankom", "NKF", "Prokuristi", "Izjava o nepostojanju članova obitelji",
-            "Poseban ugovor (8)", "DPD", "Malus & Clawback", "Sadržaj referentnih članova ZoB"
+            BackendMessages.Message("workbook.export.fba.row.number"), BackendMessages.Message("workbook.export.fba.id"),
+            BackendMessages.Message("workbook.export.fba.identification.number"), BackendMessages.Message("workbook.export.fba.name"),
+            BackendMessages.Message("workbook.export.limit.regulatory.reporting"),
+            BackendMessages.Message("workbook.export.fba.connection.basis"), BackendMessages.Message("workbook.export.legal.connected.with.bank"),
+            BackendMessages.Message("workbook.export.fba.special.relationship.with.bank"), BackendMessages.Message("workbook.export.fba.nkf"),
+            BackendMessages.Message("workbook.export.fba.prokuristi"), BackendMessages.Message("workbook.export.fba.no.family.declaration"),
+            BackendMessages.Message("workbook.export.fba.special.contract"), BackendMessages.Message("workbook.export.fba.dpd"),
+            BackendMessages.Message("workbook.export.person.malus.clawback"), BackendMessages.Message("workbook.export.fba.references")
         ];
         for (var i = 0; i < headers.Length; i++)
             sheet.Cell(3, i + 1).Value = headers[i];

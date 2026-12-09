@@ -848,15 +848,19 @@ public partial class ReportService : IReportService
 
     private static byte[] BuildLimitsExcel(List<LimitExportRow> rows) =>
         RegistryExcelExporter.Create(
-            "Limiti",
-            ["Naziv", "Rezidentnost", "FBA ID", "Porezni broj", "Matični broj", "Matbroj", "Tip limita", "Odobreni limit", "Maksimalna očekivana utilizacija", "Rok očekivane utilizacije", "Komentar", "Regulatorni kapital", "Osnovni kapital"],
+            BackendMessages.Message("workbook.export.limit.sheet"),
+            [BackendMessages.Message("common.name"), BackendMessages.Message("person.residency"), BackendMessages.Message("common.fba.id"),
+                BackendMessages.Message("common.tax.number"), BackendMessages.Message("workbook.export.legal.maticni.broj"), BackendMessages.Message("workbook.export.legal.matbroj"),
+                BackendMessages.Message("workbook.export.limit.type"), BackendMessages.Message("workbook.export.limit.approved"),
+                BackendMessages.Message("workbook.export.limit.max.expected.utilization"), BackendMessages.Message("workbook.export.limit.expected.utilization.deadline"),
+                BackendMessages.Message("common.comment"), BackendMessages.Message("workbook.export.capital.regulatory"), BackendMessages.Message("workbook.export.capital.core")],
             rows.Select(r => (IReadOnlyList<object?>)
-            [r.Naziv, r.IsResident ? "Rezident" : "Nerezident", r.FbaId, r.TaxNumber, r.MaticniBroj, r.Matbroj, r.TipLimita, r.OdobreniLimit, r.MaksimalnaOcekivanaUtilizacija, r.RokOcekivaneUtilizacije, r.Komentar, r.RegulatorniKapital, r.OsnovniKapital]));
+            [r.Naziv, r.IsResident ? BackendMessages.Message("person.resident") : BackendMessages.Message("person.nonresident"), r.FbaId, r.TaxNumber, r.MaticniBroj, r.Matbroj, r.TipLimita, r.OdobreniLimit, r.MaksimalnaOcekivanaUtilizacija, r.RokOcekivaneUtilizacije, r.Komentar, r.RegulatorniKapital, r.OsnovniKapital]));
 
     private static byte[] GenerateExposureExcel(List<ExposureSnapshotRow> rows, bool isFinrep, string sheetTitle)
     {
         using var workbook = new XLWorkbook();
-        var ws = workbook.Worksheets.Add("Izvještaj");
+        var ws = workbook.Worksheets.Add(ReportWorksheetName("workbook.export.generic.sheet", "Izvještaj"));
 
         ws.Cell(1, 1).Value = sheetTitle;
         ws.Cell(1, 1).Style.Font.Bold = true;
@@ -876,14 +880,16 @@ public partial class ReportService : IReportService
 
         string[] headers =
         [
-            "Naziv", "Limit izloženosti", "Trenutna izloženost", "Valuta",
-            "Regulatorni kapital", "Osnovni kapital", "Kreirao"
+            BackendMessages.Message("common.name"), BackendMessages.Message("workbook.export.limit.exposure.limit"),
+            BackendMessages.Message("workbook.export.limit.current.exposure"), BackendMessages.Message("workbook.export.limit.currency"),
+            BackendMessages.Message("workbook.export.capital.regulatory"), BackendMessages.Message("workbook.export.capital.core"), BackendMessages.Message("common.created.by")
         ];
 
         if (isFinrep)
         {
-            headers[2] = "Regulatorno izvještavanje";
-            headers = [.. headers, "Matbroj", "Bilans_exponiranost_bez_Ulaganja_sredstava_poreza", "VB_Ukupno"];
+            // Fixed FINREP submission-form column names (underscore style, not free UI text) — not localized.
+            headers[2] = BackendMessages.Message("workbook.export.limit.regulatory.reporting");
+            headers = [.. headers, BackendMessages.Message("workbook.export.legal.matbroj"), "Bilans_exponiranost_bez_Ulaganja_sredstava_poreza", "VB_Ukupno"];
         }
 
         for (int i = 0; i < headers.Length; i++)

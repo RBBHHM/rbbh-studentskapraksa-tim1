@@ -33,10 +33,14 @@ public static class ExcelImportSchema
 
     public sealed record Column(string DisplayName, params string[] AcceptedHeaders);
 
+    // The title cell's text is no longer compared: RegistryExcelExporter.LegalTitle/PhysicalTitle
+    // are now request-language-resolved, so a file exported in one language and re-imported under
+    // another would never match by text. The structural signal (a lone, non-formula cell in row 1)
+    // is sufficient — a mismatched file still fails the header check that follows either way.
     internal static int FindRegistryHeaderRow(IXLWorksheet worksheet, string title)
     {
         var firstCell = worksheet.Cell(1, 1);
-        return !firstCell.HasFormula && CellText(firstCell).Equals(title, StringComparison.OrdinalIgnoreCase) &&
+        return !firstCell.HasFormula && !string.IsNullOrWhiteSpace(CellText(firstCell)) &&
             worksheet.Row(1).CellsUsed().Count() == 1 ? RegistryExcelExporter.TitledHeaderRow : 1;
     }
 

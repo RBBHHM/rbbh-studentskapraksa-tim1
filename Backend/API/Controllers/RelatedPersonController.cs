@@ -87,7 +87,18 @@ public class RelatedPersonController(
         if (!result.IsSuccessful) return HTTPExceptiontFromResult(result).Result!;
         var bytes = RegistryExcelExporter.Create(
             RegistryExcelExporter.PhysicalTitle,
-            RegistryExportOrder.Physical<string>(["Ime", "Prezime", "Rezidentnost", "JMBG", "Broj pasoša", "FBA ID", "Osnov povezanosti", "Osnov posebnog odnosa", "Datum od", "Datum do", "Izjava bez članova porodice", "Povezano lice s Bankom", "Poseban odnos s Bankom", "Poseban ugovor", "Malus & Clawback", "Identifikovani zaposlenik", "JMBG povezanog lica", "Pasoš povezanog lica", "FBA ID povezanog lica", "Status", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno", "Opis osnova posebnog odnosa", "Ime i prezime povezanog lica", "Opis zakona za osnov povezanosti", "Verifikovao", "Verifikovano"]),
+            RegistryExportOrder.Physical<string>([BackendMessages.Message("common.first.name"), BackendMessages.Message("common.last.name"),
+                BackendMessages.Message("person.residency"), BackendMessages.Message("workbook.export.person.jmbg"), BackendMessages.Message("workbook.export.person.passport.number"),
+                BackendMessages.Message("common.fba.id"), BackendMessages.Message("workbook.export.legal.connection.basis"), BackendMessages.Message("workbook.export.person.special.relation.basis"),
+                BackendMessages.Message("common.date.from"), BackendMessages.Message("common.date.to"), BackendMessages.Message("workbook.export.person.no.family.declaration"),
+                BackendMessages.Message("workbook.export.legal.connected.with.bank"), BackendMessages.Message("workbook.export.person.special.relationship.with.bank"),
+                BackendMessages.Message("workbook.export.person.special.contract"), BackendMessages.Message("workbook.export.person.malus.clawback"),
+                BackendMessages.Message("workbook.export.person.identified.staff"), BackendMessages.Message("workbook.export.person.related.jmbg"),
+                BackendMessages.Message("workbook.export.person.related.passport"), BackendMessages.Message("workbook.export.person.related.fba.id"),
+                BackendMessages.Message("common.status"), BackendMessages.Message("common.created.by"), BackendMessages.Message("common.created.at"),
+                BackendMessages.Message("common.modified.by"), BackendMessages.Message("common.modified.at"), BackendMessages.Message("workbook.export.person.special.relation.basis.description"),
+                BackendMessages.Message("workbook.export.person.related.name"), BackendMessages.Message("workbook.export.person.relation.basis.description"),
+                BackendMessages.Message("common.verified.by"), BackendMessages.Message("common.verified.at")]),
             result.Value.Select(item => RegistryExportOrder.Physical<object?>(
             [item.FirstName, item.LastName, item.ResidencyLabel, item.JMBG, item.PassportNumber, item.FBAId, item.RelationBasis, item.SpecialRelationBasis, item.DateFrom, item.DateTo, item.DeclarationNoFamilyMembers, item.ConnectedWithBank, item.SpecialRelationshipWithBank, item.SpecialContract, item.MalusClawback, item.IsIdentifiedStaff, item.RelatedToPersonJmbg, item.RelatedToPersonPassport, item.RelatedToPersonFbaId, item.StatusLabel, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt, item.SpecialRelationBasisDescription, item.RelatedToPersonName, item.RelationBasisDescription, item.VerifiedBy, item.VerifiedAt])),
             includeTitle: true);

@@ -143,6 +143,18 @@ public sealed class LimitImportHttpTests : LimitImportFixture
         await InDatabase(async db => { Assert.Single(db.Limiti); Assert.Single(db.AuditLogs); });
     }
     [Fact]
+    public async Task ExportHeadersAndResidencyValueResolveFromResourceKeysNotLiterals()
+    {
+        await Seed(); await Create();
+        using var stream = new MemoryStream(await File());
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet(1);
+        Assert.Equal(RBBH.ConnectedParties.Localization.BackendMessages.Message("workbook.export.limit.sheet"), sheet.Name);
+        Assert.Equal(RBBH.ConnectedParties.Localization.BackendMessages.Message("person.residency"), sheet.Cell(1, 2).GetString());
+        Assert.Equal(RBBH.ConnectedParties.Localization.BackendMessages.Message("person.nonresident"), sheet.Cell(2, 2).GetString());
+    }
+
+    [Fact]
     public async Task ContradictoryPartyIdentifiersAndOverlongCommentsAreRejectedPerRow()
     {
         await Seed(); await Create(); using var original = new MemoryStream(await File(200)); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);

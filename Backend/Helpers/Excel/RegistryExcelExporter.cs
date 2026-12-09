@@ -5,8 +5,8 @@ namespace RBBH.ConnectedParties.Helpers.Excel;
 /// <summary>Creates consistently styled RBI workbooks for registry exports.</summary>
 public static class RegistryExcelExporter
 {
-    internal const string LegalTitle = "Pravna lica";
-    internal const string PhysicalTitle = "Fizička lica";
+    internal static string LegalTitle => BackendMessages.Message("workbook.export.legal.title");
+    internal static string PhysicalTitle => BackendMessages.Message("workbook.export.physical.title");
     internal const int TitledHeaderRow = 2;
 
     internal const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -86,7 +86,7 @@ public static class RegistryExcelExporter
                 cell.Style.DateFormat.Format = "dd.MM.yyyy HH:mm";
                 break;
             case bool boolean:
-                cell.Value = boolean ? "Da" : "Ne";
+                cell.Value = boolean ? BackendMessages.Message("common.yes") : BackendMessages.Message("common.no");
                 break;
             case decimal decimalValue:
                 cell.Value = decimalValue;

@@ -416,7 +416,7 @@ public partial class CodeListController(ICodeListService codeListService, Connec
             .OrderBy(row => row.Naziv).ThenBy(row => row.ID)
             .Select(row => row.Naziv).Take(5001).ToListAsync(ct);
         if (values.Count > 5000) return BadRequest(new ProblemDetails { Status = 400, Title = BackendMessages.Message("errors.workbook.export.limit") });
-        var bytes = RBBH.ConnectedParties.Helpers.Excel.RegistryExcelExporter.Create("Šifrarnik", ["Vrijednost"],
+        var bytes = RBBH.ConnectedParties.Helpers.Excel.RegistryExcelExporter.Create(BackendMessages.Message("workbook.export.codelist.title"), [BackendMessages.Message("common.value")],
             values.Select(value => (IReadOnlyList<object?>)[value]));
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "codebook.xlsx");
     }

@@ -46,10 +46,16 @@ public class LimitController(ILimitService limitService, IAuditService auditServ
         var result = await _limitService.ExportData(legalEntityId, matbroj, asOf, HttpContext.RequestAborted);
         if (!result.IsSuccessful) return HTTPExceptiontFromResult(result).Result!;
         var bytes = RegistryExcelExporter.Create(
-            "Limiti",
-            ["Naziv", "Rezidentnost", "FBA ID", "Porezni broj", "Matični broj", "Matbroj", "Tip limita", "Odobreni limit", "Maksimalna očekivana utilizacija", "Rok očekivane utilizacije", "Komentar", "Regulatorni kapital", "Osnovni kapital", "Datum kapitala", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno"],
+            BackendMessages.Message("workbook.export.limit.sheet"),
+            [BackendMessages.Message("common.name"), BackendMessages.Message("person.residency"), BackendMessages.Message("common.fba.id"),
+                BackendMessages.Message("common.tax.number"), BackendMessages.Message("workbook.export.legal.maticni.broj"), BackendMessages.Message("workbook.export.legal.matbroj"),
+                BackendMessages.Message("workbook.export.limit.type"), BackendMessages.Message("workbook.export.limit.approved"),
+                BackendMessages.Message("workbook.export.limit.max.expected.utilization"), BackendMessages.Message("workbook.export.limit.expected.utilization.deadline"),
+                BackendMessages.Message("common.comment"), BackendMessages.Message("workbook.export.capital.regulatory"), BackendMessages.Message("workbook.export.capital.core"),
+                BackendMessages.Message("workbook.export.capital.date"), BackendMessages.Message("common.created.by"), BackendMessages.Message("common.created.at"),
+                BackendMessages.Message("common.modified.by"), BackendMessages.Message("common.modified.at")],
             result.Value.Select(item => (IReadOnlyList<object?>)
-            [item.Naziv, item.IsResident ? "Rezident" : "Nerezident", item.FbaId, item.TaxNumber, item.MaticniBroj, item.Matbroj, item.TipLimita, item.OdobreniLimit, item.MaksimalnaOcekivanaUtilizacija, item.RokOcekivaneUtilizacije, item.Komentar, item.RegulatorniKapital, item.OsnovniKapital, item.DatumKapitala, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt]));
+            [item.Naziv, item.IsResident ? BackendMessages.Message("person.resident") : BackendMessages.Message("person.nonresident"), item.FbaId, item.TaxNumber, item.MaticniBroj, item.Matbroj, item.TipLimita, item.OdobreniLimit, item.MaksimalnaOcekivanaUtilizacija, item.RokOcekivaneUtilizacije, item.Komentar, item.RegulatorniKapital, item.OsnovniKapital, item.DatumKapitala, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt]));
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"limiti-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 

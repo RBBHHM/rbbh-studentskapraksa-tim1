@@ -60,11 +60,16 @@ public class LegalEntityController : ControllerBase
         var items = await _legalEntityService.GetAllForExportAsync();
         var bytes = RegistryExcelExporter.Create(
             RegistryExcelExporter.LegalTitle,
-            ["Naziv", "Rezidentnost", "Porezni broj", "FBA ID", "Matbroj", "GCC broj", "GCC naziv", "Velika izloženost",
-                "Osnov povezanosti", "Opis povezanosti", "Povezano lice s Bankom", "Datum od", "Datum do", "Status",
-                "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno", "Verifikovao", "Verifikovano"],
+            [BackendMessages.Message("common.name"), BackendMessages.Message("person.residency"), BackendMessages.Message("common.tax.number"),
+                BackendMessages.Message("common.fba.id"), BackendMessages.Message("workbook.export.legal.matbroj"), BackendMessages.Message("workbook.export.legal.gcc.number"),
+                BackendMessages.Message("workbook.export.legal.gcc.name"), BackendMessages.Message("workbook.export.legal.large.exposure"),
+                BackendMessages.Message("workbook.export.legal.connection.basis"), BackendMessages.Message("workbook.export.legal.connection.description"),
+                BackendMessages.Message("workbook.export.legal.connected.with.bank"), BackendMessages.Message("common.date.from"), BackendMessages.Message("common.date.to"),
+                BackendMessages.Message("common.status"), BackendMessages.Message("common.created.by"), BackendMessages.Message("common.created.at"),
+                BackendMessages.Message("common.modified.by"), BackendMessages.Message("common.modified.at"), BackendMessages.Message("common.verified.by"),
+                BackendMessages.Message("common.verified.at")],
             items.Select(item => (IReadOnlyList<object?>)
-            [item.Name, item.IsResident ? "Rezident" : "Nerezident", item.TaxNumber, item.FbaId, item.Matbroj,
+            [item.Name, item.IsResident ? BackendMessages.Message("person.resident") : BackendMessages.Message("person.nonresident"), item.TaxNumber, item.FbaId, item.Matbroj,
                 item.GccNumber, item.GccName, item.IsLargeExposure, item.BasisOfConnection, item.ConnectionDescription,
                 item.ConnectedWithBank, item.DateFrom, item.DateTo, item.Status, item.CreatedBy, item.CreatedAt,
                 item.ModifiedBy, item.ModifiedAt, item.VerifiedBy, item.VerifiedAt]),

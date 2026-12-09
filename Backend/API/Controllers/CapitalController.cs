@@ -51,8 +51,9 @@ public class CapitalController(ICapitalService capitalService) : BaseResuItContr
             ? []
             : new[] { (IReadOnlyList<object?>)[result.Value.CoreCapital, result.Value.RegulatoryCapital, result.Value.SupplementaryCapital, result.Value.CapitalDate, result.Value.ValidTill] };
         var bytes = RegistryExcelExporter.Create(
-            "Kapital",
-            ["Osnovni kapital", "Regulatorni kapital", "Dopunski kapital", "Vrijedi od", "Vrijedi do"],
+            BackendMessages.Message("workbook.export.capital.title"),
+            [BackendMessages.Message("workbook.export.capital.core"), BackendMessages.Message("workbook.export.capital.regulatory"),
+                BackendMessages.Message("workbook.export.capital.supplementary"), BackendMessages.Message("common.valid.from"), BackendMessages.Message("common.valid.to")],
             rows);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"kapital-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
