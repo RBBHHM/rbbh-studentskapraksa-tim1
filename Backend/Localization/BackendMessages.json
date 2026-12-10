@@ -298,5 +298,9 @@
   "workbook.reports.total": "Ukupno (BAM)",
   "workbook.reports.wcv": "WCV (BAM)",
   "workbook.reports.physical": "Fizičko lice",
-  "workbook.reports.legal": "Pravno lice"
+  "workbook.reports.legal": "Pravno lice",
+  "validation.registry.fba.resident.forbidden": "FBA ID se ne smije popuniti za rezidentno pravno lice.",
+  "validation.registry.tax.nonresident.forbidden": "Porezni broj se ne smije popuniti za nerezidentno pravno lice.",
+  "validation.person.link.forbidden": "Povezano fizičko lice se može navesti samo za člana uže porodice.",
+  "validation.person.family.flag.conflict": "Vrijednost u koloni nije dozvoljena za člana uže porodice."
 }

@@ -26,8 +26,10 @@
 @if (_loading) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
 else if (_error is not null)
 {
-    <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" Announcement="RbiAlertAnnouncement.Assertive" />
-    <RbiButton OnClick="LoadAsync">@T["state.retry"]</RbiButton>
+    <div class="capital-error">
+        <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" Announcement="RbiAlertAnnouncement.Assertive" />
+        <RbiButton OnClick="LoadAsync">@T["state.retry"]</RbiButton>
+    </div>
 }
 else if (!_canRead) { <RbiAlert Title="@T["errors.forbidden"]" /> }
 else

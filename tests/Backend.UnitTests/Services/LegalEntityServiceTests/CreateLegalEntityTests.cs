@@ -203,22 +203,20 @@ namespace UnitTests.Services.LegalEntityServiceTests
             await act.Should().ThrowAsync<ValidationException>();
         }
 
-        // PL-58 - porez_broj neaktivan za nerezidente:
-        // čak i ako se TaxNumber pošalje, servis ga ignoriše i sprema null.
-        [Fact]
-        public async Task CreateAsync_NonResidentWithTaxNumberProvided_IgnoresTaxNumber()
+        [Theory]
+        [InlineData(true, "fbaId")]
+        [InlineData(false, "taxNumber")]
+        public async Task CreateAsync_RejectsIdentifierForOtherResidencyBeforeUsingDatabase(bool isResident, string field)
         {
-            // Arrange
-            var service = NewService(out _);
-            var dto = ValidNonResidentDto();
-            dto.TaxNumber = ValidTaxNumber; // ne smije se koristiti za nerezidente
+            var service = NewService(out var context);
+            var dto = isResident ? ValidResidentDto() : ValidNonResidentDto();
+            dto.TaxNumber = ValidTaxNumber;
+            dto.FbaId = "1234567890";
+            context.Dispose();
 
-            // Act
-            var result = await service.CreateAsync(dto, "tester");
+            var error = await Assert.ThrowsAsync<ValidationException>(() => service.CreateAsync(dto, "tester"));
 
-            // Assert
-            result.TaxNumber.Should().BeNull();
-            result.FbaId.Should().Be("1234567890");
+            Assert.Equal(field, error.Field);
         }
     }
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using RBBH.ConnectedParties.DL.DTO;
 using RBBH.ConnectedParties.DL.DTO.LegalEntity;
@@ -79,22 +78,7 @@ public partial class LegalEntityService
             result.Errors.AddRange(schemaErrors);
             return result;
         }
-        var choices = await Helpers.CodebookChoices.Load(_context, _actor?.HttpContext?.RequestAborted ?? default, "OSNOV_POVEZANOSTI");
-        // Stream just the identifiers in one SQL query instead of materializing
-        // two complete lists with two round-trips. Keep inactive rows included
-        // so historical identifiers cannot be silently reused.
-        var usedTaxNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var usedFbaIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var cancellation = _actor?.HttpContext?.RequestAborted ?? default;
-        await foreach (var item in _context.LegalEntities.IgnoreQueryFilters().AsNoTracking()
-            .Where(entity => entity.TaxNumber != null || entity.FbaId != null)
-            .Select(entity => new { entity.TaxNumber, entity.FbaId })
-            .AsAsyncEnumerable().WithCancellation(cancellation))
-        {
-            if (!string.IsNullOrEmpty(item.TaxNumber)) usedTaxNumbers.Add(item.TaxNumber);
-            if (!string.IsNullOrEmpty(item.FbaId)) usedFbaIds.Add(item.FbaId);
-        }
-
+        var candidates = new List<(int Row, CreateLegalEntityDTO Dto)>();
         for (int row = headerRow + 1; row <= lastRow; row++)
         {
             _actor?.HttpContext?.RequestAborted.ThrowIfCancellationRequested();
@@ -129,17 +113,14 @@ public partial class LegalEntityService
                     : connBankStr.Equals("NO", StringComparison.OrdinalIgnoreCase) ? false
                     : null;
 
-                if (connectedWithBank is null)
-                    issues.Add("connectedWithBank", BackendMessages.Message("validation.registry.bank.relation.import"));
-
-                DateTime? dateFrom = issues.Read("dateFrom", () => ParseOptionalDate(dateFromStr, "Datum od"));
-                DateTime? dateTo   = issues.Read("dateTo", () => ParseOptionalDate(dateToStr, "Datum do"));
+                DateTime? dateFrom = issues.Read("dateFrom", () => ExcelImportSchema.ParseOptionalDate(dateFromStr, "Datum od"));
+                DateTime? dateTo   = issues.Read("dateTo", () => ExcelImportSchema.ParseOptionalDate(dateToStr, "Datum do"));
 
                 var dto = new CreateLegalEntityDTO
                 {
                     IsResident         = isResident,
-                    TaxNumber          = isResident && !string.IsNullOrWhiteSpace(taxNumber) ? taxNumber : null,
-                    FbaId              = !isResident && !string.IsNullOrWhiteSpace(fbaId) ? fbaId : null,
+                    TaxNumber          = string.IsNullOrWhiteSpace(taxNumber) ? null : taxNumber,
+                    FbaId              = string.IsNullOrWhiteSpace(fbaId) ? null : fbaId,
                     Name               = name,
                     Matbroj            = string.IsNullOrWhiteSpace(matbroj) ? null : matbroj,
                     BasisOfConnection  = basisOfConn,
@@ -152,72 +133,13 @@ public partial class LegalEntityService
                 };
                 ValidateCreateDto(dto, issues.Check, isResident || isNonResident,
                     string.IsNullOrWhiteSpace(dateFromStr) || dateFrom.HasValue);
-                issues.Check("basisOfConnection", () => choices.Check("OSNOV_POVEZANOSTI", dto.BasisOfConnection, "basisOfConnection"));
-                var identifier = isResident ? taxNumber : fbaId;
-                var identifiers = isResident ? usedTaxNumbers : usedFbaIds;
-                if ((isResident || isNonResident) && identifiers.Contains(identifier))
-                    issues.Add(isResident ? "taxNumber" : "fbaId", isResident
-                        ? BackendMessages.Message("validation.registry.legal.tax.duplicate")
-                        : BackendMessages.Message("validation.registry.legal.fba.duplicate"));
-
                 try { ValidateGccNumber(dto.GccNumber); }
                 catch (BusinessRuleException exception)
                 {
                     issues.Add("gccNumber", exception.Message, exception.Code);
                 }
-
-                // Resolve bank references only after the row passes local checks.
-                if (issues.Reject()) continue;
-
-                BankGroup? gcc = null;
-                try { gcc = await ResolveGcc(dto.GccNumber); }
-                catch (BusinessRuleException exception) when (exception.Status < 500)
-                {
-                    issues.Add("gccNumber", exception.Message, exception.Code);
-                }
-
-                BankCustomer? bankCustomer = null;
-                try { bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name); }
-                catch (BusinessRuleException exception) when (exception.Status < 500)
-                {
-                    var field = exception.Code switch
-                    {
-                        "registry.bank_customer_not_found" => "maticniBroj",
-                        "registry.bank_tax_mismatch" => "taxNumber",
-                        _ => "name"
-                    };
-                    issues.Add(field, exception.Message, exception.Code);
-                }
-                if (issues.Reject()) continue;
-
-                var entity = new LegalEntity
-                {
-                    IsResident = dto.IsResident,
-                    TaxNumber = dto.IsResident ? dto.TaxNumber : null,
-                    FbaId = dto.IsResident ? null : dto.FbaId,
-                    Name = dto.Name,
-                    Matbroj = ResolveRegistrationNumber(bankCustomer, dto.Matbroj),
-                    MaticniBroj = ResolveRegistrationNumber(bankCustomer, dto.MaticniBroj),
-                    GccNumber = gcc?.Number, GccName = gcc?.Name, IsLargeExposure = dto.IsLargeExposure ?? false,
-                    BasisOfConnection = dto.BasisOfConnection,
-                    ConnectedWithBank = dto.ConnectedWithBank,
-                    DateFrom = dto.DateFrom,
-                    DateTo = dto.DateTo,
-                    Status             = "Draft",
-                    IsActive           = true,
-                    CreatedAt          = DateTime.UtcNow,
-                    CreatedBy          = createdBy
-                };
-
-                _context.LegalEntities.Add(entity);
-                identifiers.Add(identifier);
-                result.Imported++;
-            }
-            catch (ValidationException exception)
-            {
-                result.Failed++;
-                result.Errors.Add(BackendMessages.Message("workbook.row.error", row, exception.ErrorMessage));
-                result.Details.Add(new(row, exception.Field ?? "row", "validation.invalid", exception.ErrorMessage));
+                if (!issues.Reject())
+                    candidates.Add((row, dto));
             }
             catch (Exception exception) when (exception is not OperationCanceledException and not OutOfMemoryException and not BusinessRuleException)
             {
@@ -226,6 +148,83 @@ public partial class LegalEntityService
                 result.Details.Add(new(row, "row", "import.invalid_row", BackendMessages.Message("workbook.row.invalid.values")));
                 _logger.LogWarning("Legal import row could not be read. Row {Row}. FailureType {FailureType}", row, exception.GetType().Name);
             }
+        }
+
+        if (candidates.Count == 0) return result;
+
+        var choices = await Helpers.CodebookChoices.Load(_context, _actor?.HttpContext?.RequestAborted ?? default, "OSNOV_POVEZANOSTI");
+        // Stream just the identifiers in one SQL query instead of materializing
+        // two complete lists with two round-trips. Keep inactive rows included
+        // so historical identifiers cannot be silently reused.
+        var usedTaxNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var usedFbaIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cancellation = _actor?.HttpContext?.RequestAborted ?? default;
+        await foreach (var item in _context.LegalEntities.IgnoreQueryFilters().AsNoTracking()
+            .Where(entity => entity.TaxNumber != null || entity.FbaId != null)
+            .Select(entity => new { entity.TaxNumber, entity.FbaId })
+            .AsAsyncEnumerable().WithCancellation(cancellation))
+        {
+            if (!string.IsNullOrEmpty(item.TaxNumber)) usedTaxNumbers.Add(item.TaxNumber);
+            if (!string.IsNullOrEmpty(item.FbaId)) usedFbaIds.Add(item.FbaId);
+        }
+
+        foreach (var (row, dto) in candidates)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var issues = new WorkbookRowValidation(result, row);
+            issues.Check("basisOfConnection", () => choices.Check("OSNOV_POVEZANOSTI", dto.BasisOfConnection, "basisOfConnection"));
+            var identifier = dto.IsResident ? dto.TaxNumber! : dto.FbaId!;
+            var identifiers = dto.IsResident ? usedTaxNumbers : usedFbaIds;
+            if (identifiers.Contains(identifier))
+                issues.Add(dto.IsResident ? "taxNumber" : "fbaId", dto.IsResident
+                    ? BackendMessages.Message("validation.registry.legal.tax.duplicate")
+                    : BackendMessages.Message("validation.registry.legal.fba.duplicate"));
+
+            if (issues.Reject()) continue;
+
+            BankGroup? gcc = null;
+            try { gcc = await ResolveGcc(dto.GccNumber); }
+            catch (BusinessRuleException exception) when (exception.Status < 500)
+            {
+                issues.Add("gccNumber", exception.Message, exception.Code);
+            }
+
+            BankCustomer? bankCustomer = null;
+            try { bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name); }
+            catch (BusinessRuleException exception) when (exception.Status < 500)
+            {
+                var field = exception.Code switch
+                {
+                    "registry.bank_customer_not_found" => "maticniBroj",
+                    "registry.bank_tax_mismatch" => "taxNumber",
+                    _ => "name"
+                };
+                issues.Add(field, exception.Message, exception.Code);
+            }
+            if (issues.Reject()) continue;
+
+            var entity = new LegalEntity
+            {
+                IsResident = dto.IsResident,
+                TaxNumber = dto.IsResident ? dto.TaxNumber : null,
+                FbaId = dto.IsResident ? null : dto.FbaId,
+                Name = dto.Name,
+                Matbroj = ResolveRegistrationNumber(bankCustomer, dto.Matbroj),
+                MaticniBroj = ResolveRegistrationNumber(bankCustomer, dto.MaticniBroj),
+                GccNumber = gcc?.Number, GccName = gcc?.Name, IsLargeExposure = dto.IsLargeExposure ?? false,
+                BasisOfConnection = dto.BasisOfConnection,
+                ConnectedWithBank = dto.ConnectedWithBank,
+                DateFrom = dto.DateFrom,
+                DateTo = dto.DateTo,
+                Status             = "Draft",
+                IsActive           = true,
+                CreatedAt          = DateTime.UtcNow,
+                CreatedBy          = createdBy
+            };
+
+            _context.LegalEntities.Add(entity);
+            identifiers.Add(identifier);
+            result.Imported++;
         }
 
         if (result.Imported > 0)
@@ -241,15 +240,5 @@ public partial class LegalEntityService
         : value.Equals("DA", StringComparison.OrdinalIgnoreCase) || value.Equals("YES", StringComparison.OrdinalIgnoreCase) ? true
         : value.Equals("NE", StringComparison.OrdinalIgnoreCase) || value.Equals("NO", StringComparison.OrdinalIgnoreCase) ? false
         : throw new ValidationException("isLargeExposure", BackendMessages.Message("validation.registry.exposure.import"));
-
-    private static DateTime? ParseOptionalDate(string value, string field)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        if (!value.All(char.IsDigit) &&
-            (DateTime.TryParse(value, CultureInfo.GetCultureInfo("bs-BA"), DateTimeStyles.None, out var date) ||
-             DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)))
-            return date;
-        throw new ValidationException(BackendMessages.Message("workbook.column.date.invalid", field));
-    }
 
 }

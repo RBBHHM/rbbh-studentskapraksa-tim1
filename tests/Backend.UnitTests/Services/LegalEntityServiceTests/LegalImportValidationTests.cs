@@ -120,7 +120,7 @@ public sealed class LegalImportValidationTests
     }
 
     [Fact]
-    public async Task InvalidTemplateDatesAreReportedBeforeAnyBankLookup()
+    public async Task InvalidTemplateReportsAllFieldsWithoutAnyDatabaseOrBankLookup()
     {
         using var db = InMemoryContextFactory.Create();
         var bank = new Mock<IBankReferenceSource>(MockBehavior.Strict);
@@ -139,15 +139,15 @@ public sealed class LegalImportValidationTests
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         stream.Position = 0;
+        db.Dispose();
 
         var result = await service.ImportFromExcelAsync(stream, "fixture");
 
         Assert.Equal(0, result.Imported);
         Assert.Equal(1, result.Failed);
-        foreach (var field in new[] { "dateFrom", "dateTo", "connectedWithBank" })
+        foreach (var field in new[] { "dateFrom", "dateTo", "connectedWithBank", "taxNumber" })
             Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == field);
         bank.VerifyNoOtherCalls();
-        Assert.Empty(db.LegalEntities);
     }
 
     private static CreateLegalEntityDTO Valid() => new()

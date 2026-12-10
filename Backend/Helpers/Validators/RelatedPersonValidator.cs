@@ -28,6 +28,24 @@ public static class RelatedPersonValidator
     private static bool InvalidFba(string? value) =>
         !string.IsNullOrWhiteSpace(value) && !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"^[0-9]{1,10}$");
 
+    private static bool InvalidPassport(string value) =>
+        !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"^[A-Za-z0-9][A-Za-z0-9-]{4,19}$");
+
+    internal static IEnumerable<(string Field, string Message)> ValidateLinkIdentifiers(string jmbg, string passport, string fbaId)
+    {
+        if (!string.IsNullOrWhiteSpace(jmbg))
+        {
+            string? message = null;
+            try { JMBGValidator.ValidateJMBG(jmbg); }
+            catch (Exceptions.ValidationException error) { message = error.ErrorMessage; }
+            if (message is not null) yield return ("relatedPersonJmbg", message);
+        }
+        if (!string.IsNullOrWhiteSpace(passport) && InvalidPassport(passport))
+            yield return ("relatedPersonPassport", BackendMessages.Message("validation.person.passport.format"));
+        if (InvalidFba(fbaId))
+            yield return ("relatedPersonFbaId", BackendMessages.Message("validation.registry.fba.digits"));
+    }
+
     private static IEnumerable<(string Field, string Message)> IdentificationErrors(
         ResidencyType residency, string? jmbg, string? passportNumber, string? fbaId, bool requireBoth)
     {
@@ -178,7 +196,7 @@ public static class RelatedPersonValidator
             yield return ("lastName", BackendMessages.Message("validation.person.last.name.required"));
         else if (!System.Text.RegularExpressions.Regex.IsMatch(lastName.Trim(), personNamePattern))
             yield return ("lastName", BackendMessages.Message("validation.person.last.name.format"));
-        if (!string.IsNullOrWhiteSpace(passportNumber) && !System.Text.RegularExpressions.Regex.IsMatch(passportNumber.Trim(), @"^[A-Za-z0-9][A-Za-z0-9-]{4,19}$"))
+        if (!string.IsNullOrWhiteSpace(passportNumber) && InvalidPassport(passportNumber))
             yield return ("passportNumber", BackendMessages.Message("validation.person.passport.format"));
     }
 

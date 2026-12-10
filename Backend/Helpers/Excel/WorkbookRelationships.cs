@@ -9,9 +9,9 @@ internal static class WorkbookRelationships
         new[] { Key(0, jmbg), Key(1, passport), Key(2, fba) }.OfType<string>().ToArray();
 
     // Kahn ordering avoids recursion/stack exhaustion on the 5,000-row input boundary.
-    internal static (List<int> Ordered, List<int> Blocked) ParentFirst(IXLWorksheet sheet, int headerRow, int lastRow, ISet<string> existing, int parentColumn, Func<int, int> column, int columnCount, Func<int, bool> usesParent)
+    internal static (List<int> Ordered, List<int> Blocked) ParentFirst(IXLWorksheet sheet, int headerRow, int lastRow, ISet<string> existing, int parentColumn, Func<int, int> column, int columnCount, Func<int, bool> usesParent, ISet<int>? candidateRows = null)
     {
-        var rows = Enumerable.Range(headerRow + 1, Math.Max(0, lastRow - headerRow)).Where(row => sheet.Row(row).Cells(1, columnCount).Any(cell => !string.IsNullOrWhiteSpace(cell.GetString()))).ToArray();
+        var rows = Enumerable.Range(headerRow + 1, Math.Max(0, lastRow - headerRow)).Where(row => candidateRows?.Contains(row) ?? sheet.Row(row).Cells(1, columnCount).Any(cell => !string.IsNullOrWhiteSpace(cell.GetString()))).ToArray();
         var identifiers = rows.SelectMany(row => Keys(sheet.Cell(row, column(4)).GetString(), sheet.Cell(row, column(5)).GetString(), sheet.Cell(row, column(6)).GetString()).Select(key => (key, row)))
             .ToLookup(item => item.key, item => item.row);
         var parents = rows.ToDictionary(row => row, row => !usesParent(row) ? new HashSet<int>() : Keys(sheet.Cell(row, column(parentColumn)).GetString(), sheet.Cell(row, column(parentColumn + 1)).GetString(), sheet.Cell(row, column(parentColumn + 2)).GetString())

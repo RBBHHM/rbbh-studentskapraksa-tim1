@@ -96,6 +96,19 @@ body { background: var(--surface-default); color: var(--text-primary); }
 .reports-controls select { min-block-size: 2.5rem; }
 .reports-period-field { flex: 0 1 16rem; max-inline-size: 100%; }
 .reports-identifier-field { flex: 1 1 16rem; max-inline-size: 24rem; }
+.capital-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3, .75rem);
+  margin-block: var(--space-4, 1rem);
+}
+
+.capital-error > .rbi-alert {
+  flex: 1 1 24rem;
+  min-inline-size: 0;
+}
+
 .reports-inline-alert.app-alert-with-action {
   display: flex;
   flex-wrap: wrap;

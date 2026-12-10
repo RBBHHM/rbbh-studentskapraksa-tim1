@@ -101,14 +101,12 @@ public partial class LegalEntityService : ILegalEntityService
     public async Task<LegalEntityDTO> CreateAsync(CreateLegalEntityDTO dto, string createdBy)
     {
         ValidateCreateDto(dto);
+        ValidateGccNumber(dto.GccNumber);
         (await Helpers.CodebookChoices.Load(_context, _actor?.HttpContext?.RequestAborted ?? default, "OSNOV_POVEZANOSTI"))
             .Check("OSNOV_POVEZANOSTI", dto.BasisOfConnection, "basisOfConnection");
+        await ValidateUniqueIdentifierAsync(dto.IsResident, dto.TaxNumber, dto.FbaId);
         var bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name);
         var gcc = await ResolveGcc(dto.GccNumber);
-        await ValidateUniqueIdentifierAsync(dto.IsResident, dto.TaxNumber, dto.FbaId);
-
-        if (dto.ConnectedWithBank is null)
-            throw new ValidationException("connectedWithBank", BackendMessages.Message("validation.registry.bank.relation.required"));
 
         var entity = new LegalEntity
         {
@@ -144,6 +142,9 @@ public partial class LegalEntityService : ILegalEntityService
     /// <inheritdoc />
     public async Task<LegalEntityDTO> UpdateAsync(long id, UpdateLegalEntityDTO dto, string modifiedBy)
     {
+        ValidateUpdateDto(dto);
+        if (dto.GccNumber is not null) ValidateGccNumber(dto.GccNumber);
+
         var entity = await _context.LegalEntities
             .AsTracking()
             .FirstOrDefaultAsync(e => e.Id == id);
@@ -151,16 +152,12 @@ public partial class LegalEntityService : ILegalEntityService
         if (entity is null)
             throw new ValidationException("id", BackendMessages.Message("validation.registry.legal.id.missing", id));
 
-        ValidateUpdateDto(dto);
         (await Helpers.CodebookChoices.Load(_context, _actor?.HttpContext?.RequestAborted ?? default, "OSNOV_POVEZANOSTI"))
             .Check("OSNOV_POVEZANOSTI", dto.BasisOfConnection, "basisOfConnection");
         // Omitted additive fields preserve previous source-backed values during rollout.
+        await ValidateUniqueIdentifierAsync(dto.IsResident, dto.TaxNumber, dto.FbaId, id);
         var bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name);
         var gcc = dto.GccNumber is null && entity.GccNumber is not null ? null : await ResolveGcc(dto.GccNumber);
-        await ValidateUniqueIdentifierAsync(dto.IsResident, dto.TaxNumber, dto.FbaId, id);
-
-        if (dto.ConnectedWithBank is null)
-            throw new ValidationException("connectedWithBank", BackendMessages.Message("validation.registry.bank.relation.required"));
 
         // Status is owned by verification, even if an old client sends it back.
         if (!string.IsNullOrWhiteSpace(dto.Status) && !string.Equals(dto.Status.Trim(), entity.Status, StringComparison.Ordinal))
@@ -368,13 +365,26 @@ public partial class LegalEntityService : ILegalEntityService
         if (validateIdentity)
         {
             if (dto.IsResident)
+            {
                 check("taxNumber", () =>
                 {
                     if (string.IsNullOrWhiteSpace(dto.TaxNumber))
                         throw new ValidationException("taxNumber", BackendMessages.Message("validation.registry.tax.resident.required"));
                     TaxNumberValidator.ValidateTaxNumber(dto.TaxNumber);
                 });
+                check("fbaId", () =>
+                {
+                    if (!string.IsNullOrWhiteSpace(dto.FbaId))
+                        throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.resident.forbidden"));
+                });
+            }
             else
+            {
+                check("taxNumber", () =>
+                {
+                    if (!string.IsNullOrWhiteSpace(dto.TaxNumber))
+                        throw new ValidationException("taxNumber", BackendMessages.Message("validation.registry.tax.nonresident.forbidden"));
+                });
                 check("fbaId", () =>
                 {
                     if (string.IsNullOrWhiteSpace(dto.FbaId))
@@ -382,7 +392,13 @@ public partial class LegalEntityService : ILegalEntityService
                     if (dto.FbaId.Trim().Length > 10 || !dto.FbaId.Trim().All(char.IsAsciiDigit))
                         throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.digit.limit"));
                 });
+            }
         }
+        check("connectedWithBank", () =>
+        {
+            if (dto.ConnectedWithBank is null)
+                throw new ValidationException("connectedWithBank", BackendMessages.Message("validation.registry.bank.relation.required"));
+        });
         if (validateStart)
             check("dateFrom", () => ValidateStartDate(dto.DateFrom));
 
@@ -393,41 +409,20 @@ public partial class LegalEntityService : ILegalEntityService
         });
     }
 
-    private static void ValidateUpdateDto(UpdateLegalEntityDTO dto)
-    {
-        ValidateStoredFields(dto.Name, dto.MaticniBroj, dto.Matbroj, dto.BasisOfConnection);
-        if (dto.IsResident)
+    private static void ValidateUpdateDto(UpdateLegalEntityDTO dto) =>
+        ValidateCreateDto(new CreateLegalEntityDTO
         {
-            if (string.IsNullOrWhiteSpace(dto.TaxNumber))
-                throw new ValidationException("taxNumber", BackendMessages.Message("validation.registry.tax.resident.required"));
-            TaxNumberValidator.ValidateTaxNumber(dto.TaxNumber);
-        }
-        else
-        {
-            if (string.IsNullOrWhiteSpace(dto.FbaId))
-                throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.nonresident.required"));
-            if (dto.FbaId.Trim().Length > 10 || !dto.FbaId.Trim().All(char.IsAsciiDigit))
-                throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.digit.limit"));
-        }
-        if (string.IsNullOrWhiteSpace(dto.Name))
-            throw new ValidationException("name", BackendMessages.Message("validation.registry.name.required"));
-        if (string.IsNullOrWhiteSpace(dto.BasisOfConnection))
-            throw new ValidationException("basisOfConnection", BackendMessages.Message("validation.registry.connection.required"));
-        ValidateStartDate(dto.DateFrom);
-        if (dto.DateFrom.HasValue && dto.DateTo.HasValue && dto.DateTo < dto.DateFrom)
-            throw new ValidationException("dateTo", BackendMessages.Message("validation.registry.date.order"));
-    }
-
-    private static void ValidateStoredFields(string name, string? maticniBroj, string? matbroj,
-        string basis)
-    {
-        if (name?.Length > 100)
-            throw new ValidationException("name", BackendMessages.Message("validation.registry.name.length"));
-        if (basis?.Length > 100)
-            throw new ValidationException("basisOfConnection", BackendMessages.Message("validation.registry.connection.length"));
-        ValidateOptionalNumber(maticniBroj, "maticniBroj");
-        ValidateOptionalNumber(matbroj, "matbroj");
-    }
+            Name = dto.Name,
+            IsResident = dto.IsResident,
+            TaxNumber = dto.TaxNumber,
+            FbaId = dto.FbaId,
+            MaticniBroj = dto.MaticniBroj,
+            Matbroj = dto.Matbroj,
+            BasisOfConnection = dto.BasisOfConnection,
+            ConnectedWithBank = dto.ConnectedWithBank,
+            DateFrom = dto.DateFrom,
+            DateTo = dto.DateTo
+        });
 
     private static void ValidateOptionalNumber(string? value, string field)
     {

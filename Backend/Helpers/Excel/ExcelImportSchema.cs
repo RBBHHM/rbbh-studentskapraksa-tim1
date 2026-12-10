@@ -31,6 +31,17 @@ public static class ExcelImportSchema
         ? cell.GetDateTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)
         : cell.GetString().Trim();
 
+    internal static DateTime? ParseOptionalDate(string value, string field)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (!value.All(char.IsDigit) &&
+            (DateTime.TryParse(value, CultureInfo.GetCultureInfo("bs-BA"), DateTimeStyles.None, out var date) ||
+             DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)))
+            return date;
+
+        throw new RBBH.ConnectedParties.Exceptions.ValidationException(BackendMessages.Message("workbook.column.date.invalid", field));
+    }
+
     public sealed record Column(string DisplayName, params string[] AcceptedHeaders);
 
     internal static int FindRegistryHeaderRow(IXLWorksheet worksheet, string title)

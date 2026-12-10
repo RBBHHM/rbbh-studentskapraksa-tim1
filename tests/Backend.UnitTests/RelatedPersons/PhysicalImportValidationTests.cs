@@ -13,7 +13,7 @@ namespace UnitTests.RelatedPersons;
 public sealed class PhysicalImportValidationTests
 {
     [Fact]
-    public async Task ReportsIndependentErrorsOnTheSameRowOnlyCountingItOnce()
+    public async Task ReportsIndependentErrorsOnTheSameRowWithoutUsingTheDatabase()
     {
         await using var db = InMemoryContextFactory.Create();
         var service = new RelatedPersonService(db, Mock.Of<IEmailService>(), Options.Create(new EmailSettings()));
@@ -25,6 +25,9 @@ public sealed class PhysicalImportValidationTests
         for (var column = 0; column < headers.Length; column++) sheet.Cell(1, column + 1).Value = headers[column];
         sheet.Cell(2, 3).Value = "Rezident";
         sheet.Cell(2, 4).Value = "1111111111111";
+        sheet.Cell(2, 9).Value = 125;
+        sheet.Cell(2, 10).Value = 215;
+        await db.DisposeAsync();
         using var stream = new MemoryStream(); workbook.SaveAs(stream); stream.Position = 0;
         var result = await service.ImportFromExcelAsync(stream, "fixture");
         Assert.Equal(0, result.Imported);
@@ -34,7 +37,6 @@ public sealed class PhysicalImportValidationTests
         Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "dateFrom");
         Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "dateTo");
         Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == "connectedWithBank");
-        Assert.Empty(db.RelatedPersons);
     }
 
     [Fact]
