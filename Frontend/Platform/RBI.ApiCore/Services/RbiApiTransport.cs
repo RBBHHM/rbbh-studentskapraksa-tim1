@@ -15,6 +15,10 @@ internal sealed class RbiApiTransport(
     string clientName,
     IRbiApiLogicalRequestHandler? logicalHandler = null) : IRbiApiFileTransport
 {
+    private static Activity? BeginRequestTrace() => Activity.Current is null
+        ? new Activity("RBI.ApiCore.Request").SetIdFormat(ActivityIdFormat.W3C).Start()
+        : null;
+
     private const int MaxErrorBodyBytes = 16 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
@@ -22,6 +26,9 @@ internal sealed class RbiApiTransport(
         string requestUri,
         CancellationToken cancellationToken = default) =>
         SendAsync<TResponse>(HttpMethod.Get, requestUri, null, cancellationToken);
+
+    public Task<RbiApiResult<JsonElement>> GetOptionalJsonAsync(string requestUri, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<JsonElement>(HttpMethod.Get, requestUri, null, null, cancellationToken, allowNoContent: true);
 
     public Task<RbiApiResult<TResponse>> SendAsync<TResponse>(
         HttpMethod method,
@@ -39,14 +46,19 @@ internal sealed class RbiApiTransport(
     }
 
     private async Task<RbiApiResult<TResponse>> SendJsonAsync<TResponse>(HttpMethod method,
-        string requestUri, object? jsonBody, HttpContent? content, CancellationToken cancellationToken)
+        string requestUri, object? jsonBody, HttpContent? content, CancellationToken cancellationToken,
+        bool allowNoContent = false)
     {
         var stopwatch = Stopwatch.StartNew();
+        using var activity = BeginRequestTrace();
         using var deadline = CreateDeadline(cancellationToken);
         var execution = await ExecuteAsync(method, requestUri, jsonBody, deadline.Token, cancellationToken, content);
         if (execution.Error is { } error) return RbiApiResult<TResponse>.Failure(error);
 
         using var response = execution.Response!;
+        if (response.StatusCode == HttpStatusCode.NoContent && allowNoContent)
+            return RbiApiResult<TResponse>.Success(default!);
+
         if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
         {
             return Failure<TResponse>(new RbiApiError(
@@ -97,12 +109,12 @@ internal sealed class RbiApiTransport(
         }
         catch (HttpRequestException exception)
         {
-            return Failure<TResponse>(NetworkError(exception.StatusCode), method, stopwatch.Elapsed);
+            return Failure<TResponse>(NetworkError(exception.StatusCode), method, stopwatch.Elapsed, exception);
         }
-        catch (IOException)
+        catch (IOException exception)
         {
             // The connection broke while the body was streaming (HttpIOException derives from IOException).
-            return Failure<TResponse>(NetworkError(null), method, stopwatch.Elapsed);
+            return Failure<TResponse>(NetworkError(null), method, stopwatch.Elapsed, exception);
         }
     }
 
@@ -112,6 +124,7 @@ internal sealed class RbiApiTransport(
         object? jsonBody = null,
         CancellationToken cancellationToken = default)
     {
+        using var activity = BeginRequestTrace();
         using var deadline = CreateDeadline(cancellationToken);
         var execution = await ExecuteAsync(method, requestUri, jsonBody, deadline.Token, cancellationToken);
         if (execution.Error is { } error) return RbiApiResult.Failure(error);
@@ -125,6 +138,7 @@ internal sealed class RbiApiTransport(
     {
         if (maxBytes is < 1 or > 268435456) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         var stopwatch = Stopwatch.StartNew();
+        using var activity = BeginRequestTrace();
         using var deadline = CreateDeadline(cancellationToken);
         var execution = await ExecuteAsync(HttpMethod.Get, requestUri, null, deadline.Token, cancellationToken);
         if (execution.Error is { } error) return RbiApiResult<RbiApiFile>.Failure(error);
@@ -162,11 +176,11 @@ internal sealed class RbiApiTransport(
         }
         catch (HttpRequestException exception)
         {
-            return Failure<RbiApiFile>(NetworkError(exception.StatusCode), HttpMethod.Get, stopwatch.Elapsed);
+            return Failure<RbiApiFile>(NetworkError(exception.StatusCode), HttpMethod.Get, stopwatch.Elapsed, exception);
         }
-        catch (IOException)
+        catch (IOException exception)
         {
-            return Failure<RbiApiFile>(NetworkError(null), HttpMethod.Get, stopwatch.Elapsed);
+            return Failure<RbiApiFile>(NetworkError(null), HttpMethod.Get, stopwatch.Elapsed, exception);
         }
 
         RbiApiResult<RbiApiFile> FileTooLarge() => Failure<RbiApiFile>(new RbiApiError(
@@ -237,17 +251,17 @@ internal sealed class RbiApiTransport(
         }
         catch (HttpRequestException exception)
         {
-            return TransportFailure(NetworkError(exception.StatusCode), method, stopwatch.Elapsed);
+            return TransportFailure(NetworkError(exception.StatusCode), method, stopwatch.Elapsed, exception);
         }
-        catch (IOException)
+        catch (IOException exception)
         {
-            return TransportFailure(NetworkError(null), method, stopwatch.Elapsed);
+            return TransportFailure(NetworkError(null), method, stopwatch.Elapsed, exception);
         }
     }
 
-    private TransportExecution TransportFailure(RbiApiError error, HttpMethod method, TimeSpan duration)
+    private TransportExecution TransportFailure(RbiApiError error, HttpMethod method, TimeSpan duration, Exception? cause = null)
     {
-        LogFailure(error, method, duration);
+        LogFailure(error, method, duration, cause);
         return new(null, error);
     }
 
@@ -424,9 +438,9 @@ internal sealed class RbiApiTransport(
             "The request was not sent because the API circuit is open.",
             Activity.Current is { } activity ? activity.TraceId.ToString() : null);
 
-    private RbiApiResult<T> Failure<T>(RbiApiError error, HttpMethod method, TimeSpan duration)
+    private RbiApiResult<T> Failure<T>(RbiApiError error, HttpMethod method, TimeSpan duration, Exception? cause = null)
     {
-        LogFailure(error, method, duration);
+        LogFailure(error, method, duration, cause);
         return RbiApiResult<T>.Failure(error);
     }
 
@@ -436,26 +450,19 @@ internal sealed class RbiApiTransport(
         return RbiApiResult.Failure(error);
     }
 
-    private void LogFailure(RbiApiError error, HttpMethod method, TimeSpan duration)
+    private void LogFailure(RbiApiError error, HttpMethod method, TimeSpan duration, Exception? cause = null)
     {
         if (error.Kind == RbiApiErrorKind.Cancellation) return;
 
-        var statusCode = error.StatusCode is null ? null : (int?)error.StatusCode.Value;
-        // Upstream error/header trace identifiers remain available to callers, but are
-        // untrusted response data. Only promote the local Activity identifier into logs.
-        var traceId = Activity.Current?.TraceId.ToString();
-        if (error.Kind is RbiApiErrorKind.Validation or RbiApiErrorKind.Unauthorized or
-            RbiApiErrorKind.Forbidden or RbiApiErrorKind.NotFound or RbiApiErrorKind.Conflict)
-        {
-            logger.LogDebug(
-                "RBI API request completed with a non-success outcome. Client={ClientName} Method={Method} StatusCode={StatusCode} ErrorKind={ErrorKind} DurationMs={DurationMs} TraceId={TraceId}",
-                clientName, method.Method, statusCode, error.Kind, duration.TotalMilliseconds, traceId);
-            return;
-        }
-
-        logger.LogWarning(
-            "RBI API request failed. Client={ClientName} Method={Method} StatusCode={StatusCode} ErrorKind={ErrorKind} DurationMs={DurationMs} TraceId={TraceId}",
-            clientName, method.Method, statusCode, error.Kind, duration.TotalMilliseconds, traceId);
+        var statusCode = (int?)error.StatusCode;
+        var origin = client.BaseAddress is { } uri ? $"{uri.Scheme}://{uri.Authority}" : "(unconfigured)";
+        var socket = (cause as System.Net.Sockets.SocketException)
+            ?? cause?.InnerException as System.Net.Sockets.SocketException;
+        logger.Log(statusCode >= 500 ? LogLevel.Error : LogLevel.Warning,
+            "RBI API request failed. Client={ClientName} Method={Method} Origin={Origin} StatusCode={StatusCode} ErrorKind={ErrorKind} NetworkError={NetworkError} SocketError={SocketError} FailureType={FailureType} DurationMs={DurationMs} TraceId={TraceId} SpanId={SpanId}",
+            clientName, method.Method, origin, statusCode, error.Kind,
+            (cause as HttpRequestException)?.HttpRequestError, socket?.SocketErrorCode, cause?.GetType().Name,
+            duration.TotalMilliseconds, Activity.Current?.TraceId.ToString(), Activity.Current?.SpanId.ToString());
     }
 
     private static string? Limit(string? value, int length) =>

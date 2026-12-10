@@ -41,7 +41,8 @@ public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes, ILog
                             if (error.Number != lastStagingError)
                             {
                                 if (error.Number == 229)
-                                    logger.LogError("Lifecycle staging denied by SQL Server (229). Check the backend database user's EXECUTE permission on dbo.StageUserLifecycleNotices and access to any dependency named by SQL Server. Queued deliveries continue.");
+                                    logger.LogError("Lifecycle staging denied by SQL Server (229). Check EXECUTE on dbo.StageUserLifecycleNotices and its dependencies. SqlState {SqlState}. SqlProcedure {SqlProcedure}. SqlLine {SqlLine}. SqlConnectionId {SqlConnectionId}. Queued deliveries continue.",
+                                        error.State, error.Procedure, error.LineNumber, error.ClientConnectionId);
                                 else
                                     logger.LogWarning("Lifecycle staging failed. SqlNumber {SqlNumber}. Queued deliveries continue.", error.Number);
                                 lastStagingError = error.Number;

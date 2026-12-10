@@ -155,8 +155,10 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             }
             catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
             {
-                logger.LogWarning("FinRep archive discovery failed. Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}",
-                    phase, error.GetType().Name, (error as SqlException)?.Number);
+                var sql = error as SqlException;
+                logger.LogWarning("FinRep archive discovery failed. Phase {Phase}. FailureType {FailureType}. SqlNumber {SqlNumber}. SqlState {SqlState}. SqlConnectionId {SqlConnectionId}. TraceId {TraceId}",
+                    phase, error.GetType().Name, sql?.Number, sql?.State, sql?.ClientConnectionId,
+                    System.Diagnostics.Activity.Current?.TraceId.ToString());
                 throw Unavailable();
             }
         }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Routing;
+using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.IoC.Middleware;
 
@@ -33,8 +34,9 @@ public sealed class RequestOutcomeLoggingMiddleware(RequestDelegate next, ILogge
             _ => "http." + status
         };
         logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning,
-            "API request rejected. Method {RequestMethod}. Route {Route}. Status {StatusCode}. FailureCode {FailureCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}",
+            "API request rejected. Method {RequestMethod}. Route {Route}. Status {StatusCode}. FailureCode {FailureCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}. RequestId {RequestId}. CorrelationId {CorrelationId}",
             context.Request.Method, route, status, code, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-            context.TraceIdentifier);
+            Activity.Current?.TraceId.ToString(), context.TraceIdentifier,
+            context.Request.Headers[AppConstants.CORRELATION_ID].ToString());
     }
 }

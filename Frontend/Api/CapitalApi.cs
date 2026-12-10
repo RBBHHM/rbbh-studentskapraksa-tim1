@@ -39,18 +39,11 @@ public sealed class CapitalApi(IRbiApiFileTransport transport) : ICapitalApi
     public Task<CapitalRecord?> GetAsync(CancellationToken token = default) => ReadOptionalAsync("api/capital", token);
     private async Task<CapitalRecord?> ReadOptionalAsync(string path, CancellationToken token)
     {
-        // This endpoint deliberately has an optional singleton. ASP.NET can emit
-        // 204 for Ok(null); a literal JSON null is also part of its declared contract.
-        // Do not relax required-value behavior in the shared transport or normalize
-        // errors/malformed JSON/404 into a fictional zero-valued capital record.
-        var result = await transport.GetAsync<JsonElement>(path, token);
+        var result = await transport.GetOptionalJsonAsync(path, token);
         token.ThrowIfCancellationRequested();
         if (!result.IsSuccess)
-        {
-            if (result.Error is { Kind: RbiApiErrorKind.Unknown, StatusCode: HttpStatusCode.NoContent }) return null;
-            throw new RegistryApiException(result.Error?.StatusCode);
-        }
-        if (result.Value.ValueKind == JsonValueKind.Null) return null;
+            throw new RegistryApiException(result.Error?.StatusCode, result.Error?.Code);
+        if (result.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
         try
         {
             return result.Value.ValueKind == JsonValueKind.Object

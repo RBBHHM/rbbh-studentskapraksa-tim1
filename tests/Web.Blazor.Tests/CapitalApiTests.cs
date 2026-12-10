@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using RBI.ApiCore;
 using RBBH.RelatedPartiesRegister.Web.Api;
 
@@ -9,9 +10,13 @@ namespace Web.Blazor.Tests;
 
 public sealed class CapitalApiTests
 {
-    private static ServiceProvider Client(HttpStatusCode status, string? body)
+    private static ServiceProvider Client(HttpStatusCode status, string? body, FailureLog? failures = null)
     {
-        var services = new ServiceCollection(); services.AddLogging();
+        var services = new ServiceCollection();
+        services.AddLogging(logging =>
+        {
+            if (failures is not null) logging.AddProvider(failures);
+        });
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddRbiApiClient<ICapitalApi, CapitalApi>("Capital", options => options.BaseUrl = new("https://api.example.test/"))
             .ConfigurePrimaryHttpMessageHandler(() => new Handler(status, body));
@@ -22,8 +27,10 @@ public sealed class CapitalApiTests
     [InlineData(200, "null")]
     public async Task OptionalSingletonIsEmptyNotUnavailableOrFictionalZeros(int status, string? body)
     {
-        await using var provider = Client((HttpStatusCode)status, body);
+        using var failures = new FailureLog();
+        await using var provider = Client((HttpStatusCode)status, body, failures);
         Assert.Null(await provider.GetRequiredService<ICapitalApi>().GetAsync());
+        Assert.Empty(failures.Messages);
     }
     [Theory]
     [InlineData(200, "{}")]
@@ -56,6 +63,20 @@ public sealed class CapitalApiTests
         var result = await provider.GetRequiredService<ICapitalApi>().SaveAsync(new(60, 50, 40, DateTime.UtcNow.Date.AddDays(-1)));
         Assert.Equal("capital.valid-to-past", result.ErrorKey);
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+    }
+
+    private sealed class FailureLog : ILoggerProvider, ILogger
+    {
+        public List<string> Messages { get; } = [];
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => level >= LogLevel.Warning;
+        public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(level)) Messages.Add(formatter(state, exception));
+        }
+        public void Dispose() { }
     }
 
     private sealed class Handler(HttpStatusCode status, string? body) : HttpMessageHandler

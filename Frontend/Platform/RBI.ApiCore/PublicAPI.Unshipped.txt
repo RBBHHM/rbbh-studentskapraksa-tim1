@@ -7,6 +7,7 @@ RBI.ApiCore.RbiApiFile.Content.get -> byte[]!
 RBI.ApiCore.RbiApiFile.ContentType.get -> string?
 RBI.ApiCore.RbiApiFile.FileName.get -> string!
 RBI.ApiCore.IRbiApiTransport
+RBI.ApiCore.IRbiApiTransport.GetOptionalJsonAsync(string! requestUri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RBI.ApiCore.RbiApiResult<System.Text.Json.JsonElement>!>!
 RBI.ApiCore.IRbiApiTransport.GetAsync<TResponse>(string! requestUri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RBI.ApiCore.RbiApiResult<TResponse>!>!
 RBI.ApiCore.IRbiApiTransport.SendAsync(System.Net.Http.HttpMethod! method, string! requestUri, object? jsonBody = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RBI.ApiCore.RbiApiResult!>!
 RBI.ApiCore.IRbiApiTransport.SendAsync<TResponse>(System.Net.Http.HttpMethod! method, string! requestUri, object? jsonBody = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RBI.ApiCore.RbiApiResult<TResponse>!>!

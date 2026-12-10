@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace RBI.ApiCore;
 
 /// <summary>Sends JSON API requests and returns normalized, exception-safe results.</summary>
@@ -13,6 +15,15 @@ public interface IRbiApiTransport
     Task<RbiApiResult<TResponse>> GetAsync<TResponse>(
         string requestUri,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Reads optional JSON. HTTP 204 is a successful result with an undefined JSON value.</summary>
+    async Task<RbiApiResult<JsonElement>> GetOptionalJsonAsync(string requestUri, CancellationToken cancellationToken = default)
+    {
+        var result = await GetAsync<JsonElement>(requestUri, cancellationToken);
+        return result.Error is { Kind: RbiApiErrorKind.Unknown, StatusCode: System.Net.HttpStatusCode.NoContent }
+            ? RbiApiResult<JsonElement>.Success(default)
+            : result;
+    }
 
     /// <summary>Sends a request with an optional JSON body and deserializes its successful response.</summary>
     Task<RbiApiResult<TResponse>> SendAsync<TResponse>(
