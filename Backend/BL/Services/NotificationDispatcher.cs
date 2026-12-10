@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using RBBH.ConnectedParties.BL.ServiceInterfaces;
 using RBBH.ConnectedParties.DL.Persistence;
+using RBBH.ConnectedParties.Exceptions;
 
 namespace RBBH.ConnectedParties.BL.Services;
 
@@ -26,6 +27,7 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
             if (!await Claim(id, lease, ct)) continue;
             var row = await db.NotificationDeliveries.AsNoTracking().Include(row => row.Notification).SingleAsync(row => row.Id == id, ct);
             string? failure = null;
+            var phase = "load-resources";
             try
             {
                 var titleKey = row.Notification.TitleKey.Replace('_', '.');
@@ -46,6 +48,7 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
                 var isRelease = titleKey == TrackedReleaseService.TitleKey;
                 var isAccount = titleKey.StartsWith(UserAccountNotices.KeyPrefix, StringComparison.Ordinal);
                 var parametersJson = row.Notification.ParametersJson;
+                phase = "render-notification";
                 if (parametersJson.Length > 32000) throw new InvalidOperationException("Notification parameters too large.");
                 using var parameters = JsonDocument.Parse(parametersJson, new JsonDocumentOptions { MaxDepth = 8 });
                 var values = parameters.RootElement;
@@ -74,6 +77,7 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
                 if (eligibleRecipients is null || await eligibleRecipients.AnyAsync(user =>
                         user.KeycloakId == row.Notification.RecipientSubject && user.Email == row.Notification.RecipientEmail, ct))
                 {
+                    phase = "send-email";
                     await mail.SendApplicationNotificationAsync(row.Notification.RecipientEmail, title, html, ct);
                     delivered++;
                 }
@@ -81,7 +85,10 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 failure = "delivery.failed";
-                logger.LogWarning("Notification delivery failed. FailureType {FailureType}", error.GetType().Name);
+                var details = SafeFailureDiagnostics.From(error);
+                logger.LogWarning(
+                    "Notification delivery failed. Phase {Phase}. DeliveryId {DeliveryId}. Attempt {Attempt}. FailureCode {FailureCode}. FailureType {FailureType}. SqlNumber {SqlNumber}. UpstreamStatus {UpstreamStatus}",
+                    phase, id, row.Attempts, details.Code, details.Type, details.SqlNumber, details.UpstreamStatus);
             }
             var completed = DateTime.UtcNow;
             if (db.Database.IsRelational())

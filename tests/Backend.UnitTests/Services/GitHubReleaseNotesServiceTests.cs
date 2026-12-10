@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using RBBH.ConnectedParties.BL.Services;
 using RBBH.ConnectedParties.Exceptions;
 
@@ -14,8 +16,10 @@ public sealed class GitHubReleaseNotesServiceTests
             Task.FromResult(respond(request));
     }
 
-    private static GitHubReleaseNotesService Create(Func<HttpRequestMessage, HttpResponseMessage> respond) =>
-        new(new HttpClient(new Handler(respond)), new MemoryCache(new MemoryCacheOptions()));
+    private static GitHubReleaseNotesService Create(Func<HttpRequestMessage, HttpResponseMessage> respond,
+        ILogger<GitHubReleaseNotesService>? logger = null) =>
+        new(new HttpClient(new Handler(respond)), new MemoryCache(new MemoryCacheOptions()),
+            logger ?? NullLogger<GitHubReleaseNotesService>.Instance);
 
     private const string Example = """
         [
@@ -87,6 +91,33 @@ public sealed class GitHubReleaseNotesServiceTests
     {
         var service = Create(_ => new(status) { Content = new StringContent("no access") });
         await Assert.ThrowsAsync<BusinessRuleException>(() => service.GetAsync("uat", default));
+    }
+
+    [Fact]
+    public async Task UpstreamRejectionLogsStatusWithoutResponsePayload()
+    {
+        var logger = new ReleaseLogger();
+        var service = Create(_ => new(HttpStatusCode.TooManyRequests)
+        {
+            Content = new StringContent("private-release-body")
+        }, logger);
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.GetAsync("uat", default));
+        Assert.Contains("upstream-status", Assert.Single(logger.Messages));
+        Assert.Contains("TooManyRequests", logger.Messages[0]);
+        Assert.DoesNotContain("private-release-body", logger.Messages[0]);
+    }
+
+    private sealed class ReleaseLogger : ILogger<GitHubReleaseNotesService>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Assert.Null(exception);
+            Messages.Add(formatter(state, exception));
+        }
     }
 
     [Fact]

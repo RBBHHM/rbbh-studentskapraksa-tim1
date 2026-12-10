@@ -1,6 +1,7 @@
 using RBBH.ConnectedParties.Exceptions.Helpers;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 
 namespace RBBH.ConnectedParties.Exceptions
 {
@@ -15,15 +16,19 @@ namespace RBBH.ConnectedParties.Exceptions
             int statusCode = ExceptionToStatusCodeHelper.GetStatus(exception);
             httpContext.Response.StatusCode = statusCode;
 
-            // Database/authentication exception messages can contain submitted data.
-            // Keep operational diagnostics useful without serializing the exception.
-            logger.LogError(
-                "Request failed. Method {RequestMethod}. Route {Route}. FailureType {FailureType}. Status {StatusCode}. TraceId {TraceId}",
+            var route = ((httpContext.GetEndpoint() ?? httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint)
+                as RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)";
+            var failure = SafeFailureDiagnostics.From(exception);
+            logger.Log(statusCode >= 500 ? LogLevel.Error : LogLevel.Warning,
+                "API operation failed. Method {RequestMethod}. Route {Route}. Status {StatusCode}. FailureCode {FailureCode}. FailureType {FailureType}. FailureSource {FailureSource}. SqlNumber {SqlNumber}. UpstreamStatus {UpstreamStatus}. TraceId {TraceId}",
                 httpContext.Request.Method,
-                ((httpContext.GetEndpoint() ?? httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint)
-                    as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)",
-                exception.GetType().Name,
+                route,
                 statusCode,
+                failure.Code,
+                failure.Type,
+                failure.Source,
+                failure.SqlNumber,
+                failure.UpstreamStatus,
                 httpContext.TraceIdentifier);
 
             var problem = new ProblemDetails
@@ -33,7 +38,7 @@ namespace RBBH.ConnectedParties.Exceptions
                 Detail = statusCode >= 500
                     ? RBBH.ConnectedParties.Localization.BackendMessages.Text("request.unavailable.detail")
                     : RBBH.ConnectedParties.Localization.BackendMessages.Text("request.invalid.detail"),
-                Instance = $"{httpContext.Request.Method} {httpContext.Request.Path}"
+                Instance = $"{httpContext.Request.Method} {route}"
             };
             problem.Extensions["traceId"] = httpContext.TraceIdentifier;
             if (exception is BusinessRuleException business)
@@ -87,7 +92,10 @@ namespace RBBH.ConnectedParties.Exceptions
                 catch (Exception localizationFailure) when (localizationFailure is not OperationCanceledException)
                 {
                     // A broken/missing catalog must never hide the original safe failure or leak storage details.
-                    logger.LogWarning("Error localization unavailable. FailureType {FailureType}", localizationFailure.GetType().Name);
+                    var localization = SafeFailureDiagnostics.From(localizationFailure);
+                    logger.LogWarning(
+                        "Error localization failed. FailureCode {FailureCode}. FailureType {FailureType}. FailureSource {FailureSource}. SqlNumber {SqlNumber}. TraceId {TraceId}",
+                        localization.Code, localization.Type, localization.Source, localization.SqlNumber, httpContext.TraceIdentifier);
                 }
             }
             await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);

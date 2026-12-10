@@ -23,7 +23,8 @@ public sealed class HttpApiEmailService(
         }
         catch (HttpRequestException exception)
         {
-            logger.LogWarning("Email transport failed. Status {StatusCode}", exception.StatusCode);
+            logger.LogWarning("Email transport failed. Status {StatusCode}. FailureType {FailureType}. TransportError {TransportError}",
+                exception.StatusCode, exception.GetType().Name, exception.HttpRequestError);
             throw;
         }
     }

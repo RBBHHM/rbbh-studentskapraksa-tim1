@@ -1,4 +1,5 @@
 using RBBH.ConnectedParties.BL.Services;
+using RBBH.ConnectedParties.Exceptions;
 
 namespace RBBH.ConnectedParties.Services;
 
@@ -39,7 +40,9 @@ public class AutoLockHostedService : BackgroundService
             catch (Exception error)
             {
                 BackgroundOperationsMetrics.RecordSchedulerFailure();
-                _logger.LogError("AutoLock check failed. FailureType {FailureType}", error.GetType().Name);
+                var failure = SafeFailureDiagnostics.From(error);
+                _logger.LogError("Period auto-lock check failed. FailureCode {FailureCode}. FailureType {FailureType}. FailureSource {FailureSource}. SqlNumber {SqlNumber}",
+                    failure.Code, failure.Type, failure.Source, failure.SqlNumber);
             }
         }
     }

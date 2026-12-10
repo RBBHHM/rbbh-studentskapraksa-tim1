@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
@@ -11,7 +12,8 @@ namespace RBBH.ConnectedParties.BL.Services;
 /// client-supplied URL, external markdown renderer, local script or generated file.
 /// The server owns the GitHub request, bounds the result, and caches successful reads.
 /// </summary>
-public sealed class GitHubReleaseNotesService(HttpClient client, IMemoryCache cache)
+public sealed class GitHubReleaseNotesService(HttpClient client, IMemoryCache cache,
+    ILogger<GitHubReleaseNotesService> logger)
 {
     private const string ReleasesUrl = "https://api.github.com/repos/RBBHHM/rbbh-studentskapraksa-tim1/releases?per_page=50";
     private const string ReleaseLinkPrefix = "https://github.com/RBBHHM/rbbh-studentskapraksa-tim1/releases/";
@@ -38,7 +40,7 @@ public sealed class GitHubReleaseNotesService(HttpClient client, IMemoryCache ca
             request.Headers.UserAgent.Add(new ProductInfoHeaderValue("RBBH-RelatedPartiesRegister", "1.0"));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode) throw Unavailable();
+            if (!response.IsSuccessStatusCode) throw Unavailable("upstream-status", response.StatusCode);
 
             // A public GitHub release list is small. Do not buffer an unbounded
             // third-party response or render remote HTML in a privileged page.
@@ -47,7 +49,7 @@ public sealed class GitHubReleaseNotesService(HttpClient client, IMemoryCache ca
             using var json = await JsonDocument.ParseAsync(stream,
                 new JsonDocumentOptions { MaxDepth = 12 }, cancellationToken);
 
-            if (json.RootElement.ValueKind != JsonValueKind.Array) throw Unavailable();
+            if (json.RootElement.ValueKind != JsonValueKind.Array) throw Unavailable("invalid-payload");
             var items = new List<PublicReleaseNote>();
             foreach (var row in json.RootElement.EnumerateArray())
             {
@@ -89,10 +91,11 @@ public sealed class GitHubReleaseNotesService(HttpClient client, IMemoryCache ca
                     approvedUatNotes.TryGetValue(item.Tag, out var notes)
                     ? item with { Body = notes } : item).ToArray();
         }
-        catch (HttpRequestException) { throw Unavailable(); }
-        catch (JsonException) { throw Unavailable(); }
-        catch (InvalidOperationException) { throw Unavailable(); }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested) { throw Unavailable(); }
+        catch (HttpRequestException error) { throw Unavailable("transport", error.StatusCode, error); }
+        catch (JsonException error) { throw Unavailable("invalid-json", error: error); }
+        catch (InvalidOperationException error) { throw Unavailable("invalid-or-oversized-response", error: error); }
+        catch (TaskCanceledException error) when (!cancellationToken.IsCancellationRequested)
+        { throw Unavailable("timeout", error: error); }
     }
 
     private static string Field(JsonElement value, string name) =>
@@ -100,7 +103,12 @@ public sealed class GitHubReleaseNotesService(HttpClient client, IMemoryCache ca
             ? field.GetString() ?? "" : "";
     private static bool Flag(JsonElement value, string name) =>
         value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.True;
-    private static BusinessRuleException Unavailable() => new(503, "release_notes.unavailable");
+    private BusinessRuleException Unavailable(string reason, HttpStatusCode? upstreamStatus = null, Exception? error = null)
+    {
+        logger.LogWarning("Release notes source failed. Reason {Reason}. UpstreamStatus {UpstreamStatus}. FailureType {FailureType}",
+            reason, upstreamStatus, error?.GetType().Name);
+        return new(503, "release_notes.unavailable");
+    }
 }
 
 public sealed record PublicReleaseNote(string Tag, string Title, string Body,

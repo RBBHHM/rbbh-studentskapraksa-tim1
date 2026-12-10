@@ -28,6 +28,24 @@ for local identity credentials. See root README for seeded demo versus real app 
 | `Cors__AllowedOrigins__0` | Approved browser origins only; no automatic broadening. |
 | `IdentityBinding__AllowVerifiedEmailFirstLink` | Approval-gated initial identity linkage; keep false pending production reconciliation. |
 
+### OCP diagnostics
+
+The API writes warning/error events to the console (OCP pod logs). For a failed
+request, search by the response `traceId` or `X-Correlation-ID`; the log records
+the HTTP method, route template, status and `FailureCode`. Handled exceptions
+also record `FailureType`, server-code `FailureSource`, and, where applicable,
+`SqlNumber` or `UpstreamStatus`. Bare 401/403 responses have
+`authentication.required`/`authorization.forbidden` codes. Background
+notification and period-lock failures name their operation and failure category;
+GitHub release-note failures name the upstream reason/status. A failed
+`StageUserLifecycleNotices` call reports its SQL number while queued mail still
+proceeds. Normal 2xx requests are not logged individually.
+
+Logs intentionally exclude raw exception messages, SQL statements, request
+paths with identifiers, headers, tokens and response bodies. Use the trace ID
+and failure code to locate the operation; inspect database or dependency
+health separately rather than enabling sensitive request logging in OCP.
+
 ### Notification delivery checks
 
 | Committed event | Recipient and condition | Inbox / email |

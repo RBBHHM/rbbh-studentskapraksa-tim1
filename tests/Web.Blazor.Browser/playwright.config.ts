@@ -14,6 +14,6 @@ export default defineConfig({
   reporter: [["list"], ["json", { outputFile: `../../artifacts/migration-browser/${role}/results.json` }]],
   webServer: {
     command: `dotnet run --project ../Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj -c Release -p:UseDistinctBrowserHostAssemblyName=true ${artifacts ? `--artifacts-path ${artifacts}` : ""} --no-build --no-restore --no-launch-profile`,
-    url: `${url}/app`, reuseExistingServer: false,
+    url: `${url}/app`, reuseExistingServer: process.env.BROWSER_FIXTURE_USE_EXISTING === "true",
   },
 });

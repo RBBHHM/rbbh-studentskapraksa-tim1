@@ -1,0 +1,76 @@
+# ERD: pregled i plan za fizicka i povezana lica
+
+Ovo je plan, ne odobrenje za izmjenu seme. Postojece migracije i podaci ostaju netaknuti.
+
+## Stanje
+
+`RELATED_PERSONS` danas cuva identitet fizickog lica **i** osnov povezanosti, a
+`RELATED_TO_PERSON_ID` predstavlja vezu s drugim fizickim licem.
+`FAMILY_MEMBERS` zasebno cuva iste vrste identifikatora i porodicno stablo,
+iako servis vec koristi i zapise u `RELATED_PERSONS` za clanove porodice.
+`LEGAL_ENTITIES` cuva pravna lica sa svojim osnovom povezanosti.
+Zato samo preimenovanje `RELATED_PERSONS` u `INDIVIDUALS` ne razdvaja identitet
+od veze niti rjesava moguce duplikate.
+
+Read-only provjera odobrene razvojne/testne baze u ovoj sesiji:
+
+| Tabela | Ukupno | Aktivno | Neaktivno |
+| --- | ---: | ---: | ---: |
+| `RELATED_PERSONS` | 20 | 15 | 5 |
+| `FAMILY_MEMBERS` | 0 | 0 | 0 |
+| `LEGAL_ENTITIES` | 13 | 6 | 7 |
+
+Medu aktivnim fizickim zapisima nema duplih grupa JMBG, FBA ID ili broja
+pasosa (uz ignorisanje praznina i razlike velikih/malih slova); nema
+nedostajucih/neaktivnih roditeljskih zapisa niti samoveza. Svih 63 kolona
+u ove tri tabele koriste velika slova. S druge strane, `FBA_ID` i
+`PASSPORT_NUMBER` nemaju istu SQL kolaciju u `RELATED_PERSONS` i
+`FAMILY_MEMBERS`, a `FAMILY_MEMBERS` nema filtrirane jedinstvene indekse
+na identifikatorima kakve `RELATED_PERSONS` ima. Nula aktivnih porodicnih
+redova u ovoj bazi ne dokazuje da ih nema u drugim okruzenjima.
+
+## Preporuceni cilj
+
+Tri jasno razlicite odgovornosti:
+
+1. `INDIVIDUALS`: jedan identitet fizickog lica, identifikatori,
+   rezidentnost, status i audit; bez dupliciranja identiteta po osnovu
+   povezanosti ili clanstva u porodici.
+2. `LEGAL_ENTITIES`: identitet pravnog lica, postojeca historija i audit.
+3. `RELATED_PARTY_LINKS`: osnov, tip i period svake povezanosti s bankom
+   ili drugim licem, status i audit. Veza ima tacno jednog nosioca
+   (`INDIVIDUAL_ID` **ili** `LEGAL_ENTITY_ID`, uz `CHECK` ogranicenje),
+   a porodicna veza upucuje na drugi `INDIVIDUALS` zapis. Ako se zadrzi
+   stablo, veza moze referencirati roditeljsku vezu s ogranicenjem
+   protiv samoveze. Indeksi trebaju pokriti nosioca, period i aktivni status.
+
+Ovaj model dozvoljava vise osnova ili perioda za isti identitet bez
+dupliciranja maticnih podataka. Varijanta sa samo dvije tabele bila bi
+jednostavnija **samo ako** poslovno pravilo garantuje najvise jednu vezu
+po licu kroz cijelu historiju; trenutno to nije dokazano. Naziv
+`RELATED_PARTY_LINKS` jasnije opisuje veze nego `RELATED_PERSONS`, jer
+veza moze pripadati i pravnom licu.
+
+## Redoslijed prije implementacije
+
+1. Potvrditi s vlasnikom poslovnog procesa kardinalnost, historijske
+   periode, porodicne veze i prijenos statusa/verifikacije. Ponoviti
+   zbirne provjere duplikata i referenci na kopiji svakog okruzenja;
+   ne ispisivati licne identifikatore u izvjestaj.
+2. Popisati sve vanjske FK, audit reference, Excel/DTO ugovore i potrosace
+   postojecih tabela. Definisati mapu starih numerickih ID-jeva na nove
+   identitete/veze i eksplicitan izvjestaj o konfliktima. Ne spajati
+   razlicite osobe samo zato sto ime odgovara.
+3. Napraviti novu migraciju sa FK, `CHECK` ogranicenjima, uskladenom
+   kolacijom i jedinstvenim indeksima za aktivne identifikatore; podatke
+   kopirati transakcijski uz provjeru broja aktivnih **i** historijskih
+   redova. U slucaju konflikta zaustaviti migraciju bez djelimicnog
+   prepisivanja.
+4. Prebaciti servise, uvoz/izvoz, dozvole, stablo, audit i izvjestaje
+   koordinisano uz testove za vise veza po osobi, istoriju i rollback.
+   Tek nakon usporedbe izlaza i odobrenja ukloniti stare tabele; povratak
+   na stari kod do tada mora ostati moguc.
+
+Ne preimenovati ni brisati zive tabele u istoj migraciji kojom se mijenja
+model pristupa podacima. Izmjena produkcijske seme ide kroz postojeci
+[DB change workflow](./DB-CHANGE-WORKFLOW.md).

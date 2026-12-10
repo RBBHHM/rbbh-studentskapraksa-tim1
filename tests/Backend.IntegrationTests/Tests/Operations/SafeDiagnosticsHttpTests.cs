@@ -66,12 +66,19 @@ public sealed class SafeDiagnosticsHttpTests
         if (status == 500) Assert.DoesNotContain("internal-secret-", await response.Content.ReadAsStringAsync());
         var entries = logs.Entries.Where(entry => entry.Category == typeof(RequestOutcomeLoggingMiddleware).FullName
             || entry.Category == typeof(GlobalExceptionHandler).FullName).ToArray();
+        if (status == 200)
+        {
+            Assert.Empty(entries);
+            return;
+        }
         var entry = Assert.Single(entries);
         Assert.Contains(status.ToString(), entry.Message);
         Assert.Contains("{identifier}", entry.Message);
+        Assert.Contains("FailureCode", entry.Message);
         Assert.Contains("TraceId", entry.Message);
         Assert.DoesNotContain(PrivateValue, entry.Message);
         Assert.Null(entry.Exception);
+        if (status == 500) Assert.DoesNotContain(PrivateValue, await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

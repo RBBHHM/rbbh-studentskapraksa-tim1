@@ -23,9 +23,18 @@ public sealed class RequestOutcomeLoggingMiddleware(RequestDelegate next, ILogge
 
         // Route templates retain the operation name without concrete path identifiers.
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)";
+        var code = status switch
+        {
+            StatusCodes.Status401Unauthorized => "authentication.required",
+            StatusCodes.Status403Forbidden => "authorization.forbidden",
+            StatusCodes.Status404NotFound => "request.not_found",
+            StatusCodes.Status409Conflict => "request.conflict",
+            StatusCodes.Status429TooManyRequests => "request.rate_limited",
+            _ => "http." + status
+        };
         logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning,
-            "API request failed. Method {RequestMethod}. Route {Route}. Status {StatusCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}",
-            context.Request.Method, route, status, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            "API request rejected. Method {RequestMethod}. Route {Route}. Status {StatusCode}. FailureCode {FailureCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}",
+            context.Request.Method, route, status, code, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             context.TraceIdentifier);
     }
 }
