@@ -520,6 +520,7 @@
     "users.delete-title": "Delete user?",
     "users.state-description": "The status of {0} will be changed.",
     "users.delete-description": "{0} and their accesses will be permanently removed.",
+    "users.role.hr": "Human Resources",
     "users.role.fl": "Individuals",
     "users.role.pl": "Legal entities",
     "users.role.kapital": "Capital",

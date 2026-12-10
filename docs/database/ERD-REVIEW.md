@@ -74,3 +74,19 @@ veza moze pripadati i pravnom licu.
 Ne preimenovati ni brisati zive tabele u istoj migraciji kojom se mijenja
 model pristupa podacima. Izmjena produkcijske seme ide kroz postojeci
 [DB change workflow](./DB-CHANGE-WORKFLOW.md).
+
+
+## Mapa potrošača za promjenu modela
+
+| Područje | Tačka provjere u kodu | Uslov prije prelaska |
+| --- | --- | --- |
+| Fizička lica i porodica | `RelatedPersonConfiguration.cs`, `FamilyMemberConfiguration.cs`, `RelatedPersonService.cs` | Sačuvati odvojene stare ID-jeve za identitet i vezu. Rekonstruisati samoreferencu fizičkog lica i roditeljsku vezu porodice. |
+| Pravna lica | `LegalEntityConfiguration.cs`, `LegalEntityService.cs`, `LegalEntityService.Import.cs` | Sačuvati ključeve klijenta i identifikatore registra. Prenijeti poslovnu povezanost na vezu tek kad se potvrdi pravilo statusa i historije. |
+| API, Excel i audit | `Backend/DL/DTO/RelatedPersons/`, `Backend/DL/DTO/LegalEntity/`, `RegistryWorkbookSqlRoundtripTests.cs`, `20261120202030_UseRegistryAuditConcurrencyAndLabelPermissions.cs` | Zadržati postojeću reprezentaciju za potrošače tokom prelaska. Stare audit reference moraju ostati pretražive. |
+| Izvještavanje | `ReportService.cs` i `ReportService.Fba.cs` | Uporediti skup lica prema stanju na isti datum, zbir izloženosti i broj klijenata. Višestruke veze ne smiju udvostručiti iznose. |
+
+Pokrenuti [ERD-PREFLIGHT.sql](./ERD-PREFLIGHT.sql) na kopiji svakog relevantnog okruženja. Skripta vraća zbirne podatke o aktivnim i historijskim redovima, moguće preklapanje identiteta između izvora i metapodatke za strane ključeve, kolacije i indekse. Preklapanje identifikatora je konflikt za pregled. Odluku o spajanju treba potvrditi na poslovnom primjeru.
+
+Za mapiranje predvidjeti kompozitni ključ **stara tabela + stari ID**. Isti broj u dvije stare tabele nije isti zapis. Za svaki red mora postojati sljediv novi ID ili evidentiran konflikt. Više starih redova mogu dijeliti novi identitet samo nakon potvrde, uz zasebne veze za periode i osnove koje treba sačuvati. Na kopiji baze provjeriti broj mapiranih redova, strane ključeve, ponovljivo pokretanje i povratak na prethodni kod prije uklanjanja starih tabela.
+
+Otvorena poslovna pitanja su dopušteni preklopi perioda, smjer porodične veze, nosilac statusa verifikacije i pravilo za izbor obuhvata izvještaja kad osoba ima više aktivnih veza. To su ulazi za ograničenja, mapu podataka i testove migracije. Bez njih se ne može sigurno završiti migracija i prelazak aplikacije na novi model.

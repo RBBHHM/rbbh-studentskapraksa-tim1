@@ -163,3 +163,17 @@ Ako si ranije dodala `FinanceMonthly__…` u svoj `.env` ili u varijable okruže
 - DPD je najveći `Dani` za fizička, odnosno najveći `DaniPrag` za pravna lica, na tačan datum kraja mjeseca. Ako za konkretno lice nedostaje vrijednost, DPD ostaje prazan. Ako nedostaje cijeli presjek, generisanje se zaustavlja.
 - ID / FBA se preuzima iz registra i prikazuje samo za nerezidente. Ako nerezident nema matični broj odnosno JMBG koji se može koristiti za finansijski izvor, vlasnik podataka treba konfigurirati potvrđenu vezu u `FinanceFba:NonResidentFinancialKeys:FL:<FBA-ID>` ili `FinanceFba:NonResidentFinancialKeys:PL:<FBA-ID>`. Vrijednost je ključ prepoznat u FinRepu i DPD izvoru. Klijentske veze pripadaju zaštićenoj konfiguraciji, izvan repozitorija. Bez potvrđene veze generisanje se zaustavlja.
 - Oznake koje registar pravnih lica ne vodi ostaju prazne. Kolona „Regulatorno izvještavanje“ koristi bruto komponente iz potvrđenog mjesečnog izvora.
+
+
+### Lifecycle worker i SQL greška 229
+
+U bazi registra provjeriti efektivno pravo korisnika pod kojim se backend zaista spaja. Prijava u SSMS drugim korisnikom ne provjerava to pravo.
+
+```sql
+SELECT DB_NAME() AS DatabaseName, USER_NAME() AS DatabaseUser,
+       HAS_PERMS_BY_NAME(N'dbo.StageUserLifecycleNotices', N'OBJECT', N'EXECUTE') AS CanExecute;
+```
+
+Ako je rezultat `0` i korisnik servisa treba pokretati staging, administrator baze dodjeljuje pravo samo na proceduru, koristeći postojeću namjensku ulogu ili korisnika backenda: `GRANT EXECUTE ON OBJECT::dbo.StageUserLifecycleNotices TO [naziv_uloge_backenda];`. Ako je rezultat `1`, provjeriti objekat naveden u punoj SQL grešci i njegove zavisnosti. Rezultat `NULL` traži provjeru baze, migracije i vidljivosti procedure. Worker provjerava staging ponovo nakon pet minuta za 229 ili 2812. Obrada već pripremljenih obavijesti ide u redovnom ciklusu.
+
+Lokalni frontend koristi `Apis:BaseUrl`. Standardni Visual Studio backend profili `http` i `https` oba slušaju i na `http://localhost:5000`. Ako se tri klijenta istovremeno žale na mrežu ili timeout bez HTTP statusa, provjeriti je li backend pokrenut, odgovara li na tom URL-u i postoji li lokalni override. IIS Express koristi zaseban port.

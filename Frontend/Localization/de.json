@@ -520,6 +520,7 @@
     "users.delete-title": "Benutzer löschen?",
     "users.state-description": "Der Status von {0} wird geändert.",
     "users.delete-description": "{0} und die zugehörigen Zugriffsrechte werden dauerhaft gelöscht.",
+    "users.role.hr": "Personalwesen",
     "users.role.fl": "Natürliche Personen",
     "users.role.pl": "Juristische Personen",
     "users.role.kapital": "Kapital",

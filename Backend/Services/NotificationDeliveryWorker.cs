@@ -9,6 +9,8 @@ public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes, ILog
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        var nextStagingAttempt = DateTime.UtcNow;
+        int? lastStagingError = null;
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
@@ -18,14 +20,34 @@ public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes, ILog
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     var db = scope.ServiceProvider.GetRequiredService<DL.Persistence.ConnectedPartiesDbContext>();
-                    if (db.Database.IsSqlServer())
+                    if (db.Database.IsSqlServer() && DateTime.UtcNow >= nextStagingAttempt)
                     {
                         operation = "stage-user-lifecycle";
-                        try { await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices", stoppingToken); }
+                        try
+                        {
+                            await db.Database.OpenConnectionAsync(stoppingToken);
+                            try
+                            {
+                                await using var command = db.Database.GetDbConnection().CreateCommand();
+                                command.CommandText = "dbo.StageUserLifecycleNotices";
+                                command.CommandType = System.Data.CommandType.StoredProcedure;
+                                await command.ExecuteNonQueryAsync(stoppingToken);
+                            }
+                            finally { await db.Database.CloseConnectionAsync(); }
+                            lastStagingError = null;
+                        }
                         catch (Microsoft.Data.SqlClient.SqlException error)
                         {
-                            // A staging failure must not block already committed deliveries.
-                            logger.LogWarning("User lifecycle notice staging failed. SqlNumber {SqlNumber}; queued deliveries will still be processed.", error.Number);
+                            if (error.Number != lastStagingError)
+                            {
+                                if (error.Number == 229)
+                                    logger.LogError("Lifecycle staging denied by SQL Server (229). Check the backend database user's EXECUTE permission on dbo.StageUserLifecycleNotices and access to any dependency named by SQL Server. Queued deliveries continue.");
+                                else
+                                    logger.LogWarning("Lifecycle staging failed. SqlNumber {SqlNumber}. Queued deliveries continue.", error.Number);
+                                lastStagingError = error.Number;
+                            }
+                            if (error.Number is 229 or 2812)
+                                nextStagingAttempt = DateTime.UtcNow.AddMinutes(5);
                         }
                     }
                     operation = "deliver-notifications";
