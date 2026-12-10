@@ -30,6 +30,8 @@ Trenutni kod koristi današnji UTC datum kao dan obrade. Ako je taj dan u `RBBH_
 
 U dostavljenom primjeru dan obrade je **8.12.2026.**, datum izvještaja **7.12.2026.**, a presjek nosi datum **8.12.2026.** Treba potvrditi koji je očekivani par datuma prvog dana obrade poslije vikenda, praznika ili prekida obrade. Ako za dan postoji više vremena presjeka, treba potvrditi pravilo za izbor objavljenog presjeka. Kod trenutno zaustavlja obračun kad nema presjeka ili kad ima više kandidata.
 
+Naknadna SSMS provjera 10.12.2026. pokazala je `Izvjestavanje = NULL` u kalendarskom redu, pa provjera vraća `izvjestavanje_danas = 0` i prazne datume izvještaja i očekivanog presjeka. U `analstanja` je vidljiv presjek `10.12.2026. 00:00:00`. Današnje zaustavljanje po trenutnom pravilu objašnjava kalendar iako presjek postoji. U pregledanom rasponu od 3. do 10.12. jedino 8.12. ima oznaku `1`. Vlasnik kalendara treba potvrditi značenje `NULL` i šta se očekuje kada je presjek dostupan, a kalendarska oznaka nije postavljena.
+
 [Upit za provjeru kalendara i presjeka](CHECK-DAILY-REPORT-DATES.sql)
 
 ### 3. Dnevno mapiranje i kontrola vanbilansa
@@ -38,7 +40,11 @@ Dnevni iznos polazi od `dindug - dinpot` iz `analstanja`, spoja na konto i mapir
 
 Mjesečni FinRep ima klasifikaciju `FBA_BS` i koristi izuzetak `720` u relevantnim vanbilansnim grupama. Dnevni obračun trenutno ne primjenjuje taj izuzetak. Ako treba da se primijeni i dnevno, potrebno je potvrditi izvor iz kojeg se oznaka može pouzdano dobiti po odgovarajućoj stavci i datum važenja te veze. Podudarnost samog broja šifre između dvije klasifikacije nije dovoljna za zaključak da je riječ o istoj stavci.
 
-[Provjera pozicije 4010105](FBA-4010105-DNEVNA-RAZLIKA.sql) · [Provjera izvora za 720](FBA-720-SOURCE-CHECK.sql)
+SSMS provjera za izvještajni datum 2.12.2026. i datum presjeka 3.12.2026. vratila je `broj_uzoraka = 0`. Izvorni upit u uzorak je uključivao samo grupe s identifikatorom, partijom i iznosom `SUM(sdin)` različitim od nule nakon zaokruživanja na dvije decimale. Nule u kolonama poređenja zato ne potvrđuju saldo, predznak ni izbor datuma. Proširena provjera posebno broji redove i grupe koje prolaze te uslove, a u poređenje uključuje i nenulti saldo po izrazu iz aplikacije `dindug - dinpot`.
+
+U kontnom planu su za `4010103` i `4010105` prikazane oznake `UN`, a za `4010106` oznaka `FA` u koloni `IAS_FBA`. Četiri pregledane mjesečne tabele imaju kolone `FBA_BS`, `Finrep_BS` i `Konto`. To potvrđuje vidljivost metapodataka u korištenoj SSMS sesiji. Za odluku o dnevnom izuzetku `720` još treba provjeriti stvarnu klasifikaciju po kombinaciji konta i FinRep pozicije kroz dva mjesečna presjeka.
+
+[Provjera pozicije 4010105](FBA-4010105-DNEVNA-RAZLIKA.sql) · [Provjera izvora za 720](FBA-720-SOURCE-CHECK.sql) · [Poređenje mjesečne klasifikacije po kontu](FBA-720-KONTO-CHECK.sql)
 
 ### 4. Mjesečni FinRep i referentni Kamakura/FBA obračun
 

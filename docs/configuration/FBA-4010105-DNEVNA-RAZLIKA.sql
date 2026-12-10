@@ -1,6 +1,6 @@
--- Provjera razlike za FinRep poziciju 4010105 na ista tri dnevna uzorka.
--- Poredi predznak i salda zaključno s 01.12, 02.12. i 03.12.2026.
--- Prikazuje uslove koji se poklapaju, bez partija i pojedinačnih iznosa.
+-- Provjera FinRep pozicije 4010105 na najviše tri dnevna uzorka.
+-- Vraća zbirne brojeve za izbor uzorka i poređenje s historijom.
+-- Datumi se mogu postaviti na drugi potvrđeni par dana izvještaja i presjeka.
 USE glava;
 SET LOCK_TIMEOUT 5000;
 
@@ -22,28 +22,45 @@ Dnevno AS (
     SELECT
         k.finrep_bs,
         s.konto,
-        TRIM(s.partija) AS partija,
+        NULLIF(TRIM(s.partija), '') AS partija,
         NULLIF(TRIM(s.matbroj), '') AS matbroj,
         NULLIF(TRIM(s.jmbg), '') AS jmbg,
-        -SUM(s.sdin) AS saldo_dnevno
+        COUNT_BIG(*) AS broj_redova,
+        -SUM(s.sdin) AS saldo_sdin,
+        SUM(CONVERT(decimal(38,12), s.dindug - s.dinpot)) AS saldo_aplikacije,
+        COUNT_BIG(CASE WHEN s.dindug IS NULL OR s.dinpot IS NULL THEN 1 END) AS redovi_bez_iznosa
     FROM dbo.analstanja AS s
     JOIN Konta AS k ON k.konto = s.konto
     WHERE s.datumP >= @DatumPresjeka
       AND s.datumP < DATEADD(day, 1, @DatumPresjeka)
-      AND NULLIF(TRIM(s.partija), '') IS NOT NULL
-      AND COALESCE(NULLIF(TRIM(s.matbroj), ''), NULLIF(TRIM(s.jmbg), '')) IS NOT NULL
-    GROUP BY k.finrep_bs, s.konto, TRIM(s.partija),
+    GROUP BY k.finrep_bs, s.konto, NULLIF(TRIM(s.partija), ''),
              NULLIF(TRIM(s.matbroj), ''), NULLIF(TRIM(s.jmbg), '')
-    HAVING ROUND(SUM(s.sdin), 2) <> 0
+),
+Grupe AS (
+    SELECT *,
+        CASE WHEN partija IS NOT NULL AND COALESCE(matbroj, jmbg) IS NOT NULL THEN 1 ELSE 0 END AS potpun_kljuc
+    FROM Dnevno
+),
+Dijagnostika AS (
+    SELECT
+        COALESCE(SUM(broj_redova), 0) AS redovi_pozicije_na_presjeku,
+        COUNT_BIG(CASE WHEN potpun_kljuc = 1 THEN 1 END) AS grupe_s_potpunim_kljucem,
+        COUNT_BIG(CASE WHEN potpun_kljuc = 1 AND ROUND(saldo_sdin, 2) <> 0 THEN 1 END) AS grupe_s_nenultim_sdin,
+        COUNT_BIG(CASE WHEN potpun_kljuc = 1 AND ROUND(saldo_aplikacije, 2) <> 0 AND redovi_bez_iznosa = 0 THEN 1 END) AS grupe_s_nenultim_saldom_aplikacije,
+        COUNT_BIG(CASE WHEN potpun_kljuc = 1 AND redovi_bez_iznosa > 0 THEN 1 END) AS grupe_s_nepotpunim_iznosima
+    FROM Grupe
 ),
 Uzorci AS (
     SELECT *,
         ROW_NUMBER() OVER (PARTITION BY finrep_bs ORDER BY konto, partija, matbroj, jmbg) AS redni_broj
-    FROM Dnevno
+    FROM Grupe
+    WHERE potpun_kljuc = 1
+      AND (ROUND(saldo_sdin, 2) <> 0 OR (ROUND(saldo_aplikacije, 2) <> 0 AND redovi_bez_iznosa = 0))
 ),
 Salda AS (
     SELECT
-        ROUND(u.saldo_dnevno, 2) AS dnevno,
+        ROUND(u.saldo_sdin, 2) AS dnevno,
+        CASE WHEN u.redovi_bez_iznosa = 0 THEN ROUND(u.saldo_aplikacije, 2) END AS saldo_aplikacije,
         h.broj_knjizenja,
         ROUND(h.saldo_prethodni_dan, 2) AS prethodni,
         ROUND(h.saldo_izvjestajni_dan, 2) AS izvjestajni,
@@ -68,14 +85,22 @@ Salda AS (
 SELECT
     @DatumIzvjestaja AS datum_izvjestaja,
     @DatumPresjeka AS datum_presjeka,
-    COUNT_BIG(*) AS broj_uzoraka,
-    COUNT_BIG(CASE WHEN broj_knjizenja = 0 THEN 1 END) AS bez_knjizenja_do_datuma_izvjestaja,
-    COUNT_BIG(CASE WHEN dnevno = izvjestajni THEN 1 END) AS isti_saldo_02_12,
-    COUNT_BIG(CASE WHEN dnevno = -izvjestajni THEN 1 END) AS obrnut_predznak_02_12,
-    COUNT_BIG(CASE WHEN dnevno = prethodni THEN 1 END) AS isti_saldo_01_12,
-    COUNT_BIG(CASE WHEN dnevno = naredni THEN 1 END) AS isti_saldo_03_12,
-    COUNT_BIG(CASE WHEN dnevno = 2 * izvjestajni THEN 1 END) AS dnevno_dvostruko_od_historije,
-    COUNT_BIG(CASE WHEN izvjestajni = 2 * dnevno THEN 1 END) AS historija_dvostruko_od_dnevnog
-FROM Salda;
+    d.*,
+    p.*
+FROM Dijagnostika AS d
+CROSS JOIN (
+    SELECT
+        COUNT_BIG(*) AS broj_uzoraka,
+        COUNT_BIG(CASE WHEN broj_knjizenja > 0 AND saldo_aplikacije = izvjestajni THEN 1 END) AS saldo_aplikacije_isti_izvjestajni_dan,
+        COUNT_BIG(CASE WHEN broj_knjizenja > 0 AND saldo_aplikacije = -izvjestajni THEN 1 END) AS saldo_aplikacije_obrnut_izvjestajni_dan,
+        COUNT_BIG(CASE WHEN broj_knjizenja = 0 THEN 1 END) AS bez_knjizenja_do_datuma_izvjestaja,
+        COUNT_BIG(CASE WHEN dnevno = izvjestajni THEN 1 END) AS isti_sdin_izvjestajni_dan,
+        COUNT_BIG(CASE WHEN dnevno = -izvjestajni THEN 1 END) AS obrnut_sdin_izvjestajni_dan,
+        COUNT_BIG(CASE WHEN dnevno = prethodni THEN 1 END) AS isti_sdin_prethodni_dan,
+        COUNT_BIG(CASE WHEN dnevno = naredni THEN 1 END) AS isti_sdin_naredni_dan,
+        COUNT_BIG(CASE WHEN dnevno = 2 * izvjestajni THEN 1 END) AS dnevno_dvostruko_od_historije,
+        COUNT_BIG(CASE WHEN izvjestajni = 2 * dnevno THEN 1 END) AS historija_dvostruko_od_dnevnog
+    FROM Salda
+) AS p;
 
 SET LOCK_TIMEOUT -1;
