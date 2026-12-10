@@ -322,15 +322,21 @@ public partial class LegalEntityService : ILegalEntityService
         return string.IsNullOrWhiteSpace(number) ? null : number.Trim();
     }
 
-    private async Task<BankGroup?> ResolveGcc(string? number)
+    private void ValidateGccNumber(string? number)
     {
         if (string.IsNullOrWhiteSpace(number))
         {
             if (_bank?.IsConfigured == true) throw new BusinessRuleException(400, "registry.gcc_required");
-            return null;
+            return;
         }
         if (number.Length > 50 || number.Any(character => character is < '0' or > '9'))
             throw new BusinessRuleException(400, "registry.invalid_gcc");
+    }
+
+    private async Task<BankGroup?> ResolveGcc(string? number)
+    {
+        ValidateGccNumber(number);
+        if (string.IsNullOrWhiteSpace(number)) return null;
         if (_bank is null) throw new BusinessRuleException(503, "bank_reference.unavailable");
         var group = await _bank.Group(number, _actor?.HttpContext?.RequestAborted ?? default)
             ?? throw new BusinessRuleException(400, "registry.unknown_gcc");

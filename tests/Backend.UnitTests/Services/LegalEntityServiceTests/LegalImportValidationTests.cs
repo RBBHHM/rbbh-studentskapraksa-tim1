@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using RBBH.ConnectedParties.BL.Services;
 using RBBH.ConnectedParties.DL.DTO.LegalEntity;
 using RBBH.ConnectedParties.Exceptions;
@@ -115,6 +116,37 @@ public sealed class LegalImportValidationTests
         var error = await Assert.ThrowsAsync<ValidationException>(() => service.ImportFromExcelAsync(stream, "fixture"));
         Assert.Equal("file", error.Field);
         Assert.DoesNotContain("private-marker", error.Message);
+        Assert.Empty(db.LegalEntities);
+    }
+
+    [Fact]
+    public async Task InvalidTemplateDatesAreReportedBeforeAnyBankLookup()
+    {
+        using var db = InMemoryContextFactory.Create();
+        var bank = new Mock<IBankReferenceSource>(MockBehavior.Strict);
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance, bank: bank.Object);
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("Pravna lica");
+        string[] headers = ["Naziv", "Tip", "Porezni broj", "FBA ID", "Matbroj", "GCC broj",
+            "Velika izloženost", "Osnov povezanosti", "Pov. lice sa Bankom", "Datum od", "Datum do"];
+        for (var column = 0; column < headers.Length; column++)
+            sheet.Cell(1, column + 1).Value = headers[column];
+
+        string[] values = ["Test", "Nerezident", "123", "4124", "214", "214", "Ne", "VL", "", "125", "215"];
+        for (var column = 0; column < values.Length; column++)
+            sheet.Cell(2, column + 1).Value = values[column];
+
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = await service.ImportFromExcelAsync(stream, "fixture");
+
+        Assert.Equal(0, result.Imported);
+        Assert.Equal(1, result.Failed);
+        foreach (var field in new[] { "dateFrom", "dateTo", "connectedWithBank" })
+            Assert.Contains(result.Details, issue => issue.Row == 2 && issue.Field == field);
+        bank.VerifyNoOtherCalls();
         Assert.Empty(db.LegalEntities);
     }
 

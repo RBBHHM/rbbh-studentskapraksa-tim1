@@ -58,12 +58,14 @@ public sealed class SqlBankReferenceSource(IOptions<BankReferenceOptions> option
             : string.Join(" OR ", projected.Select(field => $"{field} COLLATE Latin1_General_100_CI_AS LIKE @term ESCAPE '~'"));
         var term = search?.Trim() ?? "";
         if (exactColumn is null) term = "%" + term.Replace("~", "~~").Replace("%", "~%").Replace("_", "~_").Replace("[", "~[") + "%";
+        var phase = "OpenConnection";
         try
         {
             var connectionString = ConnectionHelper.BuildConnection(configuration, Settings.ServerName, Settings.Database,
                 HasCredentialOverride ? (Settings.User!, Settings.Password!) : null);
             var connectionOptions = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
             await using var connection = new SqlConnection(connectionOptions.ConnectionString); await connection.OpenAsync(ct);
+            phase = "ReadReferenceSource";
             await using var command = connection.CreateCommand(); command.CommandTimeout = 10;
             var projection = string.Join(',', normalized);
             if (exactColumn.HasValue)
@@ -105,7 +107,11 @@ public sealed class SqlBankReferenceSource(IOptions<BankReferenceOptions> option
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
         {
-            logger.LogWarning("Bank reference lookup unavailable. FailureType {FailureType}", error.GetType().Name); throw Unavailable();
+            var sql = error as SqlException;
+            logger.LogWarning("Bank reference lookup unavailable. Phase {Phase}. Source {Source}. ExactLookup {ExactLookup}. FailureType {FailureType}. SqlNumber {SqlNumber}. SqlState {SqlState}. SqlConnectionId {SqlConnectionId}. TraceId {TraceId}",
+                phase, source, exactColumn.HasValue, error.GetType().Name, sql?.Number, sql?.State,
+                sql?.ClientConnectionId, System.Diagnostics.Activity.Current?.TraceId.ToString());
+            throw Unavailable();
         }
     }
     private static string Text(SqlDataReader reader, int index) => reader.IsDBNull(index) ? "" : reader.GetString(index).Trim();

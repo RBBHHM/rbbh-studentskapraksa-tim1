@@ -160,6 +160,15 @@ public partial class LegalEntityService
                         ? BackendMessages.Message("validation.registry.legal.tax.duplicate")
                         : BackendMessages.Message("validation.registry.legal.fba.duplicate"));
 
+                try { ValidateGccNumber(dto.GccNumber); }
+                catch (BusinessRuleException exception)
+                {
+                    issues.Add("gccNumber", exception.Message, exception.Code);
+                }
+
+                // Resolve bank references only after the row passes local checks.
+                if (issues.Reject()) continue;
+
                 BankGroup? gcc = null;
                 try { gcc = await ResolveGcc(dto.GccNumber); }
                 catch (BusinessRuleException exception) when (exception.Status < 500)
@@ -168,19 +177,16 @@ public partial class LegalEntityService
                 }
 
                 BankCustomer? bankCustomer = null;
-                if (!issues.HasIssue("residency", "name", "taxNumber", "maticniBroj"))
+                try { bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name); }
+                catch (BusinessRuleException exception) when (exception.Status < 500)
                 {
-                    try { bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name); }
-                    catch (BusinessRuleException exception) when (exception.Status < 500)
+                    var field = exception.Code switch
                     {
-                        var field = exception.Code switch
-                        {
-                            "registry.bank_customer_not_found" => "maticniBroj",
-                            "registry.bank_tax_mismatch" => "taxNumber",
-                            _ => "name"
-                        };
-                        issues.Add(field, exception.Message, exception.Code);
-                    }
+                        "registry.bank_customer_not_found" => "maticniBroj",
+                        "registry.bank_tax_mismatch" => "taxNumber",
+                        _ => "name"
+                    };
+                    issues.Add(field, exception.Message, exception.Code);
                 }
                 if (issues.Reject()) continue;
 
@@ -239,8 +245,9 @@ public partial class LegalEntityService
     private static DateTime? ParseOptionalDate(string value, string field)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
-        if (DateTime.TryParse(value, CultureInfo.GetCultureInfo("bs-BA"), DateTimeStyles.None, out var date) ||
-            DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+        if (!value.All(char.IsDigit) &&
+            (DateTime.TryParse(value, CultureInfo.GetCultureInfo("bs-BA"), DateTimeStyles.None, out var date) ||
+             DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)))
             return date;
         throw new ValidationException(BackendMessages.Message("workbook.column.date.invalid", field));
     }
