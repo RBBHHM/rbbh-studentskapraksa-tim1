@@ -28,3 +28,14 @@ SELECT DISTINCT 'Dnevni' AS bilans, Datum FROM FinRep_db.Core.Bilans_Stanja_Dnev
 UNION ALL
 SELECT DISTINCT 'Mjesecni', Datum FROM FinRep_db.Core.Bilans_Stanja_Mjesecni
 ORDER BY bilans, Datum;
+
+-- Posljednjih 20 vidljivih dnevnih tabela. Provjeriti naziv i dostupnost kolona.
+SELECT TOP (20) t.name AS tabela, TRY_CONVERT(date, RIGHT(t.name, 8), 112) AS datum_iz_naziva,
+       COUNT(DISTINCT c.name) AS broj_od_6_potrebnih_kolona
+FROM FinRep_db.sys.tables t
+JOIN FinRep_db.sys.schemas s ON s.schema_id = t.schema_id
+LEFT JOIN FinRep_db.sys.columns c ON c.object_id = t.object_id
+    AND c.name IN ('Datum','Maticni_broj','Partija','Finrep_Bs','FBA_BS','Saldo')
+WHERE s.name = N'DailyHistory' AND TRY_CONVERT(date, RIGHT(t.name, 8), 112) IS NOT NULL
+GROUP BY t.name
+ORDER BY datum_iz_naziva DESC, t.name;

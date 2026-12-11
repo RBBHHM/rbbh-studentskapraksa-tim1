@@ -24,6 +24,36 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
     }
     private SqlFinanceMonthlySource Source() => new(Options.Create(_options), NullLogger<SqlFinanceMonthlySource>.Instance);
     [SqlServerFact]
+    public async Task DailyHistoryRequiresExactSuffixAndMatchingRawDate()
+    {
+        _options.DailyCoreDateColumn = "Datum";
+        _options.SingleCoreSnapshot = true;
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            EXEC('CREATE SCHEMA DailyHistory');
+            CREATE TABLE DailyHistory.Bilans_Stanja_Dnevni_20261206 (Datum varchar(20));
+            INSERT DailyHistory.Bilans_Stanja_Dnevni_20261206 VALUES ('06.12.2026.');
+            CREATE TABLE DailyHistory.Bilans_Stanja_Dnevni20261207 (Datum varchar(20));
+            INSERT DailyHistory.Bilans_Stanja_Dnevni20261207 VALUES ('2026-12-06');
+            """;
+        await command.ExecuteNonQueryAsync();
+        Task<FinanceMonthlyOptions.CorePeriod> Resolve(int day) =>
+            _options.ResolveDailyHistoryAsync(connection, connection.Database, new DateOnly(2026, 12, day), default);
+        var period = await Resolve(6);
+        Assert.Equal($"[{connection.Database}].[DailyHistory].[Bilans_Stanja_Dnevni_20261206]", period.Table);
+        Assert.Equal("06.12.2026.", period.RawDate);
+        Assert.Equal("AND [Datum] = @coreDate", period.DatePredicate);
+        foreach (var day in new[] { 7, 8 })
+            Assert.Equal("finance.daily_snapshot", (await Assert.ThrowsAsync<BusinessRuleException>(() => Resolve(day))).Code);
+
+        command.CommandText = "CREATE TABLE DailyHistory.Bilans_Stanja_Dnevni20261206 (Datum varchar(20));";
+        await command.ExecuteNonQueryAsync();
+        Assert.Equal("finance.registry_reconciliation", (await Assert.ThrowsAsync<BusinessRuleException>(() => Resolve(6))).Code);
+    }
+
+    [SqlServerFact]
     public async Task SnapshotModePreservesRawDateAndMultiPeriodModeReadsBothDates()
     {
         await using var connection = new SqlConnection(_options.ConnectionString);

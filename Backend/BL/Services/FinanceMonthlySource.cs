@@ -64,8 +64,39 @@ public sealed class FinanceMonthlyOptions
         var field = SqlFinanceMonthlySource.Identifier(column);
         var dates = await CoreDatesAsync(connection, table, field, ct);
         if (dates.TryGetValue(date, out var raw)) return new(table, $"AND {field} = @coreDate", raw);
-        if (daily) throw new BusinessRuleException(503, "finance.daily_snapshot");
-        return null;
+        if (!daily) return null;
+        return await ResolveDailyHistoryAsync(connection, "FinRep_db", date, ct);
+    }
+
+    // Only the exact calendar-approved day is eligible. Never pick the latest available table.
+    internal async Task<CorePeriod> ResolveDailyHistoryAsync(SqlConnection connection, string database,
+        DateOnly date, CancellationToken ct)
+    {
+        var db = SqlFinanceMonthlySource.Identifier(database);
+        var suffix = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT t.name
+            FROM {db}.sys.tables t
+            JOIN {db}.sys.schemas s ON s.schema_id = t.schema_id
+            WHERE s.name = N'DailyHistory' AND t.name IN (@standard, @compact);
+            """;
+        command.Parameters.Add("@standard", SqlDbType.NVarChar, 128).Value = "Bilans_Stanja_Dnevni_" + suffix;
+        command.Parameters.Add("@compact", SqlDbType.NVarChar, 128).Value = "Bilans_Stanja_Dnevni" + suffix;
+        string name;
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+        {
+            if (!await reader.ReadAsync(ct)) throw new BusinessRuleException(503, "finance.daily_snapshot");
+            name = reader.GetString(0);
+            if (await reader.ReadAsync(ct)) throw new BusinessRuleException(409, "finance.registry_reconciliation");
+        }
+
+        var table = $"{db}.[DailyHistory].{SqlFinanceMonthlySource.Identifier(name)}";
+        var field = SqlFinanceMonthlySource.Identifier(DailyCoreDateColumn);
+        var dates = await CoreDatesAsync(connection, table, field, ct);
+        if (!dates.TryGetValue(date, out var raw))
+            throw new BusinessRuleException(503, "finance.daily_snapshot");
+        return new(table, $"AND {field} = @coreDate", raw);
     }
 
     public string ConnectionString { get; set; } = "";
