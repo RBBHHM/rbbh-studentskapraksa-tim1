@@ -22,3 +22,9 @@ SELECT Filter_Name, STRING_AGG(CONVERT(nvarchar(max), COALESCE(sifra, '<NULL>'))
 FROM Mapiranje
 GROUP BY Filter_Name
 ORDER BY Filter_Name;
+
+-- Izvorni tekst datuma, bez identifikatora i iznosa klijenata.
+SELECT DISTINCT 'Dnevni' AS bilans, Datum FROM FinRep_db.Core.Bilans_Stanja_Dnevni
+UNION ALL
+SELECT DISTINCT 'Mjesecni', Datum FROM FinRep_db.Core.Bilans_Stanja_Mjesecni
+ORDER BY bilans, Datum;

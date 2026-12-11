@@ -31,7 +31,7 @@ public partial class ReportService
     }
 
     // V2 defines the output columns. Only the catalog supplies their active leaf values.
-    // Keep each leaf in one component, including when SQL returns repeated descriptions.
+    // A confirmed overlap in the catalog is checked against the actual rows before saving.
     internal static MonthlyMetric[] ResolveMetrics(IEnumerable<(string Filter, string Code)> entries,
         FinanceMonthlyOptions settings, ILogger logger)
     {
@@ -63,9 +63,12 @@ public partial class ReportService
             if (!columns.TryGetValue(header, out var values)) throw Invalid("UnknownColumn", group.Key);
             foreach (var code in codes)
             {
-                if ((known.TryGetValue(code, out var expected) && expected != header) ||
-                    (assigned.TryGetValue(code, out var previous) && previous != header))
+                if (assigned.TryGetValue(code, out var previous) && previous != header &&
+                    !IsPendingInvestment(code, previous, header))
                     throw Invalid("ConflictingLeaf", group.Key);
+                if (known.TryGetValue(code, out var expected) && expected != header &&
+                    !(code == "1110100" && header == "Ostala_nefinansijska_imovina"))
+                    throw Invalid("UnexpectedReclassification", group.Key);
                 assigned[code] = header;
                 values.Add(code);
             }
@@ -73,5 +76,25 @@ public partial class ReportService
         if (columns.Values.Any(c => c.Count == 0)) throw Invalid("MissingComponent", columns.First(c => c.Value.Count == 0).Key);
         return InternalMonthlyMetrics.Select(m => m.Codes.Length == 0 ? m :
             m with { Codes = string.Join(",", columns[m.Header].Select(c => $"'{c}'")) }).ToArray();
+    }
+    internal static BusinessRuleException AmbiguousInvestment(ILogger logger, DateTime reportDate)
+    {
+        logger.LogError("FinRep balance has nonzero entries shared by Investments and OtherNon-FinancialAsset. Check 1120101 and 1120103. ReportDate {ReportDate}, TraceId {TraceId}",
+            reportDate, System.Diagnostics.Activity.Current?.TraceId.ToString());
+        return new BusinessRuleException(409, "finance.registry_reconciliation");
+    }
+
+    private static bool IsPendingInvestment(string code, string first, string second) =>
+        (code is "1120101" or "1120103") &&
+        (first is "Ulaganja_u_zavisna_drustva" or "Ostala_nefinansijska_imovina") &&
+        (second is "Ulaganja_u_zavisna_drustva" or "Ostala_nefinansijska_imovina");
+
+    // Only approved seven-digit literals reach Codes. Do not block unrelated clients.
+    internal static string OverlapCondition(MonthlyMetric[] metrics, string column)
+    {
+        var duplicate = metrics.SelectMany(m => m.Codes.Split(',',
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .GroupBy(c => c).Where(g => g.Count() > 1).Select(g => g.Key).Order().ToArray();
+        return duplicate.Length == 0 ? "1 = 0" : $"{column} IN ({string.Join(",", duplicate)})";
     }
 }

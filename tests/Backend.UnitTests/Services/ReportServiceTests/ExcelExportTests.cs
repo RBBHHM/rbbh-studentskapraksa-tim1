@@ -130,6 +130,8 @@ namespace UnitTests.Services.ReportServiceTests
             var date = new DateTime(2026, 10, 31);
             var amounts = new decimal[28];
             amounts[0] = 12.50m;
+            amounts[20] = 14m;
+            amounts[21] = 18m;
             var report = new Report
             {
                 ReportType = type,
@@ -156,6 +158,10 @@ namespace UnitTests.Services.ReportServiceTests
             Assert.Equal(sheet.Name, sheet.Cell("A1").GetString());
             Assert.Equal("Datum", sheet.Cell("A2").GetString());
             Assert.Equal("Krediti", sheet.Cell("B2").GetString());
+            Assert.Equal("VB_Neiskoristeni_limiti", sheet.Cell("V2").GetString());
+            Assert.Equal(18m, sheet.Cell("V3").GetValue<decimal>());
+            Assert.Equal("VB_Potencijalne_obaveze", sheet.Cell("W2").GetString());
+            Assert.Equal(14m, sheet.Cell("W3").GetValue<decimal>());
             Assert.Equal("Bilans_VB_Neto", sheet.Cell("AC2").GetString());
             Assert.Equal(33, sheet.LastColumnUsed()!.ColumnNumber());
             Assert.Equal(date, sheet.Cell("A3").GetDateTime());

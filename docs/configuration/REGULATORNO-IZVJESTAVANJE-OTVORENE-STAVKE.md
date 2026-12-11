@@ -4,7 +4,7 @@ Status za Finansije, Risk i vlasnike izvora podataka · 11.12.2026.
 
 ## Šta je trenutno napravljeno
 
-U Registru su implementirani dnevni i interni mjesečni Excel po licu i partiji te zaseban mjesečni FBA Excel s jednim redom po licu. Dnevni obračun koristi DataHub presjek iz analstanja i mapiranje konta, interni mjesečni koristi FinRep arhivu za kraj mjeseca, a FBA kombinuje FinRep izloženost, podatke o povezanim licima iz Registra i DPD iz izvora kašnjenja. Interni formati koriste raspored i obračunske kolone V2 mapiranja, uključujući bilans, vanbilans, ispravke vrijednosti, bruto i neto iznose. Šifre za iznose čitaju se iz FinRep kataloga za Registar. WCV je privremeno izostavljen. Implementirani su izbor dostupnih mjeseci, provjere dozvola, poruke za nekompletan ili nedostupan izvor, arhiviranje obračuna s datumom, izvorom i autorom, ponovni download iz sačuvanog presjeka te zaseban izvoz pravnih lica s limitima. Poslovna potvrda iznosa i kompletnosti na stvarnim presjecima i dalje je otvorena.
+U Registru su implementirani dnevni i interni mjesečni Excel po licu i partiji te zaseban mjesečni FBA Excel s jednim redom po licu. Dnevni i mjesečni obračun koriste FinRep Core bilanse po datumu, uz mjesečnu arhivu za ranije periode, a FBA kombinuje FinRep izloženost, podatke o povezanim licima iz Registra i DPD iz izvora kašnjenja. Interni formati koriste raspored i obračunske kolone V2 mapiranja, uključujući bilans, vanbilans, ispravke vrijednosti, bruto i neto iznose. Šifre za iznose čitaju se iz FinRep kataloga za Registar. WCV je privremeno izostavljen. Implementirani su izbor dostupnih mjeseci, provjere dozvola, poruke za nekompletan ili nedostupan izvor, arhiviranje obračuna s datumom, izvorom i autorom, ponovni download iz sačuvanog presjeka te zaseban izvoz pravnih lica s limitima. Poslovna potvrda iznosa i kompletnosti na stvarnim presjecima i dalje je otvorena.
 
 ## Šta još treba potvrditi ili riješiti
 
@@ -26,9 +26,9 @@ U prethodnim logovima pregled mjesečne arhive padao je pri otvaranju konekcije 
 
 ### 2. Dnevni datum i izbor presjeka
 
-Trenutni kod koristi današnji UTC datum kao dan obrade. Ako je taj dan u `RBBH_Kalendar` označen sa `Izvjestavanje = 1`, datum izvještaja je prethodni kalendarski dan. U `analstanja` mora postojati tačno jedno vrijeme presjeka `datumP` za dan obrade. Datum izvještaja zatim određuje koji zapisi Registra važe.
+Trenutni kod koristi današnji UTC datum kao dan obrade. Ako je taj dan u `RBBH_Kalendar` označen sa `Izvjestavanje = 1`, datum izvještaja je prethodni kalendarski dan. U `Core.Bilans_Stanja_Dnevni` traži se `Datum` za izvještajni dan. Potvrditi odgovara li vrijednost stvarno stanju prethodnog dana. Datum izvještaja zatim određuje koji zapisi Registra važe.
 
-U dostavljenom primjeru dan obrade je **8.12.2026.**, datum izvještaja **7.12.2026.**, a presjek nosi datum **8.12.2026.** Treba potvrditi koji je očekivani par datuma prvog dana obrade poslije vikenda, praznika ili prekida obrade. Ako za dan postoji više vremena presjeka, treba potvrditi pravilo za izbor objavljenog presjeka. Kod trenutno zaustavlja obračun kad nema presjeka ili kad ima više kandidata.
+U ranijem primjeru za `analstanja` dan obrade je **8.12.2026.**, datum izvještaja **7.12.2026.**, a presjek nosi datum **8.12.2026.** Treba potvrditi koji je očekivani par datuma prvog dana obrade poslije vikenda, praznika ili prekida obrade. Ako za dan postoji više vremena presjeka, treba potvrditi pravilo za izbor objavljenog presjeka. Kod trenutno zaustavlja obračun kad nema presjeka ili kad ima više kandidata.
 
 Naknadna SSMS provjera 10.12.2026. pokazala je `Izvjestavanje = NULL` u kalendarskom redu, pa provjera vraća `izvjestavanje_danas = 0` i prazne datume izvještaja i očekivanog presjeka. U `analstanja` je vidljiv presjek `10.12.2026. 00:00:00`. Današnje zaustavljanje po trenutnom pravilu objašnjava kalendar iako presjek postoji. U pregledanom rasponu od 3. do 10.12. jedino 8.12. ima oznaku `1`. Vlasnik kalendara treba potvrditi značenje `NULL` i šta se očekuje kada je presjek dostupan, a kalendarska oznaka nije postavljena.
 
@@ -36,11 +36,15 @@ Naknadna SSMS provjera 10.12.2026. pokazala je `Izvjestavanje = NULL` u kalendar
 
 ### 3. Dnevno mapiranje i kontrola vanbilansa
 
-Dostavljeni SQL spaja `Finrep_BS` sa `Leaf_Value` za alias `Related Parties Register` i sabira `saldo` po opisu. Aplikacija koristi šifrarnik po komponentama i zadržava razradu po licu i partiji. Zbir cijele banke po opisu nije kontrolni zbir za lica iz Registra. [Provjera](FINREP-REGISTAR-PROVJERA.sql) vraća šifre i kolone oba Core bilansa. Direktno čitanje Core bilansa pripremljeno je i čeka potvrdu kolone izvještajnog datuma, identifikatora i tretmana 720. Do aktiviranja tih postavki vrijedi sljedeći opis izvora.
+Dostavljeni SQL spaja `Finrep_BS` sa `Leaf_Value` za alias `Related Parties Register` i sabira `saldo` po opisu. Aplikacija koristi šifrarnik po komponentama i zadržava razradu po licu i partiji. Zbir cijele banke po opisu nije kontrolni zbir za lica iz Registra. [Provjera](FINREP-REGISTAR-PROVJERA.sql) vraća šifre i kolone oba Core bilansa. Obje Core tabele imaju Datum (varchar), Partija, Maticni_broj, Finrep_Bs, FBA_BS i Saldo. Kod koristi Saldo i izuzima 720 u vanbilansnim komponentama. Potrebna je provjera prema stvarnom presjeku.
+
+**Otvoreno za Finansije.** List mapping i SQL daju šifre 1120101 i 1120103 i za Investments (O) i za OtherNon-FinancialAsset (P). Kojoj koloni pripada svaka šifra i treba li ući u FBA izloženost? Do potvrde, nenulta stavka obuhvaćenog lica u obje grupe zaustavlja generisanje prije snimanja. Šifra 1110100 prati novi filter OtherNon-FinancialAsset. SQL za CashAndMR sadrži i 1010207, koje nema u dostavljenom listu mapping. U Excelu je V za neiskorištene limite i W za potencijalne obaveze.
+
+#### Ranije provjere za analstanja (samo kada je dnevni Core isključen)
 
 Dnevni iznos polazi od `dindug - dinpot` iz `analstanja`, spoja na konto i mapiranja na `Finrep_BS`. Grupisanje izlaza je po vrsti lica, finansijskom ključu i partiji. Treba potvrditi da se izbor konta, predznak i uključeni redovi poklapaju s kontrolnim obračunom. Za FinRep poziciju `4010105`, koja ulazi u neiskorištene limite, već postoji dijagnostika za poređenje predznaka i kriterija datuma na uzorcima od 1. do 3.12.2026. Treba evidentirati rezultat poređenja i pravilo koje zatvara razliku.
 
-Mjesečni FinRep ima klasifikaciju `FBA_BS` i koristi izuzetak `720` u relevantnim vanbilansnim grupama. Dnevni obračun trenutno ne primjenjuje taj izuzetak. Ako treba da se primijeni i dnevno, potrebno je potvrditi izvor iz kojeg se oznaka može pouzdano dobiti po odgovarajućoj stavci i datum važenja te veze. Podudarnost samog broja šifre između dvije klasifikacije nije dovoljna za zaključak da je riječ o istoj stavci.
+Mjesečni FinRep ima klasifikaciju `FBA_BS` i koristi izuzetak `720` u relevantnim vanbilansnim grupama. Raniji obračun iz analstanja ne primjenjuje taj izuzetak. Ako treba da se primijeni i dnevno, potrebno je potvrditi izvor iz kojeg se oznaka može pouzdano dobiti po odgovarajućoj stavci i datum važenja te veze. Podudarnost samog broja šifre između dvije klasifikacije nije dovoljna za zaključak da je riječ o istoj stavci.
 
 SSMS provjera za izvještajni datum 2.12.2026. i datum presjeka 3.12.2026. vratila je `broj_uzoraka = 0`. Izvorni upit u uzorak je uključivao samo grupe s identifikatorom, partijom i iznosom `SUM(sdin)` različitim od nule nakon zaokruživanja na dvije decimale. Nule u kolonama poređenja zato ne potvrđuju saldo, predznak ni izbor datuma. Proširena provjera posebno broji redove i grupe koje prolaze te uslove, a u poređenje uključuje i nenulti saldo po izrazu iz aplikacije `dindug - dinpot`.
 

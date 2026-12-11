@@ -515,6 +515,7 @@ public partial class ReportService : IReportService
             var metrics = await ReadMetricsAsync(connection, settings, _logger, Cancellation);
             var directMetrics = metrics.Select((metric, index) => (Metric: metric, Index: index))
                 .Where(item => item.Metric.Codes.Length > 0).ToArray();
+            var overlap = OverlapCondition(metrics, "a.Finrep_BS");
             phase = "ResolveBalancePeriod";
             var core = await settings.ResolveCoreAsync(connection, daily, DateOnly.FromDateTime(date), Cancellation);
             table = core?.Table ?? (daily ? null : SqlFinanceMonthlySource.Identifier(settings.ResolveMonthlyTable(DateOnly.FromDateTime(date))));
@@ -534,7 +535,7 @@ public partial class ReportService : IReportService
                     values[i] = $"('{batch[i].Type}', {parameter})";
                     command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = batch[i].Customer;
                 }
-                command.Parameters.Add("@date", SqlDbType.Date).Value = date;
+                core?.Bind(command);
                 if (dailySnapshot is { } snapshot)
                     command.Parameters.Add("@snapshot", SqlDbType.DateTime).Value = snapshot;
                 var selection = string.Join(", ", directMetrics.Select(item =>
@@ -569,12 +570,13 @@ public partial class ReportService : IReportService
                     {source},
                     PoPartiji AS (
                         SELECT a.Tip, a.Klijent, a.Partija, {selection},
-                            COUNT_BIG(CASE WHEN a.Amount IS NULL OR ({invalid}) THEN 1 END) AS InvalidRows
+                            COUNT_BIG(CASE WHEN a.Amount IS NULL OR ({invalid}) THEN 1 END) AS InvalidRows,
+                            COUNT_BIG(CASE WHEN ({overlap}) AND a.Amount <> 0 THEN 1 END) AS AmbiguousRows
                         FROM Stavke AS a
                         {included}
                         GROUP BY a.Tip, a.Klijent, a.Partija
                     )
-                    SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, {outputColumns}
+                    SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, p.AmbiguousRows, {outputColumns}
                     FROM PoPartiji AS p
                     ORDER BY p.Tip, p.Klijent, p.Partija;
                     """;
@@ -584,12 +586,14 @@ public partial class ReportService : IReportService
                 phase = "ReadFinanceRows";
                 while (await reader.ReadAsync(Cancellation))
                 {
+                    if (reader.GetInt64(4) > 0)
+                        throw AmbiguousInvestment(_logger, date);
                     if (reader.IsDBNull(2) || reader.GetInt64(3) > 0)
                         throw new BusinessRuleException(409, "finance.registry_reconciliation");
 
                     var amounts = new decimal[InternalMonthlyMetrics.Length];
                     for (var i = 0; i < directMetrics.Length; i++)
-                        amounts[directMetrics[i].Index] = reader.GetDecimal(4 + i);
+                        amounts[directMetrics[i].Index] = reader.GetDecimal(5 + i);
                     CalculateMonthlyTotals(amounts);
 
                     if (amounts.Any(value => decimal.Round(value, 2) != value))
@@ -700,10 +704,13 @@ public partial class ReportService : IReportService
             : ReportWorksheetName("workbook.reports.monthly.sheet", "Interni mjesečni izvještaj");
         var sheet = workbook.Worksheets.Add(name);
         sheet.Style.Font.FontName = "Amalia";
+        // MCH "primjer" V/W differ from stored V2 indices. Keep persisted arrays compatible.
+        var order = Enumerable.Range(0, InternalMonthlyMetrics.Length).ToArray();
+        (order[20], order[21]) = (order[21], order[20]);
         var lastMetric = InternalMonthlyMetrics.Length + 1;
         string[] headers =
         [
-            "Datum", .. InternalMonthlyMetrics.Select(metric => metric.Header),
+            "Datum", .. order.Select(index => InternalMonthlyMetrics[index].Header),
             BackendMessages.Message("workbook.reports.person-type"),
             BackendMessages.Message("workbook.reports.identifier"),
             BackendMessages.Message("workbook.reports.name"),
@@ -736,7 +743,7 @@ public partial class ReportService : IReportService
             var row = index + 3;
             sheet.Cell(row, 1).Value = snapshot.Date;
             for (var metric = 0; metric < InternalMonthlyMetrics.Length; metric++)
-                sheet.Cell(row, metric + 2).Value = item.Amounts[metric];
+                sheet.Cell(row, metric + 2).Value = item.Amounts[order[metric]];
 
             sheet.Cell(row, lastMetric + 1).Value = BackendMessages.Message(item.Type == "FL" ? "workbook.reports.physical" : "workbook.reports.legal");
             sheet.Cell(row, lastMetric + 2).Value = item.Customer;
