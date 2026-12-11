@@ -460,7 +460,7 @@ public partial class ReportService : IReportService
         var monthly = await ReadInternalFinanceAsync(date, daily);
         var clientTotals = monthly.Parties.GroupBy(row => (row.Type, row.Customer))
             .ToDictionary(group => group.Key, group => group.Sum(row => row.Amounts[25]));
-        var limits = await BuildExposureSnapshotAsync();
+        var limits = await ReadReportLimitsAsync();
         var total = SnapshotTotal(monthly.Parties.Select(row => new ExposureSnapshotRow
         {
             CurrentExposure = row.Amounts[25]
@@ -544,12 +544,11 @@ public partial class ReportService : IReportService
 
                 var source = analytical ? BuildDailyMetricSource(allCodes) : $"""
                     Stavke AS (
-                        SELECT c.Tip, c.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
+                        SELECT a.Tip, a.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
                             a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
                             TRY_CONVERT(decimal(38,12), a.saldo) AS Amount
-                        FROM {table} AS a
-                        JOIN #ReportClients AS c ON a.Maticni_broj = c.LookupKey
-                        WHERE a.Finrep_BS IN ({allCodes}) {core?.DatePredicate}
+                        FROM #MatchedBalances AS a
+                        WHERE a.Finrep_BS IN ({allCodes})
                     )
                     """;
                 var invalid = analytical ? "a.InvalidMapping = 1"
@@ -561,7 +560,8 @@ public partial class ReportService : IReportService
                         SELECT Tip, Klijent FROM OPENJSON(@customers)
                         WITH (Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer')
                     ),
-                    """ : SqlFinanceMonthlySource.ClientKeysSql(table!, "[Maticni_broj]", true) + "\nWITH";
+                    """ : SqlFinanceMonthlySource.MatchBalancesSql(table!, "[Maticni_broj]", true,
+                        "a.Partija, a.Finrep_BS, a.FBA_BS, a.saldo", core?.DatePredicate) + "\nWITH";
                 command.CommandText = $"""
                     {prepare}
                     {source},
@@ -792,6 +792,24 @@ public partial class ReportService : IReportService
             return row;
         }
         catch (JsonException) { return row; }
+    }
+
+    // Regulatory totals come from FinRep. Breach checks need only the key, limit
+    // and legacy metadata (currency and active state), not capital or GCC details.
+    private async Task<List<ExposureSnapshotRow>> ReadReportLimitsAsync()
+    {
+        var data = await (from limit in _context.Limiti.AsNoTracking()
+            join entity in _context.LegalEntities.AsNoTracking() on limit.LegalEntityId equals entity.Id
+            where limit.TipLimita == DL.Entities.Limiti.Limit.LegacyExposureType
+            orderby entity.Name, entity.Id
+            select new { Key = entity.Matbroj ?? entity.MaticniBroj, limit.OdobreniLimit, limit.Komentar })
+            .Take(MaximumFinanceRows + 1).ToListAsync(Cancellation);
+        var limits = data.Select(item => ApplyLegacyExposure(new ExposureSnapshotRow
+        {
+            Matbroj = item.Key, ExposureLimit = item.OdobreniLimit ?? 0
+        }, item.Komentar)).OfType<ExposureSnapshotRow>().ToList();
+        if (limits.Count > MaximumFinanceRows) throw new BusinessRuleException(503, "report.resource_limit");
+        return limits;
     }
 
     private static int CountBankLimitBreaches(IReadOnlyList<ExposureSnapshotRow> limits,

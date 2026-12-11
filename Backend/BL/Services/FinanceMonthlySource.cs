@@ -248,10 +248,10 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             throw new BusinessRuleException(409, "finance.period_not_configured");
     }
 
-    // The FinRep source stores client numbers as varchar. Keep the indexed column
-    // untouched. Expand leading blanks on the small registry side only. SQL Server
-    // already ignores trailing spaces for equality. Inherit the source collation.
-    internal static string ClientKeysSql(string table, string key, bool typed)
+    // One key per validated person. Both balance heaps lack a client index.
+    // Build the hash table on the small input, then retain only matching balances.
+    // SQL equality ignores trailing blanks. LTRIM keeps leading zeroes intact.
+    internal static string MatchBalancesSql(string table, string key, bool typed, string columns, string? period)
     {
         var fields = typed
             ? "Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer'"
@@ -259,19 +259,15 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var type = typed ? "Tip" : "CAST('' AS varchar(2))";
         return $"""
             SET NOCOUNT ON;
-            SELECT TOP (0) CONVERT(varchar(50), a.{key}) AS LookupKey,
-                CAST('' AS varchar(50)) AS Klijent, CAST('' AS varchar(2)) AS Tip
-            INTO #ReportClients FROM {table} AS a;
+            SELECT Klijent, {type} AS Tip INTO #ReportClients
+            FROM OPENJSON(@customers) WITH ({fields});
 
-            WITH Digits(n) AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) d(n)),
-            Padding(n) AS (
-                SELECT d.n + tens.n FROM Digits d CROSS JOIN (VALUES (0),(10),(20),(30),(40)) tens(n)
-            )
-            INSERT INTO #ReportClients (LookupKey, Klijent, Tip)
-            SELECT REPLICATE(' ', p.n) + Klijent, Klijent, {type}
-            FROM OPENJSON(@customers) WITH ({fields}) AS j
-            JOIN Padding AS p ON p.n <= 50 - DATALENGTH(j.Klijent);
-            CREATE UNIQUE CLUSTERED INDEX IX_ReportClients ON #ReportClients (LookupKey);
+            SELECT c.Klijent, c.Tip, {columns}
+            INTO #MatchedBalances
+            FROM #ReportClients AS c
+            INNER HASH JOIN {table} AS a ON c.Klijent = LTRIM(a.{key}) COLLATE DATABASE_DEFAULT
+            WHERE 1 = 1 {period}
+            OPTION (RECOMPILE);
             """;
     }
 
@@ -282,12 +278,15 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         if (!raw)
             return $"SELECT {customer},{Identifier(Settings.BalanceColumn)},{Identifier(Settings.OffBalanceColumn)} FROM {table} {where};";
 
-        var indexed = key.Equals("[Maticni_broj]", StringComparison.OrdinalIgnoreCase);
-        var setup = indexed ? ClientKeysSql(table, key, false) : "";
-        if (indexed)
+        var setup = "";
+        if (key.Equals("[Maticni_broj]", StringComparison.OrdinalIgnoreCase))
         {
-            customer = "c.Klijent";
-            where = $"AS a INNER JOIN #ReportClients AS c ON a.{key} = c.LookupKey WHERE 1=1 {period}";
+            var columns = string.Join(", ", new[] { Settings.AmountColumn, Settings.FinrepCodeColumn, Settings.FbaCodeColumn }
+                .Select(column => "a." + Identifier(column)));
+            setup = MatchBalancesSql(table, key, false, columns, period);
+            table = "#MatchedBalances";
+            customer = "Klijent";
+            where = "";
         }
         var amount = $"CONVERT(decimal(38,12),{Identifier(Settings.AmountColumn)})";
         var code = Identifier(Settings.FinrepCodeColumn);

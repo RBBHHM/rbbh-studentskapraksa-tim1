@@ -68,7 +68,7 @@ public partial class ReportService
                 dpd.GetValueOrDefault(row.FinanceKey!));
         }).ToList();
 
-        var limits = await BuildExposureSnapshotAsync();
+        var limits = await ReadReportLimitsAsync();
         var report = new Report
         {
             ReportType = "MONTHLY",
@@ -142,19 +142,7 @@ public partial class ReportService
             var options = settings.ConnectionOptions();
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
-            await using (var check = connection.CreateCommand())
-            {
-                check.CommandTimeout = 30;
-                check.CommandText = """
-                    SELECT CASE WHEN EXISTS (
-                        SELECT 1 FROM defaults.dbo.KasnjenjaPL_Dnevna
-                        WHERE Datum >= @date AND Datum < DATEADD(day, 1, @date)
-                    ) THEN 1 ELSE 0 END;
-                    """;
-                check.Parameters.Add("@date", SqlDbType.Date).Value = date;
-                if ((await check.ExecuteScalarAsync(Cancellation)) is not 1)
-                    throw new BusinessRuleException(503, "finance.incomplete_period");
-            }
+            var hasSnapshot = false;
             {
                 await using var command = connection.CreateCommand();
                 command.CommandTimeout = 30;
@@ -166,7 +154,7 @@ public partial class ReportService
                         SELECT Vrsta, Klijent FROM OPENJSON(@customers)
                         WITH (Vrsta varchar(2) '$.Type', Klijent varchar(50) '$.FinanceKey')
                     )
-                    SELECT r.Klijent, MAX(CASE WHEN r.Vrsta = 'FL' THEN d.Dani ELSE d.DaniPrag END)
+                    SELECT r.Klijent, MAX(CASE WHEN r.Vrsta = 'FL' THEN d.Dani ELSE d.DaniPrag END), COUNT_BIG(d.Datum)
                     FROM Registar AS r
                     LEFT JOIN defaults.dbo.KasnjenjaPL_Dnevna AS d
                       ON d.Matbroj = r.Klijent AND d.Datum >= @date AND d.Datum < DATEADD(day, 1, @date)
@@ -174,7 +162,26 @@ public partial class ReportService
                     """;
                 await using var reader = await command.ExecuteReaderAsync(Cancellation);
                 while (await reader.ReadAsync(Cancellation))
+                {
+                    hasSnapshot |= reader.GetInt64(2) > 0;
                     result.Add(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetInt32(1));
+                }
+            }
+            // Any matched row proves the date exists, even when its days value is null.
+            // Only check the wider bank population when no registry client matched.
+            if (!hasSnapshot)
+            {
+                await using var check = connection.CreateCommand();
+                check.CommandTimeout = 30;
+                check.CommandText = """
+                    SELECT CASE WHEN EXISTS (
+                        SELECT 1 FROM defaults.dbo.KasnjenjaPL_Dnevna
+                        WHERE Datum >= @date AND Datum < DATEADD(day, 1, @date)
+                    ) THEN 1 ELSE 0 END;
+                    """;
+                check.Parameters.Add("@date", SqlDbType.Date).Value = date;
+                if ((await check.ExecuteScalarAsync(Cancellation)) is not 1)
+                    throw new BusinessRuleException(503, "finance.incomplete_period");
             }
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException)

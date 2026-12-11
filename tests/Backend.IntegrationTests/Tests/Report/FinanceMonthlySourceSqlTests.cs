@@ -128,7 +128,7 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, new[] { "001" }, default))).Status);
     }
     [SqlServerFact]
-    public async Task IndexedKeysKeepPaddingLeadingZerosAndPersonTypesSeparate()
+    public async Task MatchedKeysKeepPaddingLeadingZerosAndPersonTypesSeparate()
     {
         await using var connection = new SqlConnection(_options.ConnectionString);
         await connection.OpenAsync();
@@ -138,19 +138,41 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         command.CommandText = """
             CREATE TABLE #Balances (Maticni_broj varchar(50), Saldo int);
             INSERT #Balances VALUES ('001',1), ('  001 ',2), ('1',4), ('01',8), (NULL,16);
-            """ + "\n" + SqlFinanceMonthlySource.ClientKeysSql("#Balances", "[Maticni_broj]", true) + "\n" + """
-            SELECT c.Tip, SUM(b.Saldo) FROM #Balances b
-            JOIN #ReportClients c ON b.Maticni_broj = c.LookupKey
-            GROUP BY c.Tip ORDER BY c.Tip;
+            """ + "\n" + SqlFinanceMonthlySource.MatchBalancesSql("#Balances", "[Maticni_broj]", true, "a.Saldo", null) + "\n" + """
+            SELECT Tip, SUM(Saldo), (SELECT COUNT(*) FROM #ReportClients)
+            FROM #MatchedBalances GROUP BY Tip ORDER BY Tip;
             """;
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
         Assert.Equal("FL", reader.GetString(0));
         Assert.Equal(4, reader.GetInt32(1));
+        Assert.Equal(2, reader.GetInt32(2));
         Assert.True(await reader.ReadAsync());
         Assert.Equal("PL", reader.GetString(0));
         Assert.Equal(3, reader.GetInt32(1));
         Assert.False(await reader.ReadAsync());
+    }
+
+    [SqlServerFact]
+    public async Task ConflictingAmountsCannotCancelBeforeValidationOrLeakFromOtherPeriods()
+    {
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.Parameters.Add("@customers", System.Data.SqlDbType.NVarChar, -1).Value = """["001"]""";
+        command.Parameters.Add("@coreDate", System.Data.SqlDbType.VarChar, 10).Value = "2026-11-30";
+        var overlap = ReportService.OverlapCondition(
+            [new("Investments", "'1120101','1120103'"), new("Other", "'1120101','1120103'")], "Finrep_Bs");
+        command.CommandText = """
+            CREATE TABLE #Balances (Datum varchar(10), Maticni_broj varchar(50), Finrep_Bs nvarchar(7), Saldo int);
+            INSERT #Balances VALUES ('2026-11-30','001','1120101',10), ('2026-11-30',' 001','1120101',-10),
+                ('2026-11-30','001','1120103',0), ('2026-11-30','001','1120103',5),
+                ('2026-11-30','1','1120101',4), ('2026-10-31','001','1120103',7);
+            """ + "\n" + SqlFinanceMonthlySource.MatchBalancesSql("#Balances", "[Maticni_broj]", false,
+                "a.Finrep_Bs, a.Saldo", "AND Datum = @coreDate") + "\n" + $"""
+            SELECT COUNT_BIG(CASE WHEN ({overlap}) AND Saldo <> 0 THEN 1 END) FROM #MatchedBalances;
+            """;
+        Assert.Equal(3L, (long)(await command.ExecuteScalarAsync())!);
     }
 
     public async Task DisposeAsync() { if (_db is not null) { await _db.Database.EnsureDeletedAsync(); await _db.DisposeAsync(); } }
