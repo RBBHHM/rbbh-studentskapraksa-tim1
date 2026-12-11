@@ -306,6 +306,7 @@
   "workbook.reports.person-type": "Vrsta lica",
   "workbook.reports.identifier": "Matbroj / JMBG",
   "workbook.reports.name": "Ime i prezime / Naziv",
+  "workbook.reports.no-account": "Bez partije",
   "workbook.reports.account": "Partija",
   "workbook.reports.balance": "Bilans (BAM)",
   "workbook.reports.off-balance": "VB ukupno (BAM)",

@@ -181,5 +181,41 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         Assert.Equal(3L, (long)(await command.ExecuteScalarAsync())!);
     }
 
+    [SqlServerFact]
+    public async Task MissingAccountsStayWithTheirOwnClientAndContributeOnce()
+    {
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.Parameters.Add("@customers", System.Data.SqlDbType.NVarChar, -1).Value =
+            """[{"Type":"PL","Customer":"001"},{"Type":"FL","Customer":"1"}]""";
+        command.CommandText = """
+            CREATE TABLE #Balances (Maticni_broj varchar(50), Partija varchar(50), Saldo int);
+            INSERT #Balances VALUES ('001',NULL,10), (' 001 ',' ',3), ('001','0005',7),
+                ('1','',5), ('01', NULL, 300);
+            """ + "\n" + SqlFinanceMonthlySource.MatchBalancesSql("#Balances", "[Maticni_broj]", true,
+                "a.Partija, a.Saldo", null) + "\n" + """
+            SELECT Tip, Klijent, NULLIF(TRIM(Partija),''), SUM(Saldo),
+                   SUM(SUM(Saldo)) OVER (PARTITION BY Tip, Klijent)
+            FROM #MatchedBalances
+            GROUP BY Tip, Klijent, NULLIF(TRIM(Partija),'')
+            ORDER BY Tip, Klijent, NULLIF(TRIM(Partija),'');
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("1", reader.GetString(1));
+        Assert.True(reader.IsDBNull(2));
+        Assert.Equal(5, reader.GetInt32(4));
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("001", reader.GetString(1));
+        Assert.True(reader.IsDBNull(2));
+        Assert.Equal(13, reader.GetInt32(3));
+        Assert.Equal(20, reader.GetInt32(4));
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("0005", reader.GetString(2));
+        Assert.Equal(7, reader.GetInt32(3));
+        Assert.False(await reader.ReadAsync());
+    }
+
     public async Task DisposeAsync() { if (_db is not null) { await _db.Database.EnsureDeletedAsync(); await _db.DisposeAsync(); } }
 }

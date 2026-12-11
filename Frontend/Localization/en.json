@@ -887,6 +887,7 @@
     "workbook.reports.person-type": "Client type",
     "workbook.reports.identifier": "Registration number / JMBG",
     "workbook.reports.name": "Full name / Company name",
+    "workbook.reports.no-account": "No account number",
     "workbook.reports.account": "Account",
     "workbook.reports.balance": "On-balance-sheet (BAM)",
     "workbook.reports.off-balance": "Total off-balance-sheet (BAM)",

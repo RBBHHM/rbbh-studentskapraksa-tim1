@@ -141,7 +141,11 @@ namespace UnitTests.Services.ReportServiceTests
                 {
                     Date = date,
                     RegistryClients = 1,
-                    Parties = new[] { new { Type = "PL", Customer = "0000123", Name = "Fixture", Party = "0000042", Amounts = amounts, Wcv = 4m } }
+                    Parties = new object[]
+                    {
+                        new { Type = "PL", Customer = "0000123", Name = "Fixture", Party = "0000042", Amounts = amounts, Wcv = 4m },
+                        new { Type = "PL", Customer = "0000123", Name = "Fixture", Party = (string?)null, Amounts = amounts }
+                    }
                 })
             };
             db.Reports.Add(report);
@@ -169,6 +173,9 @@ namespace UnitTests.Services.ReportServiceTests
             Assert.Equal("0000123", sheet.Cell("AE3").GetString());
             Assert.Equal("Fixture", sheet.Cell("AF3").GetString());
             Assert.Equal("0000042", sheet.Cell("AG3").GetString());
+            Assert.Equal("Bez partije", sheet.Cell("AG4").GetString());
+            Assert.Equal("0000123", sheet.Cell("AE4").GetString());
+            Assert.Equal(12.50m, sheet.Cell("B4").GetValue<decimal>());
             Assert.Equal("Amalia", sheet.Cell("AG3").Style.Font.FontName);
         }
 

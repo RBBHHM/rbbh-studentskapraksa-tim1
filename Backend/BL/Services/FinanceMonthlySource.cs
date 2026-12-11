@@ -256,18 +256,45 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var fields = typed
             ? "Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer'"
             : "Klijent varchar(50) '$'";
+        var metadataTable = table.StartsWith('#') ? "tempdb.." + table : table;
         var type = typed ? "Tip" : "CAST('' AS varchar(2))";
         return $"""
             SET NOCOUNT ON;
             SELECT Klijent, {type} AS Tip INTO #ReportClients
             FROM OPENJSON(@customers) WITH ({fields});
 
-            SELECT c.Klijent, c.Tip, {columns}
-            INTO #MatchedBalances
-            FROM #ReportClients AS c
-            INNER HASH JOIN {table} AS a ON c.Klijent = LTRIM(a.{key}) COLLATE DATABASE_DEFAULT
-            WHERE 1 = 1 {period}
-            OPTION (RECOMPILE);
+            -- Inherit source types, including the client key collation. No permanent objects.
+            SELECT TOP (0) c.Klijent, c.Tip, {columns}
+            INTO #MatchedBalances FROM #ReportClients c CROSS JOIN {table} a;
+
+            DECLARE @width int = COL_LENGTH(N'{metadataTable}', N'Maticni_broj');
+            IF @width BETWEEN 1 AND 64 AND (SELECT COUNT(*) FROM #ReportClients) <= 32
+            BEGIN
+                -- At most 2048 lookup rows. Avoid trimming every row in the balance heap.
+                SELECT TOP (0) c.Klijent, c.Tip, CONVERT(varchar(64), a.{key}) AS LookupKey
+                INTO #Lookup FROM #ReportClients c CROSS JOIN {table} a;
+
+                WITH Digit(n) AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7)) v(n))
+                INSERT #Lookup (Klijent, Tip, LookupKey)
+                SELECT c.Klijent, c.Tip, REPLICATE(' ', x.n + 8*y.n) + c.Klijent
+                FROM #ReportClients c CROSS JOIN Digit x CROSS JOIN Digit y
+                WHERE x.n + 8*y.n <= @width - DATALENGTH(c.Klijent);
+
+                INSERT #MatchedBalances
+                SELECT c.Klijent, c.Tip, {columns}
+                FROM #Lookup c INNER HASH JOIN {table} a ON a.{key} = c.LookupKey
+                WHERE 1 = 1 {period}
+                OPTION (RECOMPILE);
+            END
+            ELSE
+            BEGIN
+                INSERT #MatchedBalances
+                SELECT c.Klijent, c.Tip, {columns}
+                FROM #ReportClients AS c
+                INNER HASH JOIN {table} AS a ON c.Klijent = LTRIM(a.{key}) COLLATE DATABASE_DEFAULT
+                WHERE 1 = 1 {period}
+                OPTION (RECOMPILE);
+            END;
             """;
     }
 
@@ -334,7 +361,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             var overlap = metrics is null ? "1 = 0" : ReportService.OverlapCondition(metrics, Identifier(Settings.FinrepCodeColumn));
             if (keys.Length > 0)
             {
-                await using var command = connection.CreateCommand(); command.CommandTimeout = 15;
+                // Use the connection's command budget and keep the caller's cancellation token.
+                await using var command = connection.CreateCommand();
                 command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(keys);
                 command.CommandText = BuildSelect(table, key, raw, codes, core?.DatePredicate, overlap);
                 core?.Bind(command);

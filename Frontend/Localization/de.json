@@ -887,6 +887,7 @@
     "workbook.reports.person-type": "Kundentyp",
     "workbook.reports.identifier": "Registrierungsnummer / JMBG",
     "workbook.reports.name": "Vollständiger Name / Firmenname",
+    "workbook.reports.no-account": "Ohne Kontonummer",
     "workbook.reports.account": "Konto",
     "workbook.reports.balance": "Bilanzpositionen (BAM)",
     "workbook.reports.off-balance": "Außerbilanzielle Positionen gesamt (BAM)",

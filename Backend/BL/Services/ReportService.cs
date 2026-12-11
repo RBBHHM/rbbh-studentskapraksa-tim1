@@ -408,7 +408,7 @@ public partial class ReportService : IReportService
     private const string AnalstanjaSource = "finance.daily.analstanja";
     private const string InternalDailySource = "finance.daily.finrep";
     private sealed record MonthlyPartySnapshot(DateTime Date, int RegistryClients, List<MonthlyParty> Parties, string? SourceTable = null);
-    private sealed record MonthlyParty(string Type, string Customer, string Name, string Party, decimal[] Amounts);
+    private sealed record MonthlyParty(string Type, string Customer, string Name, string? Party, decimal[] Amounts);
 
     // Financial mapping V2 ISPRAVNO, Sheet3. Keep the workbook's component order.
     private static readonly MonthlyMetric[] InternalMonthlyMetrics =
@@ -586,8 +586,9 @@ public partial class ReportService : IReportService
                 {
                     if (reader.GetInt64(4) > 0)
                         throw AmbiguousInvestment(_logger, date);
-                    if (reader.IsDBNull(2))
-                        throw new BusinessRuleException(409, "finance.missing_party");
+                    // SQL groups missing accounts by type and client. Store null so the
+                    // display label never becomes an account number or an aggregation key.
+                    var party = reader.IsDBNull(2) ? null : reader.GetString(2);
                     if (reader.GetInt64(3) > 0)
                         throw new BusinessRuleException(409, analytical ? "finance.account_mapping" : "finance.missing_classification");
                     if (reader.GetInt64(5) > 0)
@@ -602,7 +603,7 @@ public partial class ReportService : IReportService
                         throw new BusinessRuleException(409, "report.amount_out_of_range");
                     var type = reader.GetString(0);
                     var client = reader.GetString(1);
-                    parties.Add(new MonthlyParty(type, client, names[(type, client)], reader.GetString(2), amounts));
+                    parties.Add(new MonthlyParty(type, client, names[(type, client)], party, amounts));
                     if (parties.Count > MaximumFinanceRows) throw new BusinessRuleException(503, "report.resource_limit");
                 }
             }
@@ -758,7 +759,8 @@ public partial class ReportService : IReportService
             sheet.Cell(row, lastMetric + 1).Value = BackendMessages.Message(item.Type == "FL" ? "workbook.reports.physical" : "workbook.reports.legal");
             sheet.Cell(row, lastMetric + 2).Value = item.Customer;
             sheet.Cell(row, lastMetric + 3).Value = item.Name;
-            sheet.Cell(row, lastMetric + 4).Value = item.Party;
+            sheet.Cell(row, lastMetric + 4).Value = string.IsNullOrWhiteSpace(item.Party)
+                ? BackendMessages.Message("workbook.reports.no-account") : item.Party;
         }
         if (snapshot.Parties.Count > 0)
         {
