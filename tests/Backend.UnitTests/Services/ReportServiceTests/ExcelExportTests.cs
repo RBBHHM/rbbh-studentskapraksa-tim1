@@ -114,13 +114,15 @@ namespace UnitTests.Services.ReportServiceTests
             Assert.Equal("0000042", sheet.Cell("D4").GetString());
             Assert.Equal("Amalia", sheet.Cell("D4").Style.Font.FontName);
             Assert.Equal(130m, sheet.Cell("G4").GetValue<decimal>());
-            Assert.Equal(12m, sheet.Cell("H4").GetValue<decimal>());
+            Assert.True(sheet.Cell("H3").IsEmpty());
+            Assert.True(sheet.Cell("H4").IsEmpty());
             Assert.True(sheet.Cell("H5").IsEmpty());
         }
 
         [Theory]
         [InlineData("DAILY", "finance.daily.analitika.metrics")]
         [InlineData("DAILY", "finance.daily.analstanja")]
+        [InlineData("DAILY", "finance.daily.finrep")]
         [InlineData("MONTHLY", "finance.monthly.parties")]
         public async Task InternalExportsUseTheMappingColumnOrderAndPreserveAccountIdentifiers(string type, string source)
         {
@@ -155,12 +157,13 @@ namespace UnitTests.Services.ReportServiceTests
             Assert.Equal("Datum", sheet.Cell("A2").GetString());
             Assert.Equal("Krediti", sheet.Cell("B2").GetString());
             Assert.Equal("Bilans_VB_Neto", sheet.Cell("AC2").GetString());
-            Assert.Equal("WCV", sheet.Cell("AD2").GetString());
+            Assert.Equal(33, sheet.LastColumnUsed()!.ColumnNumber());
             Assert.Equal(date, sheet.Cell("A3").GetDateTime());
             Assert.Equal(12.50m, sheet.Cell("B3").GetValue<decimal>());
-            Assert.Equal(4m, sheet.Cell("AD3").GetValue<decimal>());
-            Assert.Equal("0000042", sheet.Cell("AH3").GetString());
-            Assert.Equal("Amalia", sheet.Cell("AH3").Style.Font.FontName);
+            Assert.Equal("0000123", sheet.Cell("AE3").GetString());
+            Assert.Equal("Fixture", sheet.Cell("AF3").GetString());
+            Assert.Equal("0000042", sheet.Cell("AG3").GetString());
+            Assert.Equal("Amalia", sheet.Cell("AG3").Style.Font.FontName);
         }
 
         [Fact]

@@ -1,10 +1,10 @@
 # Regulatorno izvještavanje u Registru povezanih lica
 
-Status za Finansije, Risk i vlasnike izvora podataka · 10.12.2026.
+Status za Finansije, Risk i vlasnike izvora podataka · 11.12.2026.
 
 ## Šta je trenutno napravljeno
 
-U Registru su implementirani dnevni i interni mjesečni Excel po licu i partiji te zaseban mjesečni FBA Excel s jednim redom po licu. Dnevni obračun koristi DataHub presjek iz analstanja i mapiranje konta, interni mjesečni koristi FinRep arhivu za kraj mjeseca, a FBA kombinuje FinRep izloženost, podatke o povezanim licima iz Registra i DPD iz izvora kašnjenja. Interni formati koriste raspored i obračunske kolone V2 mapiranja, uključujući bilans, vanbilans, ispravke vrijednosti, bruto i neto iznose, te zasebno prikazan WCV. Implementirani su izbor dostupnih mjeseci, provjere dozvola, poruke za nekompletan ili nedostupan izvor, arhiviranje obračuna s datumom, izvorom i autorom, ponovni download iz sačuvanog presjeka te zaseban izvoz pravnih lica s limitima. Poslovna potvrda iznosa i kompletnosti na stvarnim presjecima i dalje je otvorena.
+U Registru su implementirani dnevni i interni mjesečni Excel po licu i partiji te zaseban mjesečni FBA Excel s jednim redom po licu. Dnevni obračun koristi DataHub presjek iz analstanja i mapiranje konta, interni mjesečni koristi FinRep arhivu za kraj mjeseca, a FBA kombinuje FinRep izloženost, podatke o povezanim licima iz Registra i DPD iz izvora kašnjenja. Interni formati koriste raspored i obračunske kolone V2 mapiranja, uključujući bilans, vanbilans, ispravke vrijednosti, bruto i neto iznose. Šifre za iznose čitaju se iz FinRep kataloga za Registar. WCV je privremeno izostavljen. Implementirani su izbor dostupnih mjeseci, provjere dozvola, poruke za nekompletan ili nedostupan izvor, arhiviranje obračuna s datumom, izvorom i autorom, ponovni download iz sačuvanog presjeka te zaseban izvoz pravnih lica s limitima. Poslovna potvrda iznosa i kompletnosti na stvarnim presjecima i dalje je otvorena.
 
 ## Šta još treba potvrditi ili riješiti
 
@@ -15,7 +15,7 @@ Zahtjev za pristup je poslan. Potrebno je potvrditi da račun pod kojim se backe
 | Korak | Potreban pristup za čitanje |
 | --- | --- |
 | Dnevni datum i iznosi | `glava.dbo.RBBH_Kalendar`, `glava.dbo.analstanja`, `glava.dbo.kontplan` |
-| WCV za interni dnevni i mjesečni | `glava.dbo.alokacijaKolaterala_M` |
+| FinRep šifrarnici i bilansi | `FinRep_db.Dimensions.FiltersCatalog`, `DimensionFilters`, `FinRep_db.Core.Bilans_Stanja_Dnevni` i `Bilans_Stanja_Mjesecni` |
 | Odabir mjeseca i mjesečni iznosi | Vidljivost i čitanje relevantnih tabela FinRep arhive, npr. `FinRep_db.MonthlyHistory.Bilans_Stanja_Mjesecni_20260930` |
 | FBA kašnjenje | `defaults.dbo.KasnjenjaPL_Dnevna` |
 | Referentni obračun | Poslovno potvrđen izlaz za isti period i uzorak te, ako treba razjasniti razliku, odgovarajući dijelovi definicije postojeće procedure |
@@ -26,7 +26,7 @@ U prethodnim logovima pregled mjesečne arhive padao je pri otvaranju konekcije 
 
 ### 2. Dnevni datum i izbor presjeka
 
-Trenutni kod koristi današnji UTC datum kao dan obrade. Ako je taj dan u `RBBH_Kalendar` označen sa `Izvjestavanje = 1`, datum izvještaja je prethodni kalendarski dan. U `analstanja` mora postojati tačno jedno vrijeme presjeka `datumP` za dan obrade. Datum izvještaja zatim određuje koji zapisi Registra važe i do kojeg datuma smijemo tražiti WCV.
+Trenutni kod koristi današnji UTC datum kao dan obrade. Ako je taj dan u `RBBH_Kalendar` označen sa `Izvjestavanje = 1`, datum izvještaja je prethodni kalendarski dan. U `analstanja` mora postojati tačno jedno vrijeme presjeka `datumP` za dan obrade. Datum izvještaja zatim određuje koji zapisi Registra važe.
 
 U dostavljenom primjeru dan obrade je **8.12.2026.**, datum izvještaja **7.12.2026.**, a presjek nosi datum **8.12.2026.** Treba potvrditi koji je očekivani par datuma prvog dana obrade poslije vikenda, praznika ili prekida obrade. Ako za dan postoji više vremena presjeka, treba potvrditi pravilo za izbor objavljenog presjeka. Kod trenutno zaustavlja obračun kad nema presjeka ili kad ima više kandidata.
 
@@ -35,6 +35,8 @@ Naknadna SSMS provjera 10.12.2026. pokazala je `Izvjestavanje = NULL` u kalendar
 [Upit za provjeru kalendara i presjeka](CHECK-DAILY-REPORT-DATES.sql)
 
 ### 3. Dnevno mapiranje i kontrola vanbilansa
+
+Dostavljeni SQL spaja `Finrep_BS` sa `Leaf_Value` za alias `Related Parties Register` i sabira `saldo` po opisu. Aplikacija koristi šifrarnik po komponentama i zadržava razradu po licu i partiji. Zbir cijele banke po opisu nije kontrolni zbir za lica iz Registra. [Provjera](FINREP-REGISTAR-PROVJERA.sql) vraća šifre i kolone oba Core bilansa. Direktno čitanje Core bilansa pripremljeno je i čeka potvrdu kolone izvještajnog datuma, identifikatora i tretmana 720. Do aktiviranja tih postavki vrijedi sljedeći opis izvora.
 
 Dnevni iznos polazi od `dindug - dinpot` iz `analstanja`, spoja na konto i mapiranja na `Finrep_BS`. Grupisanje izlaza je po vrsti lica, finansijskom ključu i partiji. Treba potvrditi da se izbor konta, predznak i uključeni redovi poklapaju s kontrolnim obračunom. Za FinRep poziciju `4010105`, koja ulazi u neiskorištene limite, već postoji dijagnostika za poređenje predznaka i kriterija datuma na uzorcima od 1. do 3.12.2026. Treba evidentirati rezultat poređenja i pravilo koje zatvara razliku.
 
@@ -68,7 +70,7 @@ Treba potvrditi šta se upisuje u C za **nerezidentno pravno lice** i šta se o�
 
 **DPD.** Trenutni FBA kod na kraju mjeseca uzima najveći `Dani` za fizičko lice i najveći `DaniPrag` za pravno lice. Ako cijeli presjek za datum nedostaje, generisanje staje. Ako presjek postoji, a pojedino lice nema vrijednost, M ostaje prazno. Treba potvrditi polje, pravilo maksimuma, datum presjeka i vezu na lice, te očekivani prikaz kad lice nema kašnjenja ili kad vrijednost nedostaje. U kontrolnom uzorku treba obuhvatiti lice s više relevantnih zapisa kašnjenja. [Provjera DPD kandidata](FBA-DPD-USKLADJIVANJE.sql) · [Provjera presjeka](FBA-DPD-PRESJEK.sql)
 
-**WCV.** Interni Excel prikazuje zbir `WCV_Hfx` po klijentu i partiji s posljednjeg dostupnog datuma do datuma izvještaja. Ako presjek za tu partiju nije pronađen, kolona ostaje prazna. Treba potvrditi je li prihvatljiv raniji presjek ili se traži tačan datum. Ako je raniji presjek prihvatljiv, treba potvrditi koliko smije biti star i kako tretirati prazne vrijednosti u pronađenom presjeku. Za poređenje je potreban potvrđen WCV za isti datum, klijenta i partiju. [WCV provjera](WCV-RECONCILIATION.sql)
+**WCV.** Kolona i čitanje kolaterala uklonjeni su do potvrde poslovne definicije, izvora, datuma i pravila obračuna. To ne mijenja formulu izloženosti.
 
 ### 7. Obuhvat registra, nedostajući podaci i historija
 
@@ -87,7 +89,7 @@ Na testu zabilježiti vrijeme konekcije, čitanja izvora, sačuvavanja i preuzim
 ## Šta nam treba od poslovnog tima
 
 1. Potvrda pravila za dnevni datum i presjek na običan radni dan i oko vikenda ili praznika.
-2. Potvrđen kontrolni obračun za jedan zatvoren mjesec, s bilansom, vanbilansom, ispravkama, WCV i DPD tamo gdje pripadaju. Uključiti barem jedno lice s više partija te primjer za `720` i `4010105` ako ih presjek sadrži.
+2. Potvrđen kontrolni obračun za jedan zatvoren mjesec, s bilansom, vanbilansom, ispravkama i DPD tamo gdje pripadaju. Uključiti barem jedno lice s više partija te primjer za `720` i `4010105` ako ih presjek sadrži.
 3. Potvrda sadržaja FBA kolona B, C, E i M za kontrolne primjere, posebno za nerezidente i lica bez vrijednosti kašnjenja.
 4. Odluka o postupanju s izostalim finansijskim redom, nultom izloženošću, historijskim obuhvatom Registra i relevantnim limitom.
 5. Potvrda IT/DataHub tima da račun backenda čita potrebne izvore. Nakon toga zajedno pokrenuti sva tri izvoza i evidentirati razlike i potvrđene rezultate. Prave identifikatore i iznose razmjenjivati u odobrenom internom kanalu.

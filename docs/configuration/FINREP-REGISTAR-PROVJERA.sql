@@ -1,0 +1,24 @@
+-- Pokrenuti na DataHubu. Samo metapodaci i šifrarnik, bez podataka o klijentima.
+SELECT o.name AS tabela, c.name AS kolona, t.name AS tip
+FROM FinRep_db.sys.objects AS o
+JOIN FinRep_db.sys.schemas AS s ON s.schema_id = o.schema_id
+JOIN FinRep_db.sys.columns AS c ON c.object_id = o.object_id
+JOIN FinRep_db.sys.types AS t ON t.user_type_id = c.user_type_id
+WHERE s.name = 'Core' AND o.name IN ('Bilans_Stanja_Dnevni', 'Bilans_Stanja_Mjesecni')
+  AND (c.name IN ('Maticni_broj','Partija','Finrep_BS','FBA_BS','saldo')
+       OR c.name LIKE '%dat%' OR c.name LIKE '%period%' OR c.name LIKE '%dan%'
+       OR t.name IN ('date','datetime','datetime2','smalldatetime','datetimeoffset'))
+ORDER BY o.name, c.column_id;
+
+WITH Mapiranje AS (
+    SELECT DISTINCT d.Filter_Name, TRIM(CONVERT(nvarchar(128), d.Leaf_Value)) AS sifra
+    FROM FinRep_db.Dimensions.DimensionFilters AS d
+    JOIN (SELECT DISTINCT Filter_Name FROM FinRep_db.Dimensions.FiltersCatalog
+          WHERE AliasDescription = 'Related Parties Register') AS f
+      ON f.Filter_Name = d.Filter_Name
+)
+SELECT Filter_Name, STRING_AGG(CONVERT(nvarchar(max), COALESCE(sifra, '<NULL>')), ', ')
+       WITHIN GROUP (ORDER BY sifra) AS sifre
+FROM Mapiranje
+GROUP BY Filter_Name
+ORDER BY Filter_Name;

@@ -10,6 +10,28 @@ namespace RBBH.ConnectedParties.BL.Services;
 public sealed class FinanceMonthlyOptions
 {
     public bool Enabled { get; set; }
+    public bool UseRegisterFilters { get; set; }
+    public Dictionary<string, string> FilterColumns { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public string DailyCoreDateColumn { get; set; } = "";
+    public string MonthlyCoreDateColumn { get; set; } = "";
+    internal bool UseDailyCore => !string.IsNullOrWhiteSpace(DailyCoreDateColumn);
+
+    internal sealed record CorePeriod(string Table, string DatePredicate);
+
+    internal async Task<CorePeriod?> ResolveCoreAsync(SqlConnection connection, bool daily, DateOnly date, CancellationToken ct)
+    {
+        var column = daily ? DailyCoreDateColumn : MonthlyCoreDateColumn;
+        if (string.IsNullOrWhiteSpace(column)) return null;
+        var table = daily ? "[FinRep_db].[Core].[Bilans_Stanja_Dnevni]" : "[FinRep_db].[Core].[Bilans_Stanja_Mjesecni]";
+        var field = SqlFinanceMonthlySource.Identifier(column);
+        var predicate = $"{field} >= @date AND {field} < DATEADD(day, 1, @date)";
+        await using var check = connection.CreateCommand();
+        check.CommandText = $"SELECT TOP (1) 1 FROM {table} WHERE {predicate}";
+        check.Parameters.Add("@date", SqlDbType.Date).Value = date.ToDateTime(TimeOnly.MinValue);
+        if (await check.ExecuteScalarAsync(ct) is int) return new(table, "AND " + predicate);
+        if (daily) throw new BusinessRuleException(503, "finance.incomplete_period");
+        return null; // Past months use their dated archive, never the current balance.
+    }
     public string ConnectionString { get; set; } = "";
     public bool? TrustServerCertificate { get; set; }
     public string ArchiveSchema { get; set; } = "";
@@ -66,11 +88,13 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
 {
     // RBBHDT-427, '30 09 2026 registar maticni brojevi', row 121.
     // K + P - I: financial assets excluding investments, plus other non-financial assets.
-    internal const string BalanceCodes =
-        "'1020100','1020101','1020102','1020108','1020105','1020104','1020106','1020110','1020204'," +
-        "'1010100','1010200','1010202','1010204','1010300','1010400','1030100','1030101'," +
-        "'1010206','1010302','1020200','1020201','1020300','1030200','1020202','1020400','1120100','1120102'";
-    internal const string OffBalanceCodes = "'4010100','4010101','4010102','4010104','4010109','4010103','4010105','4010106'";
+    internal static (string Balance, string OffBalance) ExposureCodes(ReportService.MonthlyMetric[] metrics)
+    {
+        // Include gross financial assets except investments, plus other non-financial assets.
+        var balance = metrics.Take(9).Where(m => m.Header != "Ulaganja_FV").Append(metrics[14]);
+        var offBalance = metrics.Where(m => m.Header is "VB_Potencijalne_obaveze" or "VB_Neiskoristeni_limiti");
+        return (string.Join(",", balance.Select(m => m.Codes)), string.Join(",", offBalance.Select(m => m.Codes)));
+    }
 
     private FinanceMonthlyOptions Settings => options.Value;
     public bool Enabled => Settings.Enabled;
@@ -93,7 +117,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 month.Year >= 2000 && (month.Year < today.Year || (month.Year == today.Year && month.Month < today.Month)))
             .Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
 
-        if (Settings.DiscoverArchive)
+        if (Settings.DiscoverArchive || !string.IsNullOrWhiteSpace(Settings.MonthlyCoreDateColumn))
         {
             var phase = "OpenConnection";
             try
@@ -101,6 +125,23 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 var connectionOptions = Settings.ConnectionOptions();
                 await using var connection = new SqlConnection(connectionOptions.ConnectionString);
                 await connection.OpenAsync(ct);
+                if (!string.IsNullOrWhiteSpace(Settings.MonthlyCoreDateColumn))
+                {
+                    phase = "ReadCorePeriods";
+                    var field = Identifier(Settings.MonthlyCoreDateColumn);
+                    await using var periodsCommand = connection.CreateCommand();
+                    periodsCommand.CommandText = $"""
+                        SELECT DISTINCT CONVERT(char(7), {field}, 126)
+                        FROM FinRep_db.Core.Bilans_Stanja_Mjesecni
+                        WHERE {field} >= '20000101' AND {field} < @today
+                          AND CAST({field} AS date) = EOMONTH({field});
+                        """;
+                    periodsCommand.Parameters.Add("@today", SqlDbType.Date).Value = today.ToDateTime(TimeOnly.MinValue);
+                    await using var result = await periodsCommand.ExecuteReaderAsync(ct);
+                    while (await result.ReadAsync(ct)) periods.Add(result.GetString(0));
+                }
+                if (!Settings.DiscoverArchive)
+                    return periods.OrderByDescending(period => period, StringComparer.Ordinal).ToArray();
                 phase = "ReadArchiveCatalog";
                 var candidates = new List<(string Name, string Period)>();
                 await using var command = connection.CreateCommand();
@@ -177,18 +218,18 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             throw new BusinessRuleException(409, "finance.period_not_configured");
     }
 
-    private string BuildSelect(string table, string key, string[] parameters, bool raw)
+    private string BuildSelect(string table, string key, string[] parameters, bool raw, (string Balance, string OffBalance) codes, string? period)
     {
         var customer = $"LTRIM(RTRIM(CONVERT(nvarchar(50),{key})))";
-        var where = $"WHERE {customer} IN ({string.Join(',', parameters)})";
+        var where = $"WHERE {customer} IN ({string.Join(',', parameters)}) {period}";
         if (!raw)
             return $"SELECT {customer},{Identifier(Settings.BalanceColumn)},{Identifier(Settings.OffBalanceColumn)} FROM {table} {where};";
 
         var amount = $"CONVERT(decimal(38,12),{Identifier(Settings.AmountColumn)})";
         var code = Identifier(Settings.FinrepCodeColumn);
         var fba = Identifier(Settings.FbaCodeColumn);
-        var inBalance = $"{code} IN ({BalanceCodes})";
-        var offBalancePosition = $"{code} IN ({OffBalanceCodes})";
+        var inBalance = $"{code} IN ({codes.Balance})";
+        var offBalancePosition = $"{code} IN ({codes.OffBalance})";
         var classification = $"NULLIF(TRIM(CONVERT(varchar(32), {fba})), '')";
         var inOffBalance = $"{offBalancePosition} AND {classification} <> '720'";
         // SUM ignores nulls. Surface missing amounts or missing classifications on relevant rows.
@@ -208,7 +249,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         if (!Settings.IsConfigured)
             throw new BusinessRuleException(503, "finance.source_not_configured");
         var date = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
-        var table = Identifier(Settings.ResolveMonthlyTable(date)); var key = Identifier(Settings.CustomerKeyColumn);
+        var key = Identifier(Settings.CustomerKeyColumn);
         var raw = !string.IsNullOrWhiteSpace(Settings.AmountColumn);
         if (customers.Count > 20_000 || customers.Any(customer => string.IsNullOrWhiteSpace(customer) || customer.Length > 50 || customer.Any(character => character is < '0' or > '9')))
             throw Unavailable();
@@ -218,13 +259,20 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         {
             var connectionOptions = Settings.ConnectionOptions();
             await using var connection = new SqlConnection(connectionOptions.ConnectionString); await connection.OpenAsync(ct);
-            phase = "CheckMonthlyTable";
-            await EnsureMonthlyTableAsync(connection, table, ct);
+            phase = "ResolveBalancePeriod";
+            var core = raw ? await Settings.ResolveCoreAsync(connection, false, date, ct) : null;
+            var table = core?.Table ?? Identifier(Settings.ResolveMonthlyTable(date));
+            if (core is null) await EnsureMonthlyTableAsync(connection, table, ct);
+            phase = "ReadRegisterFilters";
+            var codes = raw ? ExposureCodes(await ReportService.ReadMetricsAsync(connection, Settings, logger, ct))
+                : (string.Empty, string.Empty);
             foreach (var batch in keys.Chunk(500))
             {
                 await using var command = connection.CreateCommand(); command.CommandTimeout = 15;
                 var names = batch.Select((_, index) => "@customer" + index).ToArray();
-                command.CommandText = BuildSelect(table, key, names, raw);
+                command.CommandText = BuildSelect(table, key, names, raw, codes, core?.DatePredicate);
+                if (core is not null)
+                    command.Parameters.Add("@date", SqlDbType.Date).Value = date.ToDateTime(TimeOnly.MinValue);
                 for (var index = 0; index < batch.Length; index++) command.Parameters.Add(names[index], SqlDbType.NVarChar, 50).Value = batch[index];
                 phase = "ExecuteExposureQuery";
                 await using var reader = await command.ExecuteReaderAsync(ct);
