@@ -609,6 +609,7 @@
     "codes.delete.legal": "Legal entities use this value as a relationship basis. Replace it on those records.",
     "codes.delete.individuals": "Individuals use this value as a relationship or special relationship basis. Replace it on those records.",
     "codes.delete.limits": "Limits use this value in the Limit type field. Replace it on those records.",
+    "codes.delete.system-required": "This value is part of the application's core workflow and cannot be deleted.",
     "codes.delete-help": "The selected value or entire selected code list will be deactivated. The backend rejects deletion of values that are in use.",
     "codes.deleted": "Deletion completed. Inactive values remain in administrative history.",
     "codes.delete-rejected": "Deletion was rejected: this value or a value in the code list is in use. It was not deleted.",

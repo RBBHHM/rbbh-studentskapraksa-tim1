@@ -609,6 +609,7 @@
     "codes.delete.legal": "Pravna lica koriste ovu vrijednost u polju Osnov povezanosti. Zamijenite je na tim zapisima.",
     "codes.delete.individuals": "Fizička lica koriste ovu vrijednost kao osnov povezanosti ili posebnog odnosa. Zamijenite je na tim zapisima.",
     "codes.delete.limits": "Limiti koriste ovu vrijednost u polju Vrsta limita. Zamijenite je na tim zapisima.",
+    "codes.delete.system-required": "Ova vrijednost je dio osnovnog radnog procesa aplikacije i ne može se obrisati.",
     "codes.delete-help": "Odabrana vrijednost ili cijeli odabrani šifrarnik bit će deaktivirani. Backend odbija brisanje vrijednosti koje su u upotrebi.",
     "codes.deleted": "Brisanje je završeno. Neaktivne vrijednosti ostaju u administrativnoj historiji.",
     "codes.delete-rejected": "Brisanje je odbijeno: vrijednost ili neka vrijednost šifrarnika je u upotrebi. Nije obrisana.",

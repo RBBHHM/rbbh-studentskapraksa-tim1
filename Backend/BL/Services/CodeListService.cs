@@ -259,6 +259,12 @@ public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAc
             string.Equals(value.Localization?.LanguageCode, settings.DefaultLanguage.Trim(), StringComparison.OrdinalIgnoreCase))
             return ["codes.delete.default.translation"];
 
+        // A single row of a system-required category (e.g. workflow statuses hardwired
+        // into application logic) can never be safely removed, independent of category.
+        if (await _dbContext.CodeListDefinitions.AsNoTracking().AnyAsync(
+            definition => definition.Name == category && definition.IsSystemRequired, ct))
+            return ["codes.delete.system-required"];
+
         List<string> blockers = [];
         if (category == "OSNOV_POVEZANOSTI" &&
             await _dbContext.LegalEntities.AnyAsync(entity => entity.BasisOfConnection == code, ct))

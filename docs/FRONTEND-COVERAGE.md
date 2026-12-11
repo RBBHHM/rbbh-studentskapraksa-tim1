@@ -54,7 +54,7 @@ Status: VERIFIED (implemented and covered by unit or browser tests), PARTIAL (fr
 | 18 | My profile layout | VERIFIED | Profile spec |
 | 19 | Sidebar active highlight | VERIFIED | `NavMenu` location listener and spec |
 | 19 | Favicon is the Raiffeisen logo | VERIFIED | `App.razor` icon link |
-| 19 | No hardcoded select/checkbox options | VERIFIED | Guard test; two entries remain on a tracked allowlist (Period `Statuses`, Guide `States`) |
+| 19 | No hardcoded select/checkbox options | VERIFIED | Guard test; allowlist is empty — Period `Statuses` and Guide `States` now come from the `UNLOCK_REQUEST_STATUS`/`RECORD_STATUS_LEGEND` code lists. See [HARDCODED-BUSINESS-VALUES-INVENTORY.md](HARDCODED-BUSINESS-VALUES-INVENTORY.md) |
 | 19 | No hardcoded text | VERIFIED | `MarkupContainsNoLiteralVisibleText`, `EveryLiteralResourceKeyExistsInBothCatalogs` |
 | 19-20 | Enter toggles checkboxes | VERIFIED | `app.js` handler |
 | 19-20 | Enter and Space toggle accordions, Tab moves on | VERIFIED | Native `<details>`; `shell-profile-guide.spec` Space/Enter and Tab tests |

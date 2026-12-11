@@ -59,6 +59,9 @@ test("permission-service outage invents no grants or guide sections and explicit
 });
 test("business guide is permission-aware, keyboard accessible and documents approved reporting distinction", async ({ page, request }) => {
   await request.post("/__fixtures/forge-provider-admin", { headers }); await visit(page, "/app/guide"); await expect(page.locator("details")).toHaveCount(admin ? 6 : 5);
+  const legend = page.locator(".guide-legend__item");
+  await expect(legend).toHaveCount(4);
+  for (const label of ["Nacrt", "Verificirano", "Odbijeno", "Neaktivno"]) await expect(legend.filter({ hasText: label })).toHaveCount(1);
   await expect(page.locator("summary").filter({ hasText: "Administracija" })).toHaveCount(admin ? 1 : 0);
   const first = page.locator("details").first(); await expect(first).toHaveAttribute("open", ""); await first.locator("summary").focus(); await page.keyboard.press("Space"); await expect(first).not.toHaveAttribute("open", ""); await page.keyboard.press("Enter"); await expect(first).toHaveAttribute("open", "");
   const reporting = page.locator("details").filter({ hasText: "Generisanje, preuzimanje i kontrola izvještajnog perioda." }); await reporting.locator("summary").click();

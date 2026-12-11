@@ -609,6 +609,7 @@
     "codes.delete.legal": "Juristische Personen verwenden diesen Wert als Beziehungsgrundlage. Ersetzen Sie ihn in diesen Datensätzen.",
     "codes.delete.individuals": "Natürliche Personen verwenden diesen Wert als Grundlage einer Beziehung oder Sonderbeziehung. Ersetzen Sie ihn in diesen Datensätzen.",
     "codes.delete.limits": "Limits verwenden diesen Wert im Feld Limittyp. Ersetzen Sie ihn in diesen Datensätzen.",
+    "codes.delete.system-required": "Dieser Wert ist Teil des Kern-Workflows der Anwendung und kann nicht gelöscht werden.",
     "codes.delete-help": "Der ausgewählte Wert oder das gesamte Schlüsselverzeichnis wird deaktiviert. Das Backend verhindert das Löschen verwendeter Werte.",
     "codes.deleted": "Löschen abgeschlossen. Inaktive Werte bleiben in der Verwaltungshistorie erhalten.",
     "codes.delete-rejected": "Löschen abgelehnt: Dieser Wert oder ein Wert des Schlüsselverzeichnisses wird verwendet. Er wurde nicht gelöscht.",

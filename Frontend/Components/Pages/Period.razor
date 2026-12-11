@@ -5,6 +5,7 @@
 @inject AuthenticationStateProvider AuthenticationState
 @inject IProfileApi Profile
 @inject IPeriodApi Api
+@inject IRelatedPersonsApi References
 
 <PageTitle>@T["period.title"]</PageTitle>
 <HeroBar Title="@T["period.title"]" Description="@T["period.subtitle"]">
@@ -32,7 +33,7 @@ else if (_current is { } current)
         <RbiHeading Level="2" VisualLevel="3">@T["period.requests"]</RbiHeading>
         <div class="registry-field registry-field--status"><label for="period-status">@T["users.status"]</label>
         <RbiSelect TValue="string" Id="period-status" @bind-Value="_status" @bind-Value:after="StatusChangedAsync" Disabled="@(_busy || _refreshing)">
-            <option value="">@T["period.all"]</option>@foreach (var status in Statuses) { <option value="@status">@StatusLabel(status)</option> }
+            <option value="">@T["period.all"]</option>@foreach (var status in _statuses) { <option value="@status.Kod">@StatusLabel(status.Kod)</option> }
         </RbiSelect></div>
     </div>
     @if (_requests.Requests.Count == 0) { <p class="app-visually-hidden" role="status">@T["period.empty"]</p> }
@@ -69,7 +70,7 @@ else if (_current is { } current)
     </RbiDialog>
 }
 @code {
-    private static readonly string[] Statuses = ["PENDING", "NEEDS_INFO", "APPROVED", "REJECTED"];
+    private IReadOnlyList<ReferenceOption> _statuses = [];
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
     public Period() => _token = _lifetime.Token;
@@ -84,7 +85,7 @@ else if (_current is { } current)
     private bool _disposed, _authenticated, _canRead, _canWrite, _busy, _loading = true, _refreshing, _loaded;
     private string? _notice;
     private int TotalPages => Math.Max(1, (int)Math.Ceiling(_requests.Total / (double)Math.Max(1, _requests.PageSize)));
-    private string StatusLabel(string status) => Statuses.Contains(status) ? T["period.status." + status.ToLowerInvariant().Replace('_', '-')] : status;
+    private string StatusLabel(string status) => _statuses.Any(item => item.Kod == status) ? T["period.status." + status.ToLowerInvariant().Replace('_', '-')] : status;
     protected override Task OnInitializedAsync() => LoadAsync();
     private async Task LoadAsync()
     {
@@ -98,8 +99,10 @@ else if (_current is { } current)
             _canWrite = ApplicationAccess.CanManagePeriodLock(profile);
             if (!_canRead) return;
             var current = Api.CurrentAsync(_token);
-            await Task.WhenAll(current, LoadRequestsAsync());
+            var statuses = References.OptionsAsync("UNLOCK_REQUEST_STATUS", _token);
+            await Task.WhenAll(current, LoadRequestsAsync(), statuses);
             _current = await current;
+            _statuses = await statuses;
             _loaded = true;
         }
         catch (RegistryApiException exception) { _error = exception.MessageKey; }
