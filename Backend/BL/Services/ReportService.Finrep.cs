@@ -45,7 +45,7 @@ public partial class ReportService
         {
             logger.LogError("Invalid Related Parties Register catalog. Reason {Reason}, Filter {Filter}, MappedLeaves {Count}, TraceId {TraceId}",
                 reason, filter?.ReplaceLineEndings(" "), assigned.Count, System.Diagnostics.Activity.Current?.TraceId.ToString());
-            return new BusinessRuleException(409, "finance.registry_reconciliation");
+            return new BusinessRuleException(409, "finance.filter_mapping");
         }
         foreach (var group in entries.GroupBy(x => x.Filter, StringComparer.OrdinalIgnoreCase))
         {
@@ -81,7 +81,7 @@ public partial class ReportService
     {
         logger.LogError("FinRep balance has nonzero entries shared by Investments and OtherNon-FinancialAsset. Check 1120101 and 1120103. ReportDate {ReportDate}, TraceId {TraceId}",
             reportDate, System.Diagnostics.Activity.Current?.TraceId.ToString());
-        return new BusinessRuleException(409, "finance.registry_reconciliation");
+        return new BusinessRuleException(409, "finance.overlap");
     }
 
     private static bool IsPendingInvestment(string code, string first, string second) =>

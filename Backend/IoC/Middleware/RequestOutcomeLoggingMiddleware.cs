@@ -42,6 +42,15 @@ public sealed class RequestOutcomeLoggingMiddleware(RequestDelegate next, ILogge
             StatusCodes.Status429TooManyRequests => "request.rate_limited",
             _ => "http." + status
         };
+        if (context.Items["ReportFailureCode"] is string reportCode)
+        {
+            logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning,
+                "Report request rejected. Kind {Kind}. Period {Period}. Status {StatusCode}. FailureCode {FailureCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}. RequestId {RequestId}",
+                context.Items["ReportKind"], context.Items["ReportPeriod"], status, reportCode,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds, Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier,
+                context.TraceIdentifier);
+            return;
+        }
         logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning,
             "API request rejected. Method {RequestMethod}. Route {Route}. Status {StatusCode}. FailureCode {FailureCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}. RequestId {RequestId}. CorrelationId {CorrelationId}",
             context.Request.Method, route, status, code, Stopwatch.GetElapsedTime(started).TotalMilliseconds,

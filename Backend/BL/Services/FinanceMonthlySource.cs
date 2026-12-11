@@ -64,7 +64,7 @@ public sealed class FinanceMonthlyOptions
         var field = SqlFinanceMonthlySource.Identifier(column);
         var dates = await CoreDatesAsync(connection, table, field, ct);
         if (dates.TryGetValue(date, out var raw)) return new(table, $"AND {field} = @coreDate", raw);
-        if (daily) throw new BusinessRuleException(503, "finance.incomplete_period");
+        if (daily) throw new BusinessRuleException(503, "finance.daily_snapshot");
         return null;
     }
 
@@ -302,7 +302,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var balance = Sum(inBalance, $"({inBalance}) AND {amount} IS NULL");
         var offBalance = Sum(inOffBalance,
             $"(({inOffBalance}) AND {amount} IS NULL) OR ({offBalancePosition} AND {classification} IS NULL)");
-        return setup + $"\nSELECT {customer},{balance},{offBalance},COUNT_BIG(CASE WHEN ({overlap}) AND {amount} <> 0 THEN 1 END) " +
+        return setup + $"\nSELECT {customer},{balance},{offBalance},COUNT_BIG(CASE WHEN ({overlap}) AND {amount} <> 0 THEN 1 END), " +
+            $"COUNT_BIG(CASE WHEN ({offBalancePosition}) AND {classification} IS NULL THEN 1 END) " +
             $"FROM {table} {where} GROUP BY {customer} OPTION (RECOMPILE);";
     }
 
@@ -344,8 +345,11 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 {
                     if (raw && reader.GetInt64(3) > 0)
                         throw ReportService.AmbiguousInvestment(logger, date.ToDateTime(TimeOnly.MinValue));
-                    if (reader.IsDBNull(0) || reader.IsDBNull(1) || reader.IsDBNull(2))
-                        throw new BusinessRuleException(503, "finance.incomplete_period");
+                    if (raw && reader.GetInt64(4) > 0)
+                        throw new BusinessRuleException(503, "finance.missing_classification");
+                    if (reader.IsDBNull(0)) throw new BusinessRuleException(503, "finance.invalid_keys");
+                    if (reader.IsDBNull(1) || reader.IsDBNull(2))
+                        throw new BusinessRuleException(503, "finance.missing_amount");
                     var customer = reader.GetString(0).Trim();
                     var row = new FinanceExposure(customer, reader.GetDecimal(1), reader.GetDecimal(2));
                     if (decimal.Round(row.BalanceExposure, 2) != row.BalanceExposure || decimal.Round(row.OffBalanceExposure, 2) != row.OffBalanceExposure)
@@ -354,8 +358,13 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                     if (!rows.TryAdd(customer, row)) throw new BusinessRuleException(409, "finance.ambiguous_customer");
                 }
             }
-            if (keys.Any(customer => !rows.ContainsKey(customer)))
-                throw new BusinessRuleException(503, "finance.incomplete_period");
+            var missing = keys.Count(customer => !rows.ContainsKey(customer));
+            if (missing > 0)
+            {
+                logger.LogWarning("FinRep client match incomplete. Period {Period}, Source {Source}, Requested {Requested}, Missing {Missing}, ElapsedMs {ElapsedMs}, TraceId {TraceId}",
+                    date, table, keys.Length, missing, started.ElapsedMilliseconds, System.Diagnostics.Activity.Current?.TraceId.ToString());
+                throw new BusinessRuleException(503, "finance.missing_clients");
+            }
             return keys.Select(customer => rows[customer]).ToArray();
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)

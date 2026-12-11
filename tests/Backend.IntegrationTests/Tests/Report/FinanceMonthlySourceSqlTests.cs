@@ -92,11 +92,17 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
 
         Assert.Equal(new FinanceExposure("001", 107, 23), rows[0]);
         Assert.Equal(new FinanceExposure("003", 0, 0), rows[1]);
-        Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(
-            () => Source().Read(2026, 9, ["002"], default))).Status);
+        var amount = await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, ["002"], default));
+        Assert.Equal(503, amount.Status);
+        Assert.Equal("finance.missing_amount", amount.Code);
+        Assert.Equal("finance.missing_clients", (await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Source().Read(2026, 9, ["001", "999"], default))).Code);
         foreach (var key in new[] { "004", "005" })
-            Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(
-                () => Source().Read(2026, 9, [key], default))).Status);
+        {
+            var classification = await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, [key], default));
+            Assert.Equal(503, classification.Status);
+            Assert.Equal("finance.missing_classification", classification.Code);
+        }
     }
 
     [SqlServerFact]

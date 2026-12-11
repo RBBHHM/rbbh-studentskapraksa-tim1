@@ -30,13 +30,19 @@ public class ReportController : ControllerBase
         _auditService = auditService;
     }
 
-    private ObjectResult ReportBusinessError(BusinessRuleException error) =>
-        StatusCode(error.Status, new ProblemDetails
+    private ObjectResult ReportBusinessError(BusinessRuleException error, string kind, string period)
+    {
+        HttpContext.Items["ReportFailureCode"] = error.Code;
+        HttpContext.Items["ReportKind"] = kind;
+        HttpContext.Items["ReportPeriod"] = period;
+        return StatusCode(error.Status, new ProblemDetails
         {
             Status = error.Status,
             Title = error.Message,
-            Extensions = { ["code"] = error.Code }
+            Extensions = { ["code"] = error.Code,
+                ["traceId"] = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? HttpContext.TraceIdentifier }
         });
+    }
 
     private string CurrentUser() =>
         RBBH.ConnectedParties.Helpers.AuthenticatedActor.Username(User);
@@ -66,7 +72,7 @@ public class ReportController : ControllerBase
         catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal) ||
                                                   error.Code == "report.no_eligible_clients")
         {
-            return ReportBusinessError(error);
+            return ReportBusinessError(error, "Daily", DateTime.UtcNow.ToString("yyyy-MM-dd"));
         }
     }
 
@@ -106,7 +112,7 @@ public class ReportController : ControllerBase
         }
         catch (BusinessRuleException error) when (error.Code == "finance.source_unavailable")
         {
-            return ReportBusinessError(error);
+            return ReportBusinessError(error, "Periods", "-");
         }
     }
 
@@ -162,7 +168,7 @@ public class ReportController : ControllerBase
         catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal) ||
                                                   error.Code is "report.invalid_period" or "report.no_eligible_clients")
         {
-            return ReportBusinessError(error);
+            return ReportBusinessError(error, format is null ? "Monthly" : "FBA", $"{year:D4}-{month:D2}");
         }
     }
 

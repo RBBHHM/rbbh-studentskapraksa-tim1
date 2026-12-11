@@ -155,6 +155,10 @@ namespace UnitTests.Controllers
             response.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
             var problem = response.Value.Should().BeOfType<ProblemDetails>().Which;
             problem.Extensions["code"].Should().Be("finance.source_not_configured");
+            problem.Extensions.Should().ContainKey("traceId");
+            controller.HttpContext.Items["ReportFailureCode"].Should().Be("finance.source_not_configured");
+            controller.HttpContext.Items["ReportKind"].Should().Be("FBA");
+            controller.HttpContext.Items["ReportPeriod"].Should().Be("2000-01");
         }
 
         [Fact]

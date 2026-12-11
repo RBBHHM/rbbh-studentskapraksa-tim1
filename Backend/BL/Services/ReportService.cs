@@ -346,7 +346,7 @@ public partial class ReportService : IReportService
 
         if (keys.Any(key => key.Customer.Length is 0 or > 50 || key.Customer.Any(ch => ch is < '0' or > '9')) ||
             keys.GroupBy(key => (key.Type, key.Customer)).Any(group => group.Count() > 1))
-            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+            throw new BusinessRuleException(409, "finance.invalid_keys");
         return keys;
     }
 
@@ -499,7 +499,7 @@ public partial class ReportService : IReportService
 
         // The FinRep archive uses one identifier column for both types.
         if ((!daily || settings.UseDailyCore) && keys.GroupBy(key => key.Customer).Any(group => group.Count() > 1))
-            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+            throw new BusinessRuleException(409, "finance.invalid_keys");
 
         var started = System.Diagnostics.Stopwatch.StartNew();
         var parties = new List<MonthlyParty>();
@@ -567,13 +567,14 @@ public partial class ReportService : IReportService
                     {source},
                     PoPartiji AS (
                         SELECT a.Tip, a.Klijent, a.Partija, {selection},
-                            COUNT_BIG(CASE WHEN a.Amount IS NULL OR ({invalid}) THEN 1 END) AS InvalidRows,
+                            COUNT_BIG(CASE WHEN ({invalid}) THEN 1 END) AS InvalidRows,
+                            COUNT_BIG(CASE WHEN a.Amount IS NULL THEN 1 END) AS MissingAmounts,
                             COUNT_BIG(CASE WHEN ({overlap}) AND a.Amount <> 0 THEN 1 END) AS AmbiguousRows
                         FROM Stavke AS a
                         {included}
                         GROUP BY a.Tip, a.Klijent, a.Partija
                     )
-                    SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, p.AmbiguousRows, {outputColumns}
+                    SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, p.AmbiguousRows, p.MissingAmounts, {outputColumns}
                     FROM PoPartiji AS p
                     ORDER BY p.Tip, p.Klijent, p.Partija OPTION (RECOMPILE);
                     """;
@@ -585,12 +586,16 @@ public partial class ReportService : IReportService
                 {
                     if (reader.GetInt64(4) > 0)
                         throw AmbiguousInvestment(_logger, date);
-                    if (reader.IsDBNull(2) || reader.GetInt64(3) > 0)
-                        throw new BusinessRuleException(409, "finance.registry_reconciliation");
+                    if (reader.IsDBNull(2))
+                        throw new BusinessRuleException(409, "finance.missing_party");
+                    if (reader.GetInt64(3) > 0)
+                        throw new BusinessRuleException(409, analytical ? "finance.account_mapping" : "finance.missing_classification");
+                    if (reader.GetInt64(5) > 0)
+                        throw new BusinessRuleException(409, "finance.missing_amount");
 
                     var amounts = new decimal[InternalMonthlyMetrics.Length];
                     for (var i = 0; i < directMetrics.Length; i++)
-                        amounts[directMetrics[i].Index] = reader.GetDecimal(5 + i);
+                        amounts[directMetrics[i].Index] = reader.GetDecimal(6 + i);
                     CalculateMonthlyTotals(amounts);
 
                     if (amounts.Any(value => decimal.Round(value, 2) != value))
@@ -621,7 +626,7 @@ public partial class ReportService : IReportService
         {
             _logger.LogWarning("Report has no matching mapped financial rows. Daily {Daily}, ReportDate {ReportDate}, RegistryClients {RegistryClients}",
                 daily, date, keys.Length);
-            throw new BusinessRuleException(503, "finance.incomplete_period");
+            throw new BusinessRuleException(503, "finance.no_balances");
         }
         return new MonthlyPartySnapshot(date, keys.Length, parties, table);
     }

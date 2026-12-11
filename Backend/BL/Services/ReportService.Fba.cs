@@ -46,7 +46,7 @@ public partial class ReportService
         var financeRows = await finance.Read(year, month, financeKeys, Cancellation);
         var exposures = financeRows.ToDictionary(row => row.CustomerKey, StringComparer.Ordinal);
         if (financeKeys.Any(key => !exposures.ContainsKey(key)))
-            throw new BusinessRuleException(503, "finance.incomplete_period");
+            throw new BusinessRuleException(503, "finance.missing_clients");
         var dpd = await ReadFbaMonthlyDpdAsync(settings, date, register);
 
         var codebook = await _context.CodeLists.IgnoreQueryFilters().AsNoTracking()
@@ -127,7 +127,7 @@ public partial class ReportService
                 || (!row.IsResident && string.IsNullOrWhiteSpace(row.FbaId))
                 || ((row.IsResident || row.Type == "PL") && string.IsNullOrWhiteSpace(row.Identifier))) ||
             rows.GroupBy(row => row.FinanceKey, StringComparer.Ordinal).Any(group => group.Count() > 1))
-            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+            throw new BusinessRuleException(409, "finance.fba_identifiers");
 
         return rows;
     }
@@ -181,7 +181,7 @@ public partial class ReportService
                     """;
                 check.Parameters.Add("@date", SqlDbType.Date).Value = date;
                 if ((await check.ExecuteScalarAsync(Cancellation)) is not 1)
-                    throw new BusinessRuleException(503, "finance.incomplete_period");
+                    throw new BusinessRuleException(503, "finance.missing_dpd");
             }
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException)

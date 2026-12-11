@@ -362,6 +362,18 @@ else
         "finance.incomplete_period" => "reports.finance-incomplete",
         "finance.registry_reconciliation" => "reports.reconciliation-required",
         "report.no_eligible_clients" => "reports.no-eligible-clients",
+        "finance.missing_party" or
+        "finance.missing_amount" or
+        "finance.missing_classification" or
+        "finance.missing_clients" or
+        "finance.missing_dpd" or
+        "finance.daily_snapshot" or
+        "finance.overlap" or
+        "finance.filter_mapping" or
+        "finance.account_mapping" or
+        "finance.no_balances" or
+        "finance.invalid_keys" or
+        "finance.fba_identifiers" or
         "finance.ambiguous_customer" or "finance.capital_missing" or "report.invalid_period"
             or "report.amount_out_of_range" or "report.resource_limit" => "errors." + exception.Code.Replace('_', '.'),
         _ when exception.StatusCode is null || (int)exception.StatusCode >= 500 => "reports.generation-unknown",
