@@ -85,7 +85,7 @@ public sealed class LegalEntitiesApi(IRbiApiFileTransport transport) : ILegalEnt
     }
     public async Task<BankCustomerPage> CustomersAsync(string search = "", CancellationToken token = default)
     {
-        var result = Value(await transport.GetAsync<BankCustomerPage>($"api/bank-reference/customers?search={Uri.EscapeDataString(search.Trim())}&page=1&pageSize=20", token), token);
+        var result = Value(await transport.GetAsync<BankCustomerPage>($"api/bank-reference/customers?search={Uri.EscapeDataString(search.Trim())}&page=1&pageSize=20&suggestions=true", token), token);
         return result.Items is null ? throw new RegistryApiException() : result;
     }
     private static T Value<T>(RbiApiResult<T> result, CancellationToken token)

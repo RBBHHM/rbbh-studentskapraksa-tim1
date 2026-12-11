@@ -155,27 +155,22 @@ public partial class ReportService
                 if ((await check.ExecuteScalarAsync(Cancellation)) is not 1)
                     throw new BusinessRuleException(503, "finance.incomplete_period");
             }
-            foreach (var batch in register.Chunk(500))
             {
                 await using var command = connection.CreateCommand();
                 command.CommandTimeout = 30;
-                var values = new string[batch.Length];
-                for (var i = 0; i < batch.Length; i++)
-                {
-                    var parameter = $"@customer{i}";
-                    values[i] = $"('{batch[i].Type}', {parameter})";
-                    command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = batch[i].FinanceKey!;
-                }
+                command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value =
+                    System.Text.Json.JsonSerializer.Serialize(register.Select(item => new { item.Type, item.FinanceKey }));
                 command.Parameters.Add("@date", SqlDbType.Date).Value = date;
-                command.CommandText = $"""
+                command.CommandText = """
                     WITH Registar AS (
-                        SELECT Vrsta, Klijent FROM (VALUES {string.Join(", ", values)}) AS v(Vrsta, Klijent)
+                        SELECT Vrsta, Klijent FROM OPENJSON(@customers)
+                        WITH (Vrsta varchar(2) '$.Type', Klijent varchar(50) '$.FinanceKey')
                     )
                     SELECT r.Klijent, MAX(CASE WHEN r.Vrsta = 'FL' THEN d.Dani ELSE d.DaniPrag END)
                     FROM Registar AS r
                     LEFT JOIN defaults.dbo.KasnjenjaPL_Dnevna AS d
                       ON d.Matbroj = r.Klijent AND d.Datum >= @date AND d.Datum < DATEADD(day, 1, @date)
-                    GROUP BY r.Klijent;
+                    GROUP BY r.Klijent OPTION (RECOMPILE);
                     """;
                 await using var reader = await command.ExecuteReaderAsync(Cancellation);
                 while (await reader.ReadAsync(Cancellation))

@@ -112,5 +112,19 @@ public sealed class BankReferenceSqlTests : IAsyncLifetime
         var error = await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Customers(null, 1, 20, default)); Assert.Equal(503, error.Status); Assert.DoesNotContain(_options.ServerName, error.Message);
         _options.Enabled = false; Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Groups(null, 1, 20, default))).Status);
     }
+    [SqlServerFact]
+    public async Task SuggestionsPrioritizeExactKeysRespectLiteralWildcardsAndLimitResults()
+    {
+        await _db.Database.ExecuteSqlRawAsync("INSERT FixtureCustomers VALUES ('1111111111111','1001',N'Earlier 001')");
+        var source = Source();
+        var page = await source.SuggestCustomers("001", 1, default);
+        Assert.Equal("001", Assert.Single(page.Items).Matbroj);
+        Assert.Equal("002", Assert.Single((await source.SuggestCustomers("%", 20, default)).Items).Matbroj);
+        Assert.Equal(2, (await source.Customers("001", 1, 1, default)).Total);
+        var groups = await source.Groups(null, 1, 2, default);
+        Assert.Equal(3, groups.Total);
+        Assert.Equal(2, groups.Items.Count);
+    }
+
     public async Task DisposeAsync() { if (_db is not null) { await _db.Database.EnsureDeletedAsync(); await _db.DisposeAsync(); } }
 }

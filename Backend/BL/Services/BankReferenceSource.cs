@@ -14,6 +14,8 @@ public interface IBankReferenceSource
 {
     bool IsConfigured { get; }
     Task<ReferencePage<BankCustomer>> Customers(string? search, int page, int pageSize, CancellationToken ct);
+    Task<ReferencePage<BankCustomer>> SuggestCustomers(string term, int take, CancellationToken ct) =>
+        Customers(term, 1, take, ct);
     Task<BankCustomer?> Customer(string identifier, bool byMatbroj, CancellationToken ct);
     Task<ReferencePage<BankGroup>> Groups(string? search, int page, int pageSize, CancellationToken ct);
     Task<BankGroup?> Group(string number, CancellationToken ct);
@@ -43,7 +45,7 @@ public sealed class SqlBankReferenceSource(IOptions<BankReferenceOptions> option
     }
     private static BusinessRuleException Unavailable() => new(503, "bank_reference.unavailable");
     private async Task<ReferencePage<T>> Read<T>(string table, string[] columns, string? search, int page, int size,
-        int? exactColumn, Func<SqlDataReader, T> map, CancellationToken ct, bool distinctResults = false)
+        int? exactColumn, Func<SqlDataReader, T> map, CancellationToken ct, bool distinctResults = false, bool suggestions = false)
     {
         if (!IsConfigured) throw Unavailable();
         if (search?.Length > 100) throw new BusinessRuleException(400, "bank_reference.invalid_search");
@@ -68,10 +70,25 @@ public sealed class SqlBankReferenceSource(IOptions<BankReferenceOptions> option
             phase = "ReadReferenceSource";
             await using var command = connection.CreateCommand(); command.CommandTimeout = 10;
             var projection = string.Join(',', normalized);
+            var firstGroupPage = distinctResults && exactColumn is null && page == 1;
             if (exactColumn.HasValue)
             {
                 // Matching rows are ambiguous only when their mapped values differ.
                 command.CommandText = $"SELECT DISTINCT TOP (2) {projection} FROM {source} WHERE {predicate};";
+            }
+            else if (suggestions)
+            {
+                // The form needs only a bounded list. Never run a second scan for a total.
+                command.CommandText = $"""
+                    SELECT TOP (@take) {projection}
+                    FROM {source} WHERE {predicate}
+                    ORDER BY CASE WHEN {projected[0]} = @id OR {projected[1]} = @id THEN 0
+                                  WHEN {projected[2]} COLLATE Latin1_General_100_CI_AS LIKE @prefix ESCAPE '~' THEN 1
+                                  ELSE 2 END, {projection};
+                    """;
+                command.Parameters.Add("@take", SqlDbType.Int).Value = size;
+                command.Parameters.Add("@id", SqlDbType.NVarChar, 100).Value = search!.Trim();
+                command.Parameters.Add("@prefix", SqlDbType.NVarChar, 500).Value = term[1..];
             }
             else
             {
@@ -79,7 +96,9 @@ public sealed class SqlBankReferenceSource(IOptions<BankReferenceOptions> option
                 {
                     // The group source contains one row per member. Page the unique number/name pairs.
                     var groups = $"SELECT DISTINCT {normalized[0]} AS GroupNumber, {normalized[1]} AS GroupName FROM {source} WHERE {predicate}";
-                    command.CommandText = $"SELECT COUNT(*) FROM ({groups}) AS distinctGcc; SELECT GroupNumber, GroupName FROM ({groups}) AS distinctGcc ORDER BY GroupNumber, GroupName OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY;";
+                    command.CommandText = firstGroupPage
+                        ? $"SELECT TOP (@take) GroupNumber, GroupName, COUNT(*) OVER () FROM ({groups}) AS distinctGcc ORDER BY GroupNumber, GroupName;"
+                        : $"SELECT COUNT(*) FROM ({groups}) AS distinctGcc; SELECT GroupNumber, GroupName FROM ({groups}) AS distinctGcc ORDER BY GroupNumber, GroupName OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY;";
                 }
                 else
                 {
@@ -91,14 +110,18 @@ public sealed class SqlBankReferenceSource(IOptions<BankReferenceOptions> option
             command.Parameters.Add("@term", SqlDbType.NVarChar, 500).Value = term;
             await using var reader = await command.ExecuteReaderAsync(ct);
             int? total = null;
-            if (!exactColumn.HasValue)
+            if (!exactColumn.HasValue && !suggestions && !firstGroupPage)
             {
                 await reader.ReadAsync(ct);
                 total = reader.GetInt32(0);
                 await reader.NextResultAsync(ct);
             }
             var rows = new List<T>();
-            while (await reader.ReadAsync(ct)) rows.Add(map(reader));
+            while (await reader.ReadAsync(ct))
+            {
+                if (firstGroupPage) total ??= reader.GetInt32(2);
+                rows.Add(map(reader));
+            }
             return new(rows, total ?? rows.Count, page, size);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested && exactColumn is null)
@@ -115,15 +138,18 @@ public sealed class SqlBankReferenceSource(IOptions<BankReferenceOptions> option
         }
     }
     private static string Text(SqlDataReader reader, int index) => reader.IsDBNull(index) ? "" : reader.GetString(index).Trim();
-    private Task<ReferencePage<BankCustomer>> ReadCustomers(string? search, int page, int pageSize, int? exactColumn, CancellationToken ct)
+    private Task<ReferencePage<BankCustomer>> ReadCustomers(string? search, int page, int pageSize, int? exactColumn, CancellationToken ct, bool suggestions = false)
     {
         var mapping = Settings.Customers;
         return Read(mapping.Table, [mapping.Columns.TaxNumber, mapping.Columns.RegistrationNumber, mapping.Columns.Name],
-            search, page, pageSize, exactColumn, reader => new BankCustomer(Text(reader, 0), Text(reader, 1), Text(reader, 2)), ct);
+            search, page, pageSize, exactColumn, reader => new BankCustomer(Text(reader, 0), Text(reader, 1), Text(reader, 2)), ct, suggestions: suggestions);
     }
 
     public Task<ReferencePage<BankCustomer>> Customers(string? search, int page, int pageSize, CancellationToken ct) =>
         ReadCustomers(search, page, pageSize, null, ct);
+
+    public Task<ReferencePage<BankCustomer>> SuggestCustomers(string term, int take, CancellationToken ct) =>
+        ReadCustomers(term, 1, take, null, ct, suggestions: true);
 
     public async Task<BankCustomer?> Customer(string identifier, bool byMatbroj, CancellationToken ct) =>
         SingleMatch(await ReadCustomers(identifier, 1, 2, byMatbroj ? 1 : 0, ct));

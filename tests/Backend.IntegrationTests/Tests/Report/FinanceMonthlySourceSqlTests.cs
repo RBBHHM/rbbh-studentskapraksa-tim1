@@ -127,5 +127,31 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         _options.CustomerKeyColumn = "Party"; _options.MonthlyTables["2026-09"] = "FinanceFixture; DROP TABLE FinanceFixture";
         Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, new[] { "001" }, default))).Status);
     }
+    [SqlServerFact]
+    public async Task IndexedKeysKeepPaddingLeadingZerosAndPersonTypesSeparate()
+    {
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.Parameters.Add("@customers", System.Data.SqlDbType.NVarChar, -1).Value =
+            """[{"Type":"PL","Customer":"001"},{"Type":"FL","Customer":"1"}]""";
+        command.CommandText = """
+            CREATE TABLE #Balances (Maticni_broj varchar(50), Saldo int);
+            INSERT #Balances VALUES ('001',1), ('  001 ',2), ('1',4), ('01',8), (NULL,16);
+            """ + "\n" + SqlFinanceMonthlySource.ClientKeysSql("#Balances", "[Maticni_broj]", true) + "\n" + """
+            SELECT c.Tip, SUM(b.Saldo) FROM #Balances b
+            JOIN #ReportClients c ON b.Maticni_broj = c.LookupKey
+            GROUP BY c.Tip ORDER BY c.Tip;
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("FL", reader.GetString(0));
+        Assert.Equal(4, reader.GetInt32(1));
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("PL", reader.GetString(0));
+        Assert.Equal(3, reader.GetInt32(1));
+        Assert.False(await reader.ReadAsync());
+    }
+
     public async Task DisposeAsync() { if (_db is not null) { await _db.Database.EnsureDeletedAsync(); await _db.DisposeAsync(); } }
 }

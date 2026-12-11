@@ -319,6 +319,8 @@
     "reports.source-disabled": "Finansijski izvor za ovaj izvještaj nije uključen ili podešen. Obratite se administratoru aplikacije.",
     "reports.period-missing": "FinRep presjek za odabrani mjesec više nije dostupan. Osvježite listu perioda i odaberite dostupan mjesec.",
     "reports.finance-unreachable": "Bankovni izvor trenutno nije moguće pročitati. Pokušajte ponovo. Ako se poruka ponovi, javite se podršci.",
+    "reports.calendar-closed": "Danas prema kalendaru Banke nije predviđena dnevna obrada. Izvještaj nije sačuvan.",
+    "reports.finance-timeout": "Isteklo je vrijeme za čitanje finansijskih podataka. Izvještaj nije sačuvan. Podršci navedite period i vrijeme pokušaja.",
     "reports.finance-incomplete": "Za ovaj period nedostaje finansijski presjek ili dio obaveznih podataka. Izvještaj nije sačuvan.",
     "reports.reconciliation-required": "Presjek ili podaci registra zahtijevaju usklađivanje. Obratite se podršci i navedite vrstu izvještaja i period.",
     "reports.no-eligible-clients": "Za ovaj period nema aktivnih, verifikovanih lica koja ulaze u izvještaj.",

@@ -59,7 +59,7 @@
         var token = _typing.Token; var term = _query.Trim(); _searching = true;
         try
         {
-            if (term.Length > 0) await Task.Delay(250, token);
+            if (term.Length > 0) await Task.Delay(180, token);
             var page = await Api.GccAsync(term, token);
             token.ThrowIfCancellationRequested();
             _results = page.Items; _unavailable = false; _active = -1;

@@ -96,7 +96,7 @@ else
         _searching = true;
         try
         {
-            if (term.Length > 0) await Task.Delay(250, token);
+            if (term.Length > 0) await Task.Delay(180, token);
             var found = await Api.SearchEntitiesAsync(term, token);
             token.ThrowIfCancellationRequested();
             _results = found; _active = -1;

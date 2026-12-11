@@ -319,6 +319,8 @@
     "reports.source-disabled": "Die Finanzdatenquelle für diesen Bericht ist deaktiviert oder nicht eingerichtet. Wenden Sie sich an die Anwendungsadministration.",
     "reports.period-missing": "Der gewählte FinRep-Datenstand ist nicht mehr verfügbar. Aktualisieren Sie die Liste und wählen Sie einen verfügbaren Monat.",
     "reports.finance-unreachable": "Die Bankdatenquelle konnte nicht gelesen werden. Versuchen Sie es erneut oder wenden Sie sich an den Support.",
+    "reports.calendar-closed": "Laut Bankkalender ist für heute keine Tagesverarbeitung vorgesehen. Es wurde kein Bericht gespeichert.",
+    "reports.finance-timeout": "Zeitüberschreitung beim Lesen der Finanzdaten. Es wurde kein Bericht gespeichert. Bitte melden Sie dem Support den Berichtszeitraum und die Uhrzeit des Versuchs.",
     "reports.finance-incomplete": "Für diesen Zeitraum fehlen der Finanzdatenstand oder Pflichtdaten. Der Bericht wurde nicht gespeichert.",
     "reports.reconciliation-required": "Der Datenstand oder die Registerdaten müssen abgestimmt werden. Nennen Sie dem Support die Berichtsart und den Zeitraum.",
     "reports.no-eligible-clients": "Für diesen Zeitraum gibt es keine aktiven, verifizierten Personen, die in den Bericht aufgenommen werden können.",

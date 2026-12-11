@@ -35,7 +35,6 @@
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _lifetimeToken;
     public BankCustomerPicker() => _lifetimeToken = _lifetime.Token;
-    private readonly SemaphoreSlim _lookup = new(1);
     private CancellationTokenSource? _typing;
     private IReadOnlyList<BankCustomerOption> _results = [];
     private bool _open, _searching, _unavailable;
@@ -62,15 +61,10 @@
         {
             await ValueChanged.InvokeAsync(value);
             if (query.Length < 2) return;
-            await Task.Delay(250, token);
-            await _lookup.WaitAsync(token);
-            try
-            {
-                token.ThrowIfCancellationRequested();
-                var result = await Api.CustomersAsync(query, token);
-                if (!token.IsCancellationRequested) _results = result.Items;
-            }
-            finally { _lookup.Release(); }
+            await Task.Delay(180, token);
+            var result = await Api.CustomersAsync(query, token);
+            if (!token.IsCancellationRequested && ReferenceEquals(_typing, request))
+                _results = result.Items;
         }
         catch (RegistryApiException exception)
         {

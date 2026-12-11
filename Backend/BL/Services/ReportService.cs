@@ -313,8 +313,7 @@ public partial class ReportService : IReportService
             command.Parameters.Add("@today", SqlDbType.Date).Value = today;
             // Eligibility belongs to the processing day. The report describes the previous day.
             if (await command.ExecuteScalarAsync(Cancellation) is int) return today.AddDays(-1);
-            _logger.LogWarning("Daily reporting calendar has no eligible processing day for {ProcessingDay}", today);
-            throw new BusinessRuleException(503, "finance.incomplete_period");
+            throw new BusinessRuleException(409, "finance.calendar_closed");
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
         {
@@ -502,6 +501,7 @@ public partial class ReportService : IReportService
         if ((!daily || settings.UseDailyCore) && keys.GroupBy(key => key.Customer).Any(group => group.Count() > 1))
             throw new BusinessRuleException(409, "finance.registry_reconciliation");
 
+        var started = System.Diagnostics.Stopwatch.StartNew();
         var parties = new List<MonthlyParty>();
         var names = keys.ToDictionary(key => (key.Type, key.Customer), key => key.Name);
 
@@ -548,7 +548,7 @@ public partial class ReportService : IReportService
                             a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
                             TRY_CONVERT(decimal(38,12), a.saldo) AS Amount
                         FROM {table} AS a
-                        JOIN Klijenti AS c ON TRIM(CONVERT(varchar(50), a.Maticni_broj)) = c.Klijent
+                        JOIN #ReportClients AS c ON a.Maticni_broj = c.LookupKey
                         WHERE a.Finrep_BS IN ({allCodes}) {core?.DatePredicate}
                     )
                     """;
@@ -556,13 +556,14 @@ public partial class ReportService : IReportService
                     : $"a.Finrep_BS IN ({vbCodes}) AND a.FBA_BS IS NULL";
                 var included = analytical ? "" : $"WHERE a.Finrep_BS NOT IN ({vbCodes}) OR a.FBA_BS <> '720' OR a.FBA_BS IS NULL";
 
-                command.CommandText = $"""
-                    SET NOCOUNT ON;
-
+                var prepare = analytical ? """
                     WITH Klijenti AS (
                         SELECT Tip, Klijent FROM OPENJSON(@customers)
                         WITH (Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer')
                     ),
+                    """ : SqlFinanceMonthlySource.ClientKeysSql(table!, "[Maticni_broj]", true) + "\nWITH";
+                command.CommandText = $"""
+                    {prepare}
                     {source},
                     PoPartiji AS (
                         SELECT a.Tip, a.Klijent, a.Partija, {selection},
@@ -574,7 +575,7 @@ public partial class ReportService : IReportService
                     )
                     SELECT TOP ({rowLimit}) p.Tip, p.Klijent, p.Partija, p.InvalidRows, p.AmbiguousRows, {outputColumns}
                     FROM PoPartiji AS p
-                    ORDER BY p.Tip, p.Klijent, p.Partija;
+                    ORDER BY p.Tip, p.Klijent, p.Partija OPTION (RECOMPILE);
                     """;
 
                 phase = "ExecuteFinanceQuery";
@@ -608,9 +609,12 @@ public partial class ReportService : IReportService
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
-            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}, ReportDate {ReportDate}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}",
-                daily, date, phase, error.GetType().Name, (error as SqlException)?.Number);
-            throw new BusinessRuleException(503, "finance.source_unavailable");
+            var sql = error as SqlException;
+            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}, ReportDate {ReportDate}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}, Clients {Clients}, RowsRead {RowsRead}, ElapsedMs {ElapsedMs}, SqlConnectionId {SqlConnectionId}, TraceId {TraceId}",
+                daily, date, phase, error.GetType().Name, sql?.Number, keys.Length, parties.Count, started.ElapsedMilliseconds,
+                sql?.ClientConnectionId, System.Diagnostics.Activity.Current?.TraceId.ToString());
+            throw new BusinessRuleException(503, sql?.Number == -2 && phase is ("ExecuteFinanceQuery" or "ReadFinanceRows")
+                ? "finance.query_timeout" : "finance.source_unavailable");
         }
 
         if (parties.Count == 0)

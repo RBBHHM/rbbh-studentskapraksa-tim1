@@ -10,7 +10,7 @@ namespace RBBH.ConnectedParties.API.Controllers;
 public sealed class BankReferenceController(IBankReferenceSource source) : ControllerBase
 {
     [HttpGet("customers")]
-    public async Task<ActionResult<ReferencePage<BankCustomer>>> Customers(CancellationToken ct, string? search = null, int page = 1, int pageSize = 20)
+    public async Task<ActionResult<ReferencePage<BankCustomer>>> Customers(CancellationToken ct, string? search = null, int page = 1, int pageSize = 20, bool suggestions = false)
     {
         var term = search?.Trim() ?? "";
         if (term.Length == 0)
@@ -20,7 +20,9 @@ public sealed class BankReferenceController(IBankReferenceSource source) : Contr
                 extensions: new Dictionary<string, object?> { ["code"] = "bank_reference.unavailable" });
         try
         {
-            return Ok(await source.Customers(term, page, pageSize, ct));
+            return Ok(suggestions
+                ? await source.SuggestCustomers(term, Math.Clamp(pageSize, 1, 20), ct)
+                : await source.Customers(term, page, pageSize, ct));
         }
         catch (BusinessRuleException exception)
         {

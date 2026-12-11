@@ -248,6 +248,33 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             throw new BusinessRuleException(409, "finance.period_not_configured");
     }
 
+    // The FinRep source stores client numbers as varchar. Keep the indexed column
+    // untouched. Expand leading blanks on the small registry side only. SQL Server
+    // already ignores trailing spaces for equality. Inherit the source collation.
+    internal static string ClientKeysSql(string table, string key, bool typed)
+    {
+        var fields = typed
+            ? "Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer'"
+            : "Klijent varchar(50) '$'";
+        var type = typed ? "Tip" : "CAST('' AS varchar(2))";
+        return $"""
+            SET NOCOUNT ON;
+            SELECT TOP (0) CONVERT(varchar(50), a.{key}) AS LookupKey,
+                CAST('' AS varchar(50)) AS Klijent, CAST('' AS varchar(2)) AS Tip
+            INTO #ReportClients FROM {table} AS a;
+
+            WITH Digits(n) AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) d(n)),
+            Padding(n) AS (
+                SELECT d.n + tens.n FROM Digits d CROSS JOIN (VALUES (0),(10),(20),(30),(40)) tens(n)
+            )
+            INSERT INTO #ReportClients (LookupKey, Klijent, Tip)
+            SELECT REPLICATE(' ', p.n) + Klijent, Klijent, {type}
+            FROM OPENJSON(@customers) WITH ({fields}) AS j
+            JOIN Padding AS p ON p.n <= 50 - DATALENGTH(j.Klijent);
+            CREATE UNIQUE CLUSTERED INDEX IX_ReportClients ON #ReportClients (LookupKey);
+            """;
+    }
+
     private string BuildSelect(string table, string key, bool raw, (string Balance, string OffBalance) codes, string? period, string overlap)
     {
         var customer = $"LTRIM(RTRIM(CONVERT(nvarchar(50),{key})))";
@@ -255,6 +282,13 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         if (!raw)
             return $"SELECT {customer},{Identifier(Settings.BalanceColumn)},{Identifier(Settings.OffBalanceColumn)} FROM {table} {where};";
 
+        var indexed = key.Equals("[Maticni_broj]", StringComparison.OrdinalIgnoreCase);
+        var setup = indexed ? ClientKeysSql(table, key, false) : "";
+        if (indexed)
+        {
+            customer = "c.Klijent";
+            where = $"AS a INNER JOIN #ReportClients AS c ON a.{key} = c.LookupKey WHERE 1=1 {period}";
+        }
         var amount = $"CONVERT(decimal(38,12),{Identifier(Settings.AmountColumn)})";
         var code = Identifier(Settings.FinrepCodeColumn);
         var fba = Identifier(Settings.FbaCodeColumn);
@@ -269,8 +303,8 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var balance = Sum(inBalance, $"({inBalance}) AND {amount} IS NULL");
         var offBalance = Sum(inOffBalance,
             $"(({inOffBalance}) AND {amount} IS NULL) OR ({offBalancePosition} AND {classification} IS NULL)");
-        return $"SELECT {customer},{balance},{offBalance},COUNT_BIG(CASE WHEN ({overlap}) AND {amount} <> 0 THEN 1 END) " +
-            $"FROM {table} {where} GROUP BY {customer};";
+        return setup + $"\nSELECT {customer},{balance},{offBalance},COUNT_BIG(CASE WHEN ({overlap}) AND {amount} <> 0 THEN 1 END) " +
+            $"FROM {table} {where} GROUP BY {customer} OPTION (RECOMPILE);";
     }
 
     public async Task<IReadOnlyList<FinanceExposure>> Read(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct)
@@ -283,6 +317,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var raw = !string.IsNullOrWhiteSpace(Settings.AmountColumn);
         if (customers.Count > 20_000 || customers.Any(customer => string.IsNullOrWhiteSpace(customer) || customer.Length > 50 || customer.Any(character => character is < '0' or > '9')))
             throw Unavailable();
+        var started = System.Diagnostics.Stopwatch.StartNew();
         var rows = new Dictionary<string, FinanceExposure>(StringComparer.Ordinal); var keys = customers.Distinct(StringComparer.Ordinal).ToArray();
         var phase = "OpenConnection";
         try
@@ -326,8 +361,12 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
-            logger.LogWarning("Finance monthly source unavailable. Year {Year}, Month {Month}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}",
-                year, month, phase, error.GetType().Name, (error as SqlException)?.Number);
+            var sql = error as SqlException;
+            logger.LogWarning("Finance monthly source unavailable. Year {Year}, Month {Month}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}, Clients {Clients}, RowsRead {RowsRead}, ElapsedMs {ElapsedMs}, SqlConnectionId {SqlConnectionId}, TraceId {TraceId}",
+                year, month, phase, error.GetType().Name, sql?.Number, keys.Length, rows.Count, started.ElapsedMilliseconds,
+                sql?.ClientConnectionId, System.Diagnostics.Activity.Current?.TraceId.ToString());
+            if (sql?.Number == -2 && phase is ("ExecuteExposureQuery" or "ReadExposureRows"))
+                throw new BusinessRuleException(503, "finance.query_timeout");
             throw Unavailable();
         }
     }

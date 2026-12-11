@@ -35,7 +35,7 @@ public sealed class BankCustomerApiTests
             };
         });
         var response = await provider.GetRequiredService<ILegalEntitiesApi>().CustomersAsync("A&B");
-        Assert.Equal("/api/bank-reference/customers?search=A%26B&page=1&pageSize=20", query);
+        Assert.Equal("/api/bank-reference/customers?search=A%26B&page=1&pageSize=20&suggestions=true", query);
         var item = Assert.Single(response.Items);
         Assert.Equal("123456", item.Matbroj); Assert.Equal("Bank Fixture", item.Name);
     }

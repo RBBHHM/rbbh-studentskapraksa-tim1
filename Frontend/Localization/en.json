@@ -319,6 +319,8 @@
     "reports.source-disabled": "The financial source for this report is disabled or missing configuration. Contact the application administrator.",
     "reports.period-missing": "The selected FinRep snapshot is no longer available. Refresh the period list and choose an available month.",
     "reports.finance-unreachable": "The bank source could not be read. Try again or contact support if the issue persists.",
+    "reports.calendar-closed": "The bank calendar has no daily run scheduled today. No report was saved.",
+    "reports.finance-timeout": "Reading financial data timed out. No report was saved. Give support the reporting period and the time of your attempt.",
     "reports.finance-incomplete": "The financial snapshot or some required data is missing for this period. The report was not saved.",
     "reports.reconciliation-required": "The snapshot or register data needs reconciliation. Contact support with the report type and period.",
     "reports.no-eligible-clients": "There are no active, verified parties eligible for this report period.",
