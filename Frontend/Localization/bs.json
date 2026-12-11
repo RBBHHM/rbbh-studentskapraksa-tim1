@@ -329,6 +329,7 @@
     "reports.fba-error": "FBA Excel nije generisan",
     "reports.download-error": "Preuzimanje nije uspjelo",
     "reports.saved": "Izvještaj je sačuvan",
+    "reports.partial-coverage": "Obračun obuhvata {0} od {1} lica iz registra. Za ostala lica nema mapiranih stavki u obračunu.",
     "reports.saved-summary": "{0} · {1} · Broj klijenata: {2}",
     "reports.saved-download-help": "Automatsko preuzimanje nije uspjelo. Koristite dugme Preuzmi za sačuvani Excel.",
     "reports.title": "Regulatorno izvještavanje",

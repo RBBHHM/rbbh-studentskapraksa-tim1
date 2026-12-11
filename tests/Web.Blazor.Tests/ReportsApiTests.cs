@@ -68,10 +68,12 @@ public sealed class ReportsApiTests
         await using var provider = Client(request =>
         {
             Assert.Equal(HttpMethod.Post, request.Method); Assert.Equal("/api/reports/monthly/2000/12", request.RequestUri!.AbsolutePath);
-            return Json($"{{\"id\":\"{id}\",\"reportType\":\"MONTHLY\",\"createdBy\":\"backend-author\",\"totalClients\":3,\"totalExposure\":75.5}}");
+            return Json($"{{\"id\":\"{id}\",\"reportType\":\"MONTHLY\",\"createdBy\":\"backend-author\",\"totalClients\":3,\"registryClients\":5,\"totalExposure\":75.5}}");
         });
         var report = await provider.GetRequiredService<IReportsApi>().GenerateMonthlyAsync(2000, 12);
         Assert.Equal(id, report.Id); Assert.Equal("backend-author", report.CreatedBy); Assert.Equal(75.5m, report.TotalExposure);
+        Assert.Equal(3, report.TotalClients);
+        Assert.Equal(5, report.RegistryClients);
     }
     [Theory]
     [InlineData(1999, 1)]

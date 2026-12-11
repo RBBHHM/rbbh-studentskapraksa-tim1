@@ -329,6 +329,7 @@
     "reports.fba-error": "FBA workbook could not be generated",
     "reports.download-error": "Download failed",
     "reports.saved": "Report saved",
+    "reports.partial-coverage": "The calculation covers {0} of {1} registered clients. The other clients have no mapped entries in this calculation.",
     "reports.saved-summary": "{0} · {1} · Clients: {2}",
     "reports.saved-download-help": "The automatic download failed. Select Download to retrieve the saved workbook.",
     "reports.title": "Regulatory reporting",

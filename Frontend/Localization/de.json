@@ -329,6 +329,7 @@
     "reports.fba-error": "FBA-Excel konnte nicht erstellt werden",
     "reports.download-error": "Download fehlgeschlagen",
     "reports.saved": "Bericht gespeichert",
+    "reports.partial-coverage": "Die Berechnung umfasst {0} von {1} registrierten Personen. Für die übrigen Personen liegen keine zugeordneten Positionen vor.",
     "reports.saved-summary": "{0} · {1} · Kunden: {2}",
     "reports.saved-download-help": "Der automatische Download ist fehlgeschlagen. Wählen Sie Herunterladen, um die gespeicherte Excel-Datei abzurufen.",
     "reports.title": "Regulatorische Berichterstattung",

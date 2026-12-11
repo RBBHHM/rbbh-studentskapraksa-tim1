@@ -483,7 +483,9 @@ public partial class ReportService : IReportService
         _context.AuditLogs.Add(Helpers.BusinessAudit.Create("Report", "GENERATE", createdBy, _actor,
             newValues: new { report.ReportType, report.ReportDate, report.DataSource, report.TotalClients, report.TotalExposure }));
         await _context.SaveChangesAsync(Cancellation);
-        return MapReportToDto(report);
+        var result = MapReportToDto(report);
+        result.RegistryClients = monthly.RegistryClients;
+        return result;
     }
 
     private async Task<MonthlyPartySnapshot> ReadInternalFinanceAsync(DateTime date, bool daily)

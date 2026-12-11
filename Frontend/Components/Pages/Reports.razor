@@ -31,9 +31,13 @@ else if (_authenticated)
     @if (_generated is { } generated)
     {
         <div class="app-alert-with-action reports-inline-alert reports-feedback">
-            <RbiAlert Tone="@(_downloadFailed ? RbiAlertTone.Warning : RbiAlertTone.Success)"
+            <RbiAlert Tone="@(_downloadFailed || generated.RegistryClients > generated.TotalClients ? RbiAlertTone.Warning : RbiAlertTone.Success)"
                       Title="@T["reports.saved"]" Announcement="RbiAlertAnnouncement.Polite">
                 <div>@T.Format("reports.saved-summary", TypeLabel(generated), DateLabel(generated), generated.TotalClients)</div>
+                @if (generated.RegistryClients is int registered && registered > generated.TotalClients)
+                {
+                    <div>@T.Format("reports.partial-coverage", generated.TotalClients, registered)</div>
+                }
                 @if (_downloadFailed)
                 {
                     <div>@T["reports.saved-download-help"]</div>
@@ -315,6 +319,8 @@ else
         var period = _periods.FirstOrDefault(candidate => candidate.Value == _selectedPeriod);
         if (monthly && period.Value is null) return;
         _busy = true;
+        _generated = null;
+        _downloadFailed = false;
         _activeGeneration = fba ? "reports.generate-fba" : monthly ? "reports.generate-monthly" : "reports.generate-daily";
         _actionError = _actionTitle = null;
         try
@@ -325,7 +331,6 @@ else
                 : monthly ? await Api.GenerateRegulatoryMonthlyAsync(date.Year, date.Month, _token)
                     : await Api.GenerateRegulatoryDailyAsync(_token);
             _generated = report;
-            _downloadFailed = false;
             _activeGeneration = null;
             StateHasChanged();
             try { await Files.DownloadAsync(await Api.DownloadAsync(report.Id, _token), _token); }

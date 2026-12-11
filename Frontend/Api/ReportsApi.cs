@@ -5,7 +5,10 @@ namespace RBBH.RelatedPartiesRegister.Web.Api;
 
 public enum ReportKind { Daily, Monthly }
 public sealed record ReportEntry(long Id, string ReportType, DateTime ReportDate, int TotalClients,
-    int ClientsWithBreachedLimit, decimal TotalExposure, string CreatedBy, DateTime CreatedAt, string? DataSource = null, bool IsAuthoritative = false);
+    int ClientsWithBreachedLimit, decimal TotalExposure, string CreatedBy, DateTime CreatedAt, string? DataSource = null, bool IsAuthoritative = false)
+{
+    public int? RegistryClients { get; init; }
+}
 public sealed record ReportArchive(IReadOnlyList<ReportEntry> Items, int Total, int Page, int PageSize);
 public sealed record FbaReportPeriods(bool Configured, IReadOnlyList<string> Periods);
 public interface IReportsApi

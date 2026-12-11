@@ -10,6 +10,8 @@ public class ReportDTO
     public long Id { get; set; }
     public string ReportType { get; set; } = string.Empty;
     public DateTime ReportDate { get; set; }
+    // Available on generation without loading archived snapshots in list queries.
+    public int? RegistryClients { get; set; }
     public int TotalClients { get; set; }
     public int ClientsWithBreachedLimit { get; set; }
     public decimal TotalExposure { get; set; }
