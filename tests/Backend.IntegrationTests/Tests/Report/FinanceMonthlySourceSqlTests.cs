@@ -24,6 +24,23 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
     }
     private SqlFinanceMonthlySource Source() => new(Options.Create(_options), NullLogger<SqlFinanceMonthlySource>.Instance);
     [SqlServerFact]
+    public async Task SnapshotModePreservesRawDateAndMultiPeriodModeReadsBothDates()
+    {
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "CREATE TABLE #Dates (Datum varchar(20)); INSERT #Dates VALUES ('2026-11-30'),('2026-11-30');";
+        await command.ExecuteNonQueryAsync();
+        _options.SingleCoreSnapshot = true;
+        var dates = await _options.CoreDatesAsync(connection, "#Dates", "[Datum]", default);
+        Assert.Equal("2026-11-30", dates[new DateOnly(2026, 11, 30)]);
+        _options.SingleCoreSnapshot = false;
+        command.CommandText = "INSERT #Dates VALUES ('2026-10-31');";
+        await command.ExecuteNonQueryAsync();
+        Assert.Equal(2, (await _options.CoreDatesAsync(connection, "#Dates", "[Datum]", default)).Count);
+    }
+
+    [SqlServerFact]
     public async Task ExactPeriodAndDocumentedSumPreserveDecimalValuesAndBatchOverFiveHundredKeys()
     {
         var rows = await Source().Read(2026, 9, new[] { "001", "002" }, default); Assert.Equal(200, rows[0].TotalExposure); Assert.Equal(30, rows[1].TotalExposure);

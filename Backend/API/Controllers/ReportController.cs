@@ -58,6 +58,11 @@ public class ReportController : ControllerBase
                 : await _reportService.GenerateDailyReportAsync(currentUser);
             return CreatedAtAction(nameof(GetDailyReports), report);
         }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller has gone away. Do not serialize a result or retry a write.
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
+        }
         catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal) ||
                                                   error.Code == "report.no_eligible_clients")
         {
@@ -92,6 +97,12 @@ public class ReportController : ControllerBase
         {
             var periods = finance.IsConfigured ? await finance.ListPeriods(ct) : Array.Empty<string>();
             return Ok(new { configured = finance.IsConfigured, periods });
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested || ct.IsCancellationRequested)
+        {
+            HttpContext.Items["FinancePhase"] = "ListPeriods";
+            // The caller has gone away. Do not serialize a result or retry a write.
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
         catch (BusinessRuleException error) when (error.Code == "finance.source_unavailable")
         {
@@ -142,6 +153,11 @@ public class ReportController : ControllerBase
                 : await _reportService.GenerateFbaMonthlyAsync(year, month, currentUser);
 
             return CreatedAtAction(nameof(GetMonthlyReports), report);
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller has gone away. Do not serialize a result or retry a write.
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
         catch (BusinessRuleException error) when (error.Code.StartsWith("finance.", StringComparison.Ordinal) ||
                                                   error.Code is "report.invalid_period" or "report.no_eligible_clients")

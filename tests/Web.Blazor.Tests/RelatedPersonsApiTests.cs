@@ -1,3 +1,4 @@
+using Moq;
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Configuration;
@@ -10,6 +11,24 @@ namespace Web.Blazor.Tests;
 // Consumes real packed RBI assemblies (no platform ProjectReference).
 public sealed class RelatedPersonsApiTests
 {
+    [Fact]
+    public async Task EditorOptionsAreScopedToOnePageAndOnlySuccessfulNonemptyReadsAreReused()
+    {
+        var api = new Moq.Mock<IRelatedPersonsApi>();
+        var token = CancellationToken.None;
+        api.SetupSequence(x => x.OptionsAsync("basis", token))
+            .ThrowsAsync(new RegistryApiException())
+            .ReturnsAsync(Array.Empty<ReferenceOption>())
+            .ReturnsAsync(new[] { new ReferenceOption("A", "Basis", null) })
+            .ReturnsAsync(new[] { new ReferenceOption("B", "Updated", null) });
+        var cache = new EditorOptionsCache();
+        await Assert.ThrowsAsync<RegistryApiException>(() => cache.GetAsync(api.Object, "basis", token));
+        Assert.Empty(await cache.GetAsync(api.Object, "basis", token));
+        Assert.Equal("A", Assert.Single(await cache.GetAsync(api.Object, "basis", token)).Kod);
+        Assert.Equal("A", Assert.Single(await cache.GetAsync(api.Object, "basis", token)).Kod);
+        Assert.Equal("B", Assert.Single(await new EditorOptionsCache().GetAsync(api.Object, "basis", token)).Kod);
+    }
+
     private static ServiceProvider Client(Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
     {
         var services = new ServiceCollection(); services.AddLogging();

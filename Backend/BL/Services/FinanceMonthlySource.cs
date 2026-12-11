@@ -10,6 +10,7 @@ namespace RBBH.ConnectedParties.BL.Services;
 public sealed class FinanceMonthlyOptions
 {
     public bool Enabled { get; set; }
+    public bool SingleCoreSnapshot { get; set; }
     public bool UseRegisterFilters { get; set; }
     public Dictionary<string, string> FilterColumns { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public string DailyCoreDateColumn { get; set; } = "";
@@ -36,11 +37,14 @@ public sealed class FinanceMonthlyOptions
         return DateOnly.FromDateTime(parsed);
     }
 
-    internal static async Task<Dictionary<DateOnly, string>> CoreDatesAsync(SqlConnection connection,
+    internal async Task<Dictionary<DateOnly, string>> CoreDatesAsync(SqlConnection connection,
         string table, string field, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT DISTINCT {field} FROM {table}";
+        // Core publishes one current snapshot per table. Multi-period installations opt out.
+        command.CommandText = SingleCoreSnapshot
+            ? $"SELECT TOP (1) {field} FROM {table}"
+            : $"SELECT DISTINCT {field} FROM {table}";
         await using var reader = await command.ExecuteReaderAsync(ct);
         var dates = new Dictionary<DateOnly, string>();
         while (await reader.ReadAsync(ct))
@@ -161,7 +165,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 {
                     phase = "ReadCorePeriods";
                     var field = Identifier(Settings.MonthlyCoreDateColumn);
-                    var dates = await FinanceMonthlyOptions.CoreDatesAsync(connection, FinanceMonthlyOptions.MonthlyCore, field, ct);
+                    var dates = await Settings.CoreDatesAsync(connection, FinanceMonthlyOptions.MonthlyCore, field, ct);
                     foreach (var day in dates.Keys)
                         if (day.Year >= 2000 && day < today && day.Day == DateTime.DaysInMonth(day.Year, day.Month))
                             periods.Add(day.ToString("yyyy-MM", CultureInfo.InvariantCulture));
@@ -244,10 +248,10 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             throw new BusinessRuleException(409, "finance.period_not_configured");
     }
 
-    private string BuildSelect(string table, string key, string[] parameters, bool raw, (string Balance, string OffBalance) codes, string? period, string overlap)
+    private string BuildSelect(string table, string key, bool raw, (string Balance, string OffBalance) codes, string? period, string overlap)
     {
         var customer = $"LTRIM(RTRIM(CONVERT(nvarchar(50),{key})))";
-        var where = $"WHERE {customer} IN ({string.Join(',', parameters)}) {period}";
+        var where = $"WHERE {customer} IN (SELECT [value] FROM OPENJSON(@customers) WITH ([value] nvarchar(50) '$')) {period}";
         if (!raw)
             return $"SELECT {customer},{Identifier(Settings.BalanceColumn)},{Identifier(Settings.OffBalanceColumn)} FROM {table} {where};";
 
@@ -293,13 +297,12 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             var metrics = raw ? await ReportService.ReadMetricsAsync(connection, Settings, logger, ct) : null;
             var codes = metrics is null ? (string.Empty, string.Empty) : ExposureCodes(metrics);
             var overlap = metrics is null ? "1 = 0" : ReportService.OverlapCondition(metrics, Identifier(Settings.FinrepCodeColumn));
-            foreach (var batch in keys.Chunk(500))
+            if (keys.Length > 0)
             {
                 await using var command = connection.CreateCommand(); command.CommandTimeout = 15;
-                var names = batch.Select((_, index) => "@customer" + index).ToArray();
-                command.CommandText = BuildSelect(table, key, names, raw, codes, core?.DatePredicate, overlap);
+                command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(keys);
+                command.CommandText = BuildSelect(table, key, raw, codes, core?.DatePredicate, overlap);
                 core?.Bind(command);
-                for (var index = 0; index < batch.Length; index++) command.Parameters.Add(names[index], SqlDbType.NVarChar, 50).Value = batch[index];
                 phase = "ExecuteExposureQuery";
                 await using var reader = await command.ExecuteReaderAsync(ct);
                 phase = "ReadExposureRows";

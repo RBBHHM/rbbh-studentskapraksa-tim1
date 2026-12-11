@@ -27,5 +27,9 @@
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    private IComponentRenderMode? PageRenderMode => HttpContext.AcceptsInteractiveRouting() ? InteractiveServer : null;
+    // Start interactive pages once. Static authentication routes still render on the server.
+    private static readonly IComponentRenderMode Interactive = new Microsoft.AspNetCore.Components.Web.InteractiveServerRenderMode(prerender: false);
+    private IComponentRenderMode? PageRenderMode => !HttpContext.AcceptsInteractiveRouting() ? null
+        : HttpContext.User.Identity?.IsAuthenticated == true && HttpContext.Request.Path.StartsWithSegments("/app")
+            ? Interactive : InteractiveServer;
 }

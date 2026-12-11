@@ -97,7 +97,7 @@ else if (_authenticated)
                     </RbiButton>
                 }
             </div>
-            @if (_selectedPeriod is null)
+            @if (!_loadingPeriods && _selectedPeriod is null)
             {
                 <div class="app-alert-with-action reports-inline-alert">
                     <RbiAlert Tone="@(_periodsLoadFailed ? RbiAlertTone.Warning : RbiAlertTone.Information)"
@@ -227,8 +227,8 @@ else
             _canGenerate = profile.Permissions.Contains("KAPITAL_CREATE");
             var daily = Api.ListRegulatoryAsync(ReportKind.Daily, _dailyPage, _token);
             var monthly = Api.ListRegulatoryAsync(ReportKind.Monthly, _monthlyPage, _token);
-            var periods = _canGenerate ? LoadPeriodsAsync() : Task.CompletedTask;
-            await Task.WhenAll(daily, monthly, periods); _daily = await daily; _monthly = await monthly;
+            if (_canGenerate) _ = LoadPeriodsAndRenderAsync();
+            await Task.WhenAll(daily, monthly); _daily = await daily; _monthly = await monthly;
             if (_dailyPage > DailyPages) { _dailyPage = DailyPages; _daily = await Api.ListRegulatoryAsync(ReportKind.Daily, _dailyPage, _token); }
             if (_monthlyPage > MonthlyPages) { _monthlyPage = MonthlyPages; _monthly = await Api.ListRegulatoryAsync(ReportKind.Monthly, _monthlyPage, _token); }
         }
@@ -236,12 +236,24 @@ else
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _refreshing = false; }
     }
+    private async Task LoadPeriodsAndRenderAsync()
+    {
+        try
+        {
+            await LoadPeriodsAsync();
+            if (!_disposed) await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception error) when (!_disposed) { await DispatchExceptionAsync(error); }
+        catch (OperationCanceledException) when (_disposed) { }
+    }
+
     private async Task LoadPeriodsAsync()
     {
         if (_loadingPeriods) return;
         _loadingPeriods = true;
         _periodsLoadFailed = false;
         _periods = [];
+        _selectedPeriod = null;
         _periodsMessage = "reports.periods-empty";
         try
         {

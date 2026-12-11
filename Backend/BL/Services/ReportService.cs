@@ -524,17 +524,12 @@ public partial class ReportService : IReportService
                 await SqlFinanceMonthlySource.EnsureMonthlyTableAsync(connection, table, Cancellation);
             phase = "ReadDailySnapshot";
             var dailySnapshot = analytical ? await ReadDailySnapshotAsync(connection, date) : (DateTime?)null;
-            foreach (var batch in keys.Chunk(500))
+            // Send identifiers once. A join per 500 clients would rescan the same balance repeatedly.
             {
                 await using var command = connection.CreateCommand();
                 command.CommandTimeout = 30;
-                var values = new string[batch.Length];
-                for (var i = 0; i < batch.Length; i++)
-                {
-                    var parameter = $"@customer{i}";
-                    values[i] = $"('{batch[i].Type}', {parameter})";
-                    command.Parameters.Add(parameter, SqlDbType.VarChar, 50).Value = batch[i].Customer;
-                }
+                command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value =
+                    JsonSerializer.Serialize(keys.Select(k => new { k.Type, k.Customer }));
                 core?.Bind(command);
                 if (dailySnapshot is { } snapshot)
                     command.Parameters.Add("@snapshot", SqlDbType.DateTime).Value = snapshot;
@@ -545,7 +540,7 @@ public partial class ReportService : IReportService
                 var allCodes = string.Join(", ", directMetrics.Select(item => item.Metric.Codes));
                 var vbCodes = string.Join(", ", directMetrics.Where(item => item.Metric.Exclude720).Select(item => item.Metric.Codes));
                 var outputColumns = string.Join(", ", directMetrics.Select(item => $"p.M{item.Index}"));
-                var rowLimit = MaximumFinanceRows + 1 - parties.Count;
+                var rowLimit = MaximumFinanceRows + 1;
 
                 var source = analytical ? BuildDailyMetricSource(allCodes) : $"""
                     Stavke AS (
@@ -565,7 +560,8 @@ public partial class ReportService : IReportService
                     SET NOCOUNT ON;
 
                     WITH Klijenti AS (
-                        SELECT Tip, Klijent FROM (VALUES {string.Join(", ", values)}) AS v(Tip, Klijent)
+                        SELECT Tip, Klijent FROM OPENJSON(@customers)
+                        WITH (Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer')
                     ),
                     {source},
                     PoPartiji AS (
@@ -604,6 +600,11 @@ public partial class ReportService : IReportService
                     if (parties.Count > MaximumFinanceRows) throw new BusinessRuleException(503, "report.resource_limit");
                 }
             }
+        }
+        catch (OperationCanceledException) when (Cancellation.IsCancellationRequested)
+        {
+            if (_actor?.HttpContext is { } http) http.Items["FinancePhase"] = phase;
+            throw;
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {

@@ -19,6 +19,24 @@ namespace UnitTests.Controllers
     /// </summary>
     public class ReportControllerTests
     {
+        [Fact]
+        public async Task AbortedReportRequestsFinishWithoutRetryingOrMaskingOtherCancellations()
+        {
+            var service = new Mock<IReportService>();
+            service.Setup(x => x.GenerateRegulatoryMonthlyAsync(2020, 6, "tester")).ThrowsAsync(new TaskCanceledException());
+            var controller = CreateController(service);
+            await Assert.ThrowsAsync<TaskCanceledException>(() => controller.GenerateMonthlyReport(2020, 6, regulatory: true));
+            var cancelled = new CancellationToken(true);
+            controller.HttpContext.RequestAborted = cancelled;
+            var result = await controller.GenerateMonthlyReport(2020, 6, regulatory: true);
+            Assert.Equal(499, Assert.IsType<StatusCodeResult>(result).StatusCode);
+            service.Verify(x => x.GenerateRegulatoryMonthlyAsync(2020, 6, "tester"), Times.Exactly(2));
+            var finance = new Mock<IFinanceMonthlySource>();
+            finance.SetupGet(x => x.IsConfigured).Returns(true);
+            finance.Setup(x => x.ListPeriods(cancelled)).ThrowsAsync(new TaskCanceledException());
+            Assert.Equal(499, Assert.IsType<StatusCodeResult>(await controller.GetFbaPeriods(finance.Object, cancelled)).StatusCode);
+        }
+
         private const string XlsxContentType =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 

@@ -67,7 +67,7 @@
             try
             {
                 token.ThrowIfCancellationRequested();
-                var result = await Api.CustomersAsync(query, _lifetimeToken);
+                var result = await Api.CustomersAsync(query, token);
                 if (!token.IsCancellationRequested) _results = result.Items;
             }
             finally { _lookup.Release(); }

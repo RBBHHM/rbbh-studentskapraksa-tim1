@@ -24,6 +24,15 @@ public sealed class RequestOutcomeLoggingMiddleware(RequestDelegate next, ILogge
 
         // Route templates retain the operation name without concrete path identifiers.
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)";
+        if (status == StatusCodes.Status499ClientClosedRequest && context.RequestAborted.IsCancellationRequested)
+        {
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            logger.Log(elapsed.TotalSeconds >= 5 ? LogLevel.Warning : LogLevel.Debug,
+                "Caller cancelled request. Method {RequestMethod}. Route {Route}. Phase {Phase}. ElapsedMs {ElapsedMs}. TraceId {TraceId}. RequestId {RequestId}",
+                context.Request.Method, route, context.Items["FinancePhase"] ?? "Request", elapsed.TotalMilliseconds,
+                Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier, context.TraceIdentifier);
+            return;
+        }
         var code = status switch
         {
             StatusCodes.Status401Unauthorized => "authentication.required",
