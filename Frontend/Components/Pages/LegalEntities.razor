@@ -258,7 +258,14 @@ else
         if (_periodLocked) { _actionError = "errors.locked"; return; }
         _busy = true;
         try { if (_delete) await Api.DeleteAsync(_action.Id, _token); else await Api.VerifyAsync(_action.Id, _token); _notice = _delete ? "toast.deleted" : "toast.verified"; _action = null; await LoadAsync(); }
-        catch (RegistryApiException exception) { if ((int?)exception.StatusCode == 423) _periodLocked = true; _actionError = exception.MessageKey; if (!_delete) _action = null; }
+        catch (RegistryApiException exception)
+        {
+            if ((int?)exception.StatusCode == 423) _periodLocked = true;
+            var key = exception.MessageKey;
+            _actionError = key == "errors.verification.shared.role.required" && T[key] == key
+                ? "errors.forbidden" : key;
+            if (!_delete) _action = null;
+        }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally { _busy = false; }
     }

@@ -81,12 +81,16 @@ internal static class RegistryVerification
         if (reviewerId == candidates[0].Id)
             throw new BusinessRuleException(400, SelfDenied);
 
-        var shared = reviewerId is not null && await db.UserRoles.AsNoTracking().AnyAsync(grant =>
-            grant.UserId == reviewerId && grant.IsActive && grant.Role.IsActive &&
-            grant.Role.Name != ApplicationAccessRoles.Guest &&
-            grant.Role.RolePermissions.Any(role => role.Permission.IsActive && role.Permission.Code == writePermission) &&
-            db.UserRoles.Any(owner => owner.UserId == candidates[0].Id && owner.IsActive && owner.RoleId == grant.RoleId), ct);
-        if (!shared)
+        // A sector role can be shared even when registry edit rights come from a different role.
+        var activeGrants = db.UserRoles.AsNoTracking().Where(grant =>
+            grant.IsActive && grant.Role.IsActive && grant.Role.Name != ApplicationAccessRoles.Guest);
+        var authorId = candidates[0].Id;
+        var reviewerGrants = activeGrants.Where(grant => grant.UserId == reviewerId);
+        var eligible = reviewerId is not null && await reviewerGrants.AnyAsync(grant =>
+            activeGrants.Any(owner => owner.UserId == authorId && owner.RoleId == grant.RoleId) &&
+            reviewerGrants.Any(editor => editor.Role.RolePermissions.Any(mapping =>
+                mapping.Permission.IsActive && mapping.Permission.Code == writePermission)), ct);
+        if (!eligible)
             throw new BusinessRuleException(403, SharedRoleRequired);
     }
     private static string FoldDisplayName(string name) =>

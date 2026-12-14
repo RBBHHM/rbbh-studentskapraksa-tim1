@@ -114,6 +114,31 @@ public class RegistryVerificationHttpTests : AuthenticatedApiFixture
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task SharedSectorRoleAndSeparateEditRoleAllowVerification(bool legal)
+    {
+        var id = await CreateRecord(legal);
+        await InDatabase(async db =>
+        {
+            var author = await db.AppUsers.SingleAsync(user => user.Username == "creator");
+            var reviewer = await db.AppUsers.SingleAsync(user => user.Username == "reviewer");
+            var authorEditGrant = await db.UserRoles.SingleAsync(grant => grant.UserId == author.Id);
+            authorEditGrant.IsActive = false;
+            var sharedSector = new RBBH.ConnectedParties.DL.Entities.Role.Role { Name = "fixture-shared-sector" };
+            db.Roles.Add(sharedSector);
+            await db.SaveChangesAsync();
+            db.UserRoles.AddRange(
+                new RBBH.ConnectedParties.DL.Entities.Role.UserRole { UserId = author.Id, RoleId = sharedSector.Id },
+                new RBBH.ConnectedParties.DL.Entities.Role.UserRole { UserId = reviewer.Id, RoleId = sharedSector.Id });
+            await db.SaveChangesAsync();
+        });
+
+        using var reviewerClient = NewClient("reviewer");
+        Assert.Equal(HttpStatusCode.OK, (await reviewerClient.PostAsync(VerifyRoute(legal, id), null)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task ReviewerWithEditPermissionFromAnotherRoleCannotVerify(bool legal)
     {
         var id = await CreateRecord(legal);
