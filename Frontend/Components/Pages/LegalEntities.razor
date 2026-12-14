@@ -110,14 +110,7 @@ else
                                                 {
                                                     <strong>@field</strong>
                                                 }
-                                                @if (message is not null)
-                                                {
-                                                    <span>@message</span>
-                                                }
-                                                @if (field is null && message is null)
-                                                {
-                                                    <span>@T["errors.request.invalid.detail"]</span>
-                                                }
+                                                <span>@message</span>
                                             </li>
                                         }
                                     </ul>

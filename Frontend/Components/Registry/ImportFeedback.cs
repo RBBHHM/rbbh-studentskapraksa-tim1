@@ -9,17 +9,12 @@ public static class ImportFeedback
     public static string Format(RegistryImportIssue issue, AppText text)
     {
         var (field, message) = Describe(issue, text);
-        if (message is null)
-            return field is null
-                ? text.Format("import.row-error", issue.Row)
-                : text.Format("import.row-detail", issue.Row, field);
-
         return field is null
             ? text.Format("import.row-detail", issue.Row, message)
             : text.Format("import.row-field-error", issue.Row, field, message);
     }
 
-    public static (string? Field, string? Message) Describe(RegistryImportIssue issue, AppText text)
+    public static (string? Field, string Message) Describe(RegistryImportIssue issue, AppText text)
     {
         var field = issue.Field switch
         {
@@ -67,8 +62,22 @@ public static class ImportFeedback
         }
 
         var message = issue.Message ?? string.Empty;
-        if (issue.Code == "registry.bank_customer_not_found")
-            message = Translation(text, "legal.bank-customer-not-found") ?? message;
+        var bankResource = (issue.Code, message) switch
+        {
+            ("registry.bank_customer_not_found", _) or (_, "errors.registry.bank.customer.not.found") =>
+                "legal.bank-customer-not-found",
+            ("registry.bank_tax_mismatch", _) or (_, "errors.registry.bank.tax.mismatch") =>
+                "legal.bank-tax-mismatch",
+            ("registry.bank_name_mismatch", _) or (_, "errors.registry.bank.name.mismatch") =>
+                "legal.bank-name-mismatch",
+            ("registry.gcc_required", _) => "legal.gcc-required",
+            ("registry.invalid_gcc", _) => "legal.validation.gcc",
+            ("registry.unknown_gcc", _) => "legal.gcc-not-found",
+            ("bank_reference.ambiguous", _) => "legal.bank-ambiguous",
+            _ => null
+        };
+        if (bankResource is not null)
+            message = Translation(text, bankResource) ?? message;
 
         string? detail = message;
         if (string.IsNullOrWhiteSpace(message) ||
@@ -79,6 +88,10 @@ public static class ImportFeedback
             {
                 "validation.registry.registration.digits" or "validation.registry.registration.length" =>
                     Translation(text, "legal.validation.registration"),
+                "validation.tax.format" or "validation.tax.checksum" =>
+                    Translation(text, "legal.validation.tax"),
+                "validation.registry.legal.tax.duplicate" or "validation.registry.legal.fba.duplicate" =>
+                    Translation(text, "validation.duplicate"),
                 _ when message.EndsWith(".required", StringComparison.Ordinal) =>
                     Translation(text, "validation.required"),
                 _ => null
@@ -89,7 +102,7 @@ public static class ImportFeedback
             Translation(text, "import.registration-optional") is { } registrationGuidance)
             detail = detail is null ? registrationGuidance : $"{detail} {registrationGuidance}";
 
-        return (label, detail);
+        return (label, detail ?? text["errors.validation"]);
     }
 
     private static string? Translation(AppText text, string key)

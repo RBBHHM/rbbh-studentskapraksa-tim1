@@ -39,6 +39,31 @@ public sealed class ImportFeedbackTests
         Assert.Equal((label, $"import.clear-identifier:{residency}"), ImportFeedback.Describe(issue, Text(labels)));
     }
 
+    [Theory]
+    [InlineData("registry.bank_tax_mismatch", "errors.registry.bank.tax.mismatch", "legal.bank-tax-mismatch",
+        "Porezni broj ne odgovara odabranom klijentu banke.")]
+    [InlineData("registry.bank_tax_mismatch", "", "legal.bank-tax-mismatch",
+        "Porezni broj ne odgovara odabranom klijentu banke.")]
+    [InlineData("validation.invalid", "errors.registry.bank.tax.mismatch", "legal.bank-tax-mismatch",
+        "Porezni broj ne odgovara odabranom klijentu banke.")]
+    [InlineData("validation.invalid", "validation.registry.legal.tax.duplicate", "validation.duplicate",
+        "Zapis s ovom identifikacijom već postoji.")]
+    [InlineData("validation.invalid", "validation.tax.checksum", "legal.validation.tax",
+        "Provjerite kontrolnu cifru.")]
+    [InlineData("validation.invalid", "errors.unrecognized.code", "errors.validation",
+        "Provjerite unesene podatke.")]
+    public void TaxIssueAlwaysDisplaysALocalizedReason(string code, string apiMessage, string resource, string expected)
+    {
+        var labels = new Dictionary<string, string>
+        {
+            ["legal.tax"] = "Porezni broj",
+            [resource] = expected
+        };
+        var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(3, "taxNumber", code, apiMessage);
+
+        Assert.Equal(("Porezni broj", expected), ImportFeedback.Describe(issue, Text(labels)));
+    }
+
     [Fact]
     public void InvalidRegistrationExplainsThatAnOptionalValueCanBeCleared()
     {
