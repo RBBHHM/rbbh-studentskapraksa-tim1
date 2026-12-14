@@ -9,6 +9,8 @@ namespace RBBH.ConnectedParties.Helpers;
 internal static class RegistryVerification
 {
     internal const string SelfDenied = "verification.self_denied";
+    internal const string ProvenanceRequired = "verification.provenance_required";
+    internal const string SharedRoleRequired = "verification.shared_role_required";
 
     internal static bool IsOwnRecord(string? createdBy, string username, IHttpContextAccessor? accessor)
     {
@@ -23,8 +25,10 @@ internal static class RegistryVerification
     {
         var context = accessor?.HttpContext;
         var principal = context?.User;
-        if (principal?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(createdBy))
-            throw new BusinessRuleException(403, "verification.shared_role_required");
+        if (principal?.Identity?.IsAuthenticated != true)
+            throw new BusinessRuleException(403, SharedRoleRequired);
+        if (string.IsNullOrWhiteSpace(createdBy))
+            throw new BusinessRuleException(409, ProvenanceRequired);
 
         var ct = context!.RequestAborted;
         var reviewerId = AuthenticatedActor.ApplicationUserId(principal);
@@ -33,11 +37,11 @@ internal static class RegistryVerification
         var normalized = origin.ToUpperInvariant();
         var candidates = await db.AppUsers.AsNoTracking()
             .Where(user => user.IsActive &&
-                (user.Username.ToUpper() == normalized || user.Email.ToUpper() == normalized ||
+                (user.Username.Trim().ToUpper() == normalized || user.Email.Trim().ToUpper() == normalized ||
                     (user.KeycloakSubjectConfirmed && user.KeycloakId == origin)))
             .Select(user => user.Id).Take(2).ToListAsync(ct);
         if (candidates.Count != 1)
-            throw new BusinessRuleException(403, "verification.shared_role_required");
+            throw new BusinessRuleException(409, ProvenanceRequired);
 
         if (reviewerId is null && subject is not null)
             reviewerId = await db.AppUsers.AsNoTracking()
@@ -53,6 +57,6 @@ internal static class RegistryVerification
             grant.Role.RolePermissions.Any(role => role.Permission.IsActive && role.Permission.Code == writePermission) &&
             db.UserRoles.Any(owner => owner.UserId == candidates[0] && owner.IsActive && owner.RoleId == grant.RoleId), ct);
         if (!shared)
-            throw new BusinessRuleException(403, "verification.shared_role_required");
+            throw new BusinessRuleException(403, SharedRoleRequired);
     }
 }

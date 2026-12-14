@@ -5,6 +5,10 @@ using RBBH.ConnectedParties.DL.DTO.RelatedPersons;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RBBH.ConnectedParties.Helpers.Constants;
+using RBBH.ConnectedParties.Exceptions;
+using RBBH.ConnectedParties.Exceptions.Validations;
+using RBBH.ConnectedParties.Helpers;
+using RBBH.ConnectedParties.Localization;
 
 namespace RBBH.ConnectedParties.API.Controllers;
 
@@ -39,12 +43,11 @@ public class VerificationController : BaseResuItController
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RelatedPersonResponseDTO>> VerifyPhysicalPerson([FromRoute] long id)
     {
         var korisnik = CurrentUser();
-        var result = await _relatedPersonService.Verify(id, korisnik);
-
-        return HandleResult(result);
+        return await VerifyRecordAsync(() => _relatedPersonService.Verify(id, korisnik));
     }
 
     /// <summary>
@@ -57,12 +60,30 @@ public class VerificationController : BaseResuItController
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<LegalEntityDTO>> VerifyLegalPerson([FromRoute] long id)
     {
         var korisnik = CurrentUser();
-        var verified = await _legalEntityService.VerifyAsync(id, korisnik);
+        return await VerifyRecordAsync(() => _legalEntityService.VerifyAsync(id, korisnik));
+    }
 
-        return HandleResult(verified);
+    private async Task<ActionResult<T>> VerifyRecordAsync<T>(Func<Task<Result<T>>> verify)
+    {
+        try
+        {
+            return HandleResult(await verify());
+        }
+        catch (BusinessRuleException error) when (error.Code is RegistryVerification.SelfDenied or
+            RegistryVerification.ProvenanceRequired or RegistryVerification.SharedRoleRequired)
+        {
+            var problem = new ProblemDetails
+            {
+                Status = error.Status,
+                Detail = BackendMessages.Text(error.Code)
+            };
+            problem.Extensions["code"] = error.Code;
+            return StatusCode(error.Status, problem);
+        }
     }
 
     private string CurrentUser()

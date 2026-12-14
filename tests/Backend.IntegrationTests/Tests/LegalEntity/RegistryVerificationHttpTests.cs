@@ -113,6 +113,28 @@ public class RegistryVerificationHttpTests : AuthenticatedApiFixture
         await InDatabase(async db => Assert.False(await db.AuditLogs.AnyAsync(row => row.Action == "VERIFY")));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnresolvedCreatorReturnsProvenanceConflictWithoutVerification(bool legal)
+    {
+        var id = await CreateRecord(legal);
+        await InDatabase(async db =>
+        {
+            if (legal)
+                (await db.LegalEntities.SingleAsync(row => row.Id == id)).CreatedBy = "legacy-import";
+            else
+                (await db.RelatedPersons.SingleAsync(row => row.Id == id)).CreatedBy = "legacy-import";
+            await db.SaveChangesAsync();
+        });
+
+        using var reviewer = NewClient("reviewer");
+        var response = await reviewer.PostAsync(VerifyRoute(legal, id), null);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("verification.provenance_required", await response.Content.ReadAsStringAsync());
+        await InDatabase(async db => Assert.False(await db.AuditLogs.AnyAsync(row => row.Action == "VERIFY")));
+    }
+
     [Fact]
     public async Task StatusOverpostingCannotVerifyThroughOrdinaryLegalUpdate()
     {

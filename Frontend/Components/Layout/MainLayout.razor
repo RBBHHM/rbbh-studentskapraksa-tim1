@@ -49,12 +49,17 @@
                 <div class="app-aside__language"><LanguageSwitcher Id="app-culture-menu" Languages="Runtime.Languages" /></div>
             }
         </aside>
-        <main id="app-main" tabindex="-1" class="app-main">@Body</main>
+        <main id="app-main" tabindex="-1" class="app-main" aria-busy="@(!Runtime.HasResources && !_anonymous ? "true" : null)">
+            @if (Runtime.HasResources || _anonymous)
+            {
+                @Body
+            }
+        </main>
     </div>
 </div>
 
 @code {
-    private bool _menuOpen, _interactive;
+    private bool _menuOpen, _interactive, _anonymous;
     private string _displayName = string.Empty;
     private readonly CancellationTokenSource _lifetime = new();
 
@@ -62,7 +67,8 @@
     {
         Navigation.LocationChanged += RouteChanged;
         Runtime.Changed += TranslationsChanged;
-        if ((await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated != true) return;
+        _anonymous = (await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated != true;
+        if (_anonymous) return;
         await Task.WhenAll(Runtime.EnsureAsync(_lifetime.Token), LoadDisplayNameAsync());
         if (!Runtime.HasResources) _ = RetryTranslationsAsync(_lifetime.Token);
     }
