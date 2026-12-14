@@ -568,6 +568,6 @@ public partial class CodeListController(ICodeListService codeListService, Connec
     /// </summary>
     private string GetKorisnik()
     {
-        return User.FindFirst("preferred_username")?.Value ?? User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value ?? RBBH.ConnectedParties.Helpers.AuthenticatedActor.RequireSubject(User);
+        return RBBH.ConnectedParties.Helpers.AuthenticatedActor.Username(User);
     }
 }

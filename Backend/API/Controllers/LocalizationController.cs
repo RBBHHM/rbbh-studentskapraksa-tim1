@@ -22,7 +22,7 @@ public sealed class LocalizationController(RuntimeLocalizationCatalog catalog) :
     [HttpPut("resources/{language}/{resourceKey}"), Authorize(Policy = ApplicationPolicies.AdministrationWrite)]
     public async Task<IActionResult> Put(string language, string resourceKey, PutRuntimeResource input, CancellationToken ct)
     {
-        var actor = User.FindFirst("preferred_username")?.Value ?? AuthenticatedActor.RequireSubject(User);
+        var actor = AuthenticatedActor.Username(User);
         await catalog.Put(language, resourceKey, input, actor, ct);
         return NoContent();
     }

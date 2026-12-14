@@ -5,6 +5,7 @@ namespace RBBH.ConnectedParties.Helpers;
 public static class AuthenticatedActor
 {
     public const string ApplicationUserIdClaim = "rbbh.app_user_id";
+    public const string ApplicationUsernameClaim = "rbbh.app_username";
 
     // Provider subjects are opaque. Never trim, case-fold or otherwise normalize them.
     public static string? Subject(ClaimsPrincipal principal) =>
@@ -13,7 +14,7 @@ public static class AuthenticatedActor
     public static ActorIdentity Capture(ClaimsPrincipal principal) => new(
         Subject(principal), Email(principal),
         ApplicationUserId(principal),
-        principal.FindFirst("preferred_username")?.Value ?? principal.FindFirst(ClaimTypes.Name)?.Value);
+        ActorUsername(principal));
 
     public static long? ApplicationUserId(ClaimsPrincipal principal) =>
         long.TryParse(principal.FindFirst(ApplicationUserIdClaim)?.Value, out var id) && id > 0 ? id : null;
@@ -29,9 +30,14 @@ public static class AuthenticatedActor
     public static string Username(ClaimsPrincipal principal)
     {
         var subject = RequireSubject(principal);
-        var name = principal.FindFirst("preferred_username")?.Value ?? principal.FindFirst(ClaimTypes.Name)?.Value;
+        var name = ActorUsername(principal);
         return !string.IsNullOrWhiteSpace(name) && name.Length <= 100 ? name : subject;
     }
+
+    private static string? ActorUsername(ClaimsPrincipal principal) =>
+        principal.FindFirst(ApplicationUsernameClaim)?.Value
+        ?? principal.FindFirst("preferred_username")?.Value
+        ?? principal.FindFirst(ClaimTypes.Name)?.Value;
 
     public static string Email(ClaimsPrincipal principal)
     {

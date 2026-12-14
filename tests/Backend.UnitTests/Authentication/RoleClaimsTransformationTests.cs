@@ -219,6 +219,32 @@ public sealed class RoleClaimsTransformationTests
     }
 
     [Fact]
+    public async Task ActorUsernameComesFromTheResolvedDatabaseAccount()
+    {
+        await using var db = InMemoryContextFactory.Create();
+        await AssignAsync(db, "editor@example.com");
+        var user = await db.AppUsers.SingleAsync();
+        user.Username = "registry.editor";
+        await db.SaveChangesAsync();
+        var principal = Principal("editor@example.com");
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim("preferred_username", "different-login"));
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(
+            RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUsernameClaim, "spoofed"));
+        var transformation = new RoleClaimsTransformation(db);
+
+        await transformation.TransformAsync(principal);
+
+        Assert.Equal("registry.editor", RBBH.ConnectedParties.Helpers.AuthenticatedActor.Username(principal));
+        Assert.Equal("registry.editor", RBBH.ConnectedParties.Helpers.AuthenticatedActor.Capture(principal).Username);
+        Assert.Single(principal.FindAll(RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUsernameClaim));
+
+        user.IsActive = false;
+        await db.SaveChangesAsync();
+        await transformation.TransformAsync(principal);
+        Assert.Empty(principal.FindAll(RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUsernameClaim));
+    }
+
+    [Fact]
     public async Task RepeatedTransformationRevokesRemovedDatabaseRoleWithoutAccumulatingIdentities()
     {
         await using var db = InMemoryContextFactory.Create();

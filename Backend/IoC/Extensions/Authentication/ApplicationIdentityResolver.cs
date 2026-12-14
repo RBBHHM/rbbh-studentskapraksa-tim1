@@ -59,7 +59,7 @@ public sealed class ApplicationIdentityResolver(ConnectedPartiesDbContext db, IC
             row.KeycloakId = subject;
             row.KeycloakSubjectConfirmed = true;
             row.ModifiedAt = DateTime.UtcNow;
-            row.ModifiedBy = Helpers.AuthenticatedActor.Username(principal);
+            row.ModifiedBy = row.Username;
             await db.SaveChangesAsync();
             await new AuditService(db).LogAsync(new()
             {

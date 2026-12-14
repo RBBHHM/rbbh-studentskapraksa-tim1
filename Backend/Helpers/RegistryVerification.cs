@@ -37,6 +37,8 @@ internal static class RegistryVerification
         var subject = AuthenticatedActor.Subject(principal);
         var origin = createdBy.Trim();
         var normalized = origin.ToUpperInvariant();
+        // New records carry the application username. Keep older aliases in the
+        // same lookup so a value shared by two accounts cannot identify an author.
         var candidates = await db.AppUsers.AsNoTracking()
             .Where(user => user.Username.Trim().ToUpper() == normalized || user.Email.Trim().ToUpper() == normalized ||
                 (user.KeycloakSubjectConfirmed && user.KeycloakId == origin))

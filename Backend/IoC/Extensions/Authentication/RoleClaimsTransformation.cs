@@ -23,7 +23,9 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
             foreach (var source in principal.Identities)
             {
                 foreach (var claim in source.Claims.Where(claim =>
-                             claim.Type == "permission" || claim.Type == "rct_done" || claim.Type == RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUserIdClaim ||
+                             claim.Type == "permission" || claim.Type == "rct_done" ||
+                             claim.Type == RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUserIdClaim ||
+                             claim.Type == RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUsernameClaim ||
                              claim.Type == source.RoleClaimType || claim.Type == ClaimTypes.Role ||
                              claim.Type == "role" || claim.Type == "roles").ToArray())
                     source.RemoveClaim(claim);
@@ -40,7 +42,11 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
             }
 
             identity.AddClaim(new Claim(ClaimTypes.Role, ApplicationAccessRoles.Guest));
-            if (user is not null) identity.AddClaim(new Claim(RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUserIdClaim, user.Id.ToString()));
+            if (user is not null)
+            {
+                identity.AddClaim(new Claim(RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUserIdClaim, user.Id.ToString()));
+                identity.AddClaim(new Claim(RBBH.ConnectedParties.Helpers.AuthenticatedActor.ApplicationUsernameClaim, user.Username));
+            }
             var grants = user is null ? [] : await (
                 from assignment in db.UserRoles.AsNoTracking()
                 where assignment.IsActive && assignment.UserId == user.Id && assignment.Role.IsActive &&
