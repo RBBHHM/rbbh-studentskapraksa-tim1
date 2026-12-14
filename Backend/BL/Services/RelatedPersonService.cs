@@ -441,6 +441,9 @@ public class RelatedPersonService(
             return Result<RelatedPersonResponseDTO>.ValidationError(BackendMessages.Message("errors.verification.self.denied"),
                 code: Helpers.RegistryVerification.SelfDenied);
 
+        await Helpers.RegistryVerification.RequireSharedRoleAsync(_dbContext, entity.CreatedBy, actor,
+            RBBH.ConnectedParties.Helpers.Constants.ApplicationPermissions.PhysicalPersonsEdit);
+
         var before = new { status = entity.Status.ToString(), verifiedBy = entity.VerifiedBy, verifiedAt = entity.VerifiedAt };
         entity.Status = RelatedPersonStatus.Verified;
         entity.VerifiedBy = korisnik;

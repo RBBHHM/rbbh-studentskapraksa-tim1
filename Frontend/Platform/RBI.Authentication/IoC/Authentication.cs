@@ -106,6 +106,7 @@ public static class RbiAuthenticationServiceCollectionExtensions
         services.AddScoped<RbiCookieAuthenticationEvents>();
         services.AddScoped<RbiOpenIdConnectEvents>();
         services.AddSingleton<IRbiTokenSessionStore, RbiDistributedTokenSessionStore>();
+        services.AddHttpContextAccessor();
         services.AddScoped<IRbiAuthenticationSessionContext, RbiAuthenticationStateSessionContext>();
         services.AddScoped<RbiUserAccessTokenProvider>();
         services.AddScoped<RbiUserAccessTokenHandler>();

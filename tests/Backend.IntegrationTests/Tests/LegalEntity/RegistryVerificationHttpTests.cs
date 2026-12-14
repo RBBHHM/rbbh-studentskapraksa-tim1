@@ -77,11 +77,40 @@ public class RegistryVerificationHttpTests : AuthenticatedApiFixture
         long id = 0L;
         await InDatabase(async db =>
         {
-            if (legal) { var row = new RBBH.ConnectedParties.DL.Entities.LegalEntity.LegalEntity { Name = "History", CreatedBy = "someone@example.test" }; db.LegalEntities.Add(row); id = row.Id; }
-            else { var row = new RelatedPerson { FirstName = "History", CreatedBy = "someone@example.test" }; db.RelatedPersons.Add(row); id = row.Id; }
+            if (legal) { var row = new RBBH.ConnectedParties.DL.Entities.LegalEntity.LegalEntity { Name = "History", CreatedBy = "reviewer@example.test" }; db.LegalEntities.Add(row); id = row.Id; }
+            else { var row = new RelatedPerson { FirstName = "History", CreatedBy = "reviewer@example.test" }; db.RelatedPersons.Add(row); id = row.Id; }
             await db.SaveChangesAsync();
         });
         Assert.Equal(HttpStatusCode.OK, (await Client.PostAsync(VerifyRoute(legal, id), null)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReviewerWithEditPermissionFromAnotherRoleCannotVerify(bool legal)
+    {
+        var id = await CreateRecord(legal);
+        await InDatabase(async db =>
+        {
+            var reviewer = await db.AppUsers.SingleAsync(user => user.Username == "reviewer");
+            var assignment = await db.UserRoles.SingleAsync(grant => grant.UserId == reviewer.Id);
+            var permissionIds = await db.RolePermissions.Where(row => row.RoleId == assignment.RoleId)
+                .Select(row => row.PermissionId).ToListAsync();
+            var otherRole = new RBBH.ConnectedParties.DL.Entities.Role.Role { Name = "other-review-team" };
+            foreach (var permissionId in permissionIds)
+                otherRole.RolePermissions.Add(new() { PermissionId = permissionId });
+            db.Roles.Add(otherRole);
+            assignment.IsActive = false;
+            await db.SaveChangesAsync();
+            db.UserRoles.Add(new() { UserId = reviewer.Id, RoleId = otherRole.Id });
+            await db.SaveChangesAsync();
+        });
+
+        using var reviewerClient = NewClient("reviewer");
+        var response = await reviewerClient.PostAsync(VerifyRoute(legal, id), null);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("verification.shared_role_required", await response.Content.ReadAsStringAsync());
+        await InDatabase(async db => Assert.False(await db.AuditLogs.AnyAsync(row => row.Action == "VERIFY")));
     }
 
     [Fact]

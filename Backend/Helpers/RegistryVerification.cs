@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using RBBH.ConnectedParties.DL.Persistence;
+using RBBH.ConnectedParties.Exceptions;
+using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.Helpers;
 
@@ -13,5 +17,42 @@ internal static class RegistryVerification
         var email = principal?.FindFirst(ClaimTypes.Email)?.Value ?? principal?.FindFirst("email")?.Value;
         return string.Equals(createdBy.Trim(), username.Trim(), StringComparison.OrdinalIgnoreCase) ||
                string.Equals(createdBy.Trim(), email?.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+    internal static async Task RequireSharedRoleAsync(ConnectedPartiesDbContext db, string? createdBy,
+        IHttpContextAccessor? accessor, string writePermission)
+    {
+        var context = accessor?.HttpContext;
+        var principal = context?.User;
+        if (principal?.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(createdBy))
+            throw new BusinessRuleException(403, "verification.shared_role_required");
+
+        var ct = context!.RequestAborted;
+        var reviewerId = AuthenticatedActor.ApplicationUserId(principal);
+        var subject = AuthenticatedActor.Subject(principal);
+        var origin = createdBy.Trim();
+        var normalized = origin.ToUpperInvariant();
+        var candidates = await db.AppUsers.AsNoTracking()
+            .Where(user => user.IsActive &&
+                (user.Username.ToUpper() == normalized || user.Email.ToUpper() == normalized ||
+                    (user.KeycloakSubjectConfirmed && user.KeycloakId == origin)))
+            .Select(user => user.Id).Take(2).ToListAsync(ct);
+        if (candidates.Count != 1)
+            throw new BusinessRuleException(403, "verification.shared_role_required");
+
+        if (reviewerId is null && subject is not null)
+            reviewerId = await db.AppUsers.AsNoTracking()
+                .Where(user => user.IsActive && user.KeycloakSubjectConfirmed && user.KeycloakId == subject)
+                .Select(user => (long?)user.Id).SingleOrDefaultAsync(ct);
+
+        if (reviewerId == candidates[0])
+            throw new BusinessRuleException(400, SelfDenied);
+
+        var shared = reviewerId is not null && await db.UserRoles.AsNoTracking().AnyAsync(grant =>
+            grant.UserId == reviewerId && grant.IsActive && grant.Role.IsActive &&
+            grant.Role.Name != ApplicationAccessRoles.Guest &&
+            grant.Role.RolePermissions.Any(role => role.Permission.IsActive && role.Permission.Code == writePermission) &&
+            db.UserRoles.Any(owner => owner.UserId == candidates[0] && owner.IsActive && owner.RoleId == grant.RoleId), ct);
+        if (!shared)
+            throw new BusinessRuleException(403, "verification.shared_role_required");
     }
 }

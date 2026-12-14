@@ -100,3 +100,9 @@ Otvorena poslovna pitanja su dopušteni preklopi perioda, smjer porodične veze,
 | Šifrarnici i prevodi | Generička polja tipa ID15 i ID17 zavise od definicije. Aplikacija čita jezike i pakete kao zasebne kataloge. | Zadržati dva jezička šifrarnika kao poslovni izvor. U modelu eksplicitno opisati jedinstvenost jezika i ključa resursa te popisati potrošače generičkih kolona prije preimenovanja. |
 | Audit i izvještajni presjeci | Audit i sačuvani izvještaji čuvaju podatke o ranijem stanju. | Čuvati sljedivost starih ID-jeva. Zadržati historijske presjeke kako bi preuzeti izvještaj sačuvao originalne iznose nakon izmjena registra. |
 | Prava i notifikacije | Korisnik–rola i rola–dozvola su spojne tabele. Notifikacija i pokušaji isporuke imaju zasebne odgovornosti. | Ove granice zadržati. Provjeriti jedinstvenost aktivnih dodjela i politiku čuvanja historije nakon brisanja korisnika. |
+
+## Potvrđeno pravilo za povezana lica i verifikaciju
+
+Jedno lice može imati više istovremeno povezanih lica. Postojeći strani ključ na jednom zapisu već dopušta da više zapisa pokazuje na istog nosioca, što treba zadržati pri prelasku na zasebne veze.
+
+Zapis može verifikovati drugi aktivni korisnik sa zajedničkom aktivnom rolom koja daje pravo izmjene odgovarajućeg registra. Samoverifikacija je zabranjena. Verifikacija se trenutno odnosi na postojeći zapis registra. Kod prelaska na zasebne veze treba prenijeti porijeklo i status tog zapisa te provjeriti obuhvat izvještaja na isti datum.
