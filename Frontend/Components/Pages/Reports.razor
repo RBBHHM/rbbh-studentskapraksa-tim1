@@ -24,16 +24,25 @@ else if (_authenticated)
     @if (_actionError is not null)
     {
         <div class="reports-feedback">
-            <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_actionTitle ?? "reports.download-error"]"
+            <RbiAlert Tone="RbiAlertTone.Danger" Title="@ReportFeedbackTitle()"
                       Announcement="RbiAlertAnnouncement.Assertive">
-                <div>@T[_actionError]</div>
+                <div>@ReportFeedbackMessage(_actionError)</div>
                 @if (_actionTitle == "reports.generation-unconfirmed")
                 {
-                    <RbiButton Variant="RbiButtonVariant.Secondary" Disabled="@(_busy || _refreshing)" OnClick="RefreshArchiveAsync">@T["reports.refresh-archive"]</RbiButton>
+                    <RbiButton Variant="RbiButtonVariant.Secondary" Disabled="@(_busy || _refreshing)" OnClick="RefreshArchiveAsync">@ReportText("reports.refresh-archive", "state.retry")</RbiButton>
                 }
                 @if (_actionTraceId is not null)
                 {
-                    <div>@T.Format("reports.failure-reference", _actionTraceId)</div>
+                    <div>
+                        @if (T["reports.failure-reference"] == "reports.failure-reference")
+                        {
+                            <code>@_actionTraceId</code>
+                        }
+                        else
+                        {
+                            @T.Format("reports.failure-reference", _actionTraceId)
+                        }
+                    </div>
                 }
             </RbiAlert>
         </div>
@@ -390,6 +399,23 @@ else
             _busy = false;
         }
     }
+    private string ReportFeedbackTitle() => _actionTitle == "reports.generation-unconfirmed"
+        ? ReportText(_actionTitle, "reports.archive")
+        : T[_actionTitle ?? "reports.download-error"];
+
+    private string ReportFeedbackMessage(string key) => key switch
+    {
+        "reports.wait-timeout" => ReportText(key, "reports.generation-unknown"),
+        "reports.calendar-closed" => ReportText(key, "errors.finance.calendar.closed"),
+        _ => T[key]
+    };
+
+    private string ReportText(string key, string fallbackKey)
+    {
+        var text = T[key];
+        return text == key ? T[fallbackKey] : text;
+    }
+
     private static string ReportErrorKey(RegistryApiException exception) => exception.Code switch
     {
         "finance.source_not_configured" => "reports.source-disabled",

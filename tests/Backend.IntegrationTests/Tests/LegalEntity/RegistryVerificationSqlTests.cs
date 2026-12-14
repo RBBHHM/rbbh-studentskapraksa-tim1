@@ -41,6 +41,23 @@ public sealed class RegistryVerificationSqlTests : AuthenticatedApiFixture
     }
 
     [SqlServerFact]
+    public async Task LegacyDisplayNameWithoutAccentsResolvesOnSqlServer()
+    {
+        var id = await CreateLegal();
+        await InDatabase(async db =>
+        {
+            var author = await db.AppUsers.SingleAsync(user => user.Username == "creator");
+            author.FirstName = "Test";
+            author.LastName = "Kovačević";
+            (await db.LegalEntities.SingleAsync(row => row.Id == id)).CreatedBy = "Test KOVACEVIC";
+            await db.SaveChangesAsync();
+        });
+
+        using var reviewer = NewClient("reviewer");
+        Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsync($"/api/verification/legal-person/{id}", null)).StatusCode);
+    }
+
+    [SqlServerFact]
     public async Task SimultaneousVerificationsCommitExactlyOneAudit()
     {
         var id = await CreateLegal();

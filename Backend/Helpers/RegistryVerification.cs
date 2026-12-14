@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Claims;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using RBBH.ConnectedParties.DL.Persistence;
 using RBBH.ConnectedParties.Exceptions;
@@ -43,11 +45,28 @@ internal static class RegistryVerification
         {
             // Older registry rows recorded the display name. Include inactive accounts
             // when checking for name collisions before attributing a historical record.
-            candidates = await db.AppUsers.AsNoTracking()
-                .Where(user => user.FirstName.Trim() != "" && user.LastName.Trim() != "" &&
-                    (user.FirstName.Trim() + " " + user.LastName.Trim()).ToUpper() == normalized)
-                .Select(user => new { user.Id, IsActive = user.IsActive && user.KeycloakSubjectConfirmed })
-                .Take(2).ToListAsync(ct);
+            var names = db.AppUsers.AsNoTracking()
+                .Where(user => user.FirstName.Trim() != "" && user.LastName.Trim() != "")
+                .Select(user => new
+                {
+                    user.Id,
+                    IsActive = user.IsActive && user.KeycloakSubjectConfirmed,
+                    Name = user.FirstName.Trim() + " " + user.LastName.Trim()
+                });
+
+            if (db.Database.IsSqlServer())
+            {
+                candidates = await names
+                    .Where(user => EF.Functions.Collate(user.Name, "Latin1_General_100_CI_AI") == origin)
+                    .Select(user => new { user.Id, user.IsActive }).Take(2).ToListAsync(ct);
+            }
+            else
+            {
+                var legacyName = FoldDisplayName(origin);
+                candidates = (await names.ToListAsync(ct))
+                    .Where(user => FoldDisplayName(user.Name) == legacyName)
+                    .Select(user => new { user.Id, user.IsActive }).Take(2).ToList();
+            }
         }
         if (candidates.Count != 1 || !candidates[0].IsActive)
             throw new BusinessRuleException(409, ProvenanceRequired);
@@ -68,4 +87,8 @@ internal static class RegistryVerification
         if (!shared)
             throw new BusinessRuleException(403, SharedRoleRequired);
     }
+    private static string FoldDisplayName(string name) =>
+        string.Concat(name.Normalize(NormalizationForm.FormD)
+            .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark))
+            .ToUpperInvariant();
 }

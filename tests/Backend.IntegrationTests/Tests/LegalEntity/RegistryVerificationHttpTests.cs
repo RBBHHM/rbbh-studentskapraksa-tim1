@@ -94,15 +94,15 @@ public class RegistryVerificationHttpTests : AuthenticatedApiFixture
         {
             var owner = await db.AppUsers.SingleAsync(user => user.Username == "reviewer");
             owner.FirstName = "Historical";
-            owner.LastName = "Creator";
+            owner.LastName = "Kovačević";
             if (duplicate)
             {
                 var other = await db.AppUsers.SingleAsync(user => user.Username == "admin2");
                 other.FirstName = owner.FirstName;
-                other.LastName = owner.LastName;
+                other.LastName = "Kovacevic";
                 other.IsActive = false;
             }
-            var row = new RelatedPerson { FirstName = "Fixture", CreatedBy = "historical CREATOR" };
+            var row = new RelatedPerson { FirstName = "Fixture", CreatedBy = "historical KOVACEVIC" };
             db.RelatedPersons.Add(row);
             await db.SaveChangesAsync();
             id = row.Id;
