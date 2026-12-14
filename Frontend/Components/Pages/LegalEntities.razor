@@ -97,9 +97,31 @@ else
                     <ol>
                         @if (result.Details.Count > 0)
                         {
-                            @foreach (var issue in result.Details.OrderBy(issue => issue.Row))
+                            @foreach (var row in result.Details.GroupBy(issue => issue.Row).OrderBy(group => group.Key))
                             {
-                                <li>@ImportFeedback.Format(issue, T)</li>
+                                <li>
+                                    <strong>@T.Format("import.row-detail", row.Key, string.Empty)</strong>
+                                    <ul>
+                                        @foreach (var issue in row)
+                                        {
+                                            var (field, message) = ImportFeedback.Describe(issue, T);
+                                            <li>
+                                                @if (field is not null)
+                                                {
+                                                    <strong>@field</strong>
+                                                }
+                                                @if (message is not null)
+                                                {
+                                                    <span>@message</span>
+                                                }
+                                                @if (field is null && message is null)
+                                                {
+                                                    <span>@T["errors.request.invalid.detail"]</span>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                </li>
                             }
                         }
                         else

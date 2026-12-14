@@ -379,7 +379,10 @@ public partial class LegalEntityService : ILegalEntityService
                 check("fbaId", () =>
                 {
                     if (!string.IsNullOrWhiteSpace(dto.FbaId))
-                        throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.resident.forbidden"));
+                    {
+                        const string key = "validation.registry.fba.resident.forbidden";
+                        throw new ValidationException("fbaId", BackendMessages.Message(key)) { ResourceKey = key };
+                    }
                 });
             }
             else
@@ -387,7 +390,10 @@ public partial class LegalEntityService : ILegalEntityService
                 check("taxNumber", () =>
                 {
                     if (!string.IsNullOrWhiteSpace(dto.TaxNumber))
-                        throw new ValidationException("taxNumber", BackendMessages.Message("validation.registry.tax.nonresident.forbidden"));
+                    {
+                        const string key = "validation.registry.tax.nonresident.forbidden";
+                        throw new ValidationException("taxNumber", BackendMessages.Message(key)) { ResourceKey = key };
+                    }
                 });
                 check("fbaId", () =>
                 {

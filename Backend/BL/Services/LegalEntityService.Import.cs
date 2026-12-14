@@ -87,8 +87,8 @@ public partial class LegalEntityService
                 var name           = ExcelImportSchema.CellText(ws.Cell(row, Column(1)));
                 var tipStr         = ExcelImportSchema.CellText(ws.Cell(row, Column(2)));
                 var taxNumber      = ExcelImportSchema.IdentifierText(ws.Cell(row, Column(3)));
-                var fbaId          = ExcelImportSchema.CellText(ws.Cell(row, Column(4)));
-                var matbroj        = isTemplate ? string.Empty : ExcelImportSchema.CellText(ws.Cell(row, Column(5)));
+                var fbaId          = ExcelImportSchema.IdentifierText(ws.Cell(row, Column(4)));
+                var matbroj        = isTemplate ? string.Empty : ExcelImportSchema.IdentifierText(ws.Cell(row, Column(5)));
                 var basisOfConn    = ExcelImportSchema.CellText(ws.Cell(row, Column(6)));
                 var connBankStr    = ExcelImportSchema.CellText(ws.Cell(row, Column(8)));
                 var dateFromStr    = ExcelImportSchema.CellText(ws.Cell(row, Column(9)));
@@ -116,6 +116,7 @@ public partial class LegalEntityService
                 DateTime? dateFrom = issues.Read("dateFrom", () => ExcelImportSchema.ParseOptionalDate(dateFromStr, "Datum od"));
                 DateTime? dateTo   = issues.Read("dateTo", () => ExcelImportSchema.ParseOptionalDate(dateToStr, "Datum do"));
 
+                var registrationNumber = hasRegistrationColumn ? ExcelImportSchema.IdentifierText(ws.Cell(row, Column(11))) : null;
                 var dto = new CreateLegalEntityDTO
                 {
                     IsResident         = isResident,
@@ -127,7 +128,7 @@ public partial class LegalEntityService
                     ConnectedWithBank  = connectedWithBank,
                     DateFrom           = dateFrom,
                     DateTo             = dateTo,
-                    MaticniBroj = hasRegistrationColumn ? ExcelImportSchema.CellText(ws.Cell(row, Column(11))) : null,
+                    MaticniBroj = string.IsNullOrWhiteSpace(registrationNumber) ? null : registrationNumber,
                     GccNumber = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, Column(12))) : null,
                     IsLargeExposure = isV2 ? issues.Read("isLargeExposure", () => ParseExposure(ExcelImportSchema.CellText(ws.Cell(row, Column(14))))) : null
                 };

@@ -17,32 +17,40 @@ public sealed class ImportFeedbackTests
         return new(localizer.Object);
     }
 
-    [Fact]
-    public void MissingFieldTranslationKeepsTheColumnAndHidesTheRawKey()
-    {
-        var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(
-            3, "fbaId", "validation.invalid", "validation.registry.fba.resident.forbidden");
-        Assert.Equal("import.row-detail:3|person.fba", ImportFeedback.Format(issue, Text()));
-    }
-
     [Theory]
-    [InlineData("Ostavite prazno za rezidenta.", "import.row-field-error:3|FBA ID|Ostavite prazno za rezidenta.")]
-    [InlineData(null, "import.row-detail:3|Za rezidenta FBA ID je neaktivan.")]
-    [InlineData("", "import.row-detail:3|Za rezidenta FBA ID je neaktivan.")]
-    public void ResidentFbaIssueExplainsTheRuleWithCurrentAndOlderLanguagePacks(
-        string? translation, string expected)
+    [InlineData("fbaId", "validation.registry.fba.resident.forbidden", "FBA ID", "Rezident")]
+    [InlineData("taxNumber", "validation.registry.tax.nonresident.forbidden", "Porezni broj", "Nerezident")]
+    public void ForbiddenIdentifierExplainsWhatToClearEvenWithAnOlderPack(
+        string field, string code, string label, string residency)
     {
-        const string key = "validation.registry.fba.resident.forbidden";
         var labels = new Dictionary<string, string>
         {
             ["person.fba"] = "FBA ID",
-            ["guide.legal.point4"] = "Za rezidenta FBA ID je neaktivan; nerezident treba FBA ID. Datum od je obavezan."
+            ["legal.tax"] = "Porezni broj",
+            ["common.delete"] = "Obriši",
+            ["person.resident"] = "Rezident",
+            ["person.nonresident"] = "Nerezident"
         };
-        if (translation is not null)
-            labels[key] = translation;
+        var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(3, field, code, "Older API wording.");
 
-        var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(3, "fbaId", "validation.invalid", key);
-        Assert.Equal(expected, ImportFeedback.Format(issue, Text(labels)));
+        Assert.Equal((label, $"Obriši ({residency})."), ImportFeedback.Describe(issue, Text(labels)));
+
+        labels["import.clear-identifier"] = "Obrišite vrijednost.";
+        Assert.Equal((label, $"import.clear-identifier:{residency}"), ImportFeedback.Describe(issue, Text(labels)));
+    }
+
+    [Fact]
+    public void InvalidRegistrationExplainsThatAnOptionalValueCanBeCleared()
+    {
+        var labels = new Dictionary<string, string>
+        {
+            ["legal.registration"] = "Matični broj",
+            ["import.registration-optional"] = "Ispravite vrijednost ili obrišite unos ako nemate matični broj."
+        };
+        var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(
+            3, "maticniBroj", "validation.invalid", "Unesite samo cifre.");
+        Assert.Equal(("Matični broj", "Unesite samo cifre. Ispravite vrijednost ili obrišite unos ako nemate matični broj."),
+            ImportFeedback.Describe(issue, Text(labels)));
     }
 
     [Theory]

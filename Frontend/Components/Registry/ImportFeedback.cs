@@ -8,6 +8,19 @@ public static class ImportFeedback
 {
     public static string Format(RegistryImportIssue issue, AppText text)
     {
+        var (field, message) = Describe(issue, text);
+        if (message is null)
+            return field is null
+                ? text.Format("import.row-error", issue.Row)
+                : text.Format("import.row-detail", issue.Row, field);
+
+        return field is null
+            ? text.Format("import.row-detail", issue.Row, message)
+            : text.Format("import.row-field-error", issue.Row, field, message);
+    }
+
+    public static (string? Field, string? Message) Describe(RegistryImportIssue issue, AppText text)
+    {
         var field = issue.Field switch
         {
             "name" => "legal.name",
@@ -35,43 +48,55 @@ public static class ImportFeedback
             "relatedToPersonId" => "person.related-to",
             _ => null
         };
-        var message = issue.Message;
-        if (Regex.IsMatch(message, @"^(?:validation|workbook|errors)(?:\.[a-z0-9-]+)+$"))
+        var label = field is null ? null : text[field];
+        var residency = (issue.Code, issue.Message) switch
         {
-            var translated = text[message];
-            if (string.IsNullOrWhiteSpace(translated) || translated == message)
-            {
-                // Older language packs already explain the resident FBA rule in the legal guide.
-                if (message == "validation.registry.fba.resident.forbidden" &&
-                    ResidentFbaGuidance(text) is { } guidance)
-                    return text.Format("import.row-detail", issue.Row, guidance);
-
-                return field is null
-                    ? text.Format("import.row-error", issue.Row)
-                    : text.Format("import.row-detail", issue.Row, text[field]);
-            }
-            message = translated;
+            ("validation.registry.fba.resident.forbidden", _) or
+                (_, "validation.registry.fba.resident.forbidden") => "person.resident",
+            ("validation.registry.tax.nonresident.forbidden", _) or
+                (_, "validation.registry.tax.nonresident.forbidden") => "person.nonresident",
+            _ => null
+        };
+        if (residency is not null)
+        {
+            const string key = "import.clear-identifier";
+            var instruction = Translation(text, key) is null
+                ? $"{text["common.delete"]} ({text[residency]})."
+                : text.Format(key, text[residency]);
+            return (label, instruction);
         }
 
-        return field is null
-            ? text.Format("import.row-detail", issue.Row, message)
-            : text.Format("import.row-field-error", issue.Row, text[field], message);
+        var message = issue.Message ?? string.Empty;
+        if (issue.Code == "registry.bank_customer_not_found")
+            message = Translation(text, "legal.bank-customer-not-found") ?? message;
+
+        string? detail = message;
+        if (string.IsNullOrWhiteSpace(message) ||
+            Regex.IsMatch(message, @"^(?:validation|workbook|errors)(?:\.[a-z0-9-]+)+$"))
+        {
+            detail = Translation(text, message);
+            detail ??= message switch
+            {
+                "validation.registry.registration.digits" or "validation.registry.registration.length" =>
+                    Translation(text, "legal.validation.registration"),
+                _ when message.EndsWith(".required", StringComparison.Ordinal) =>
+                    Translation(text, "validation.required"),
+                _ => null
+            };
+        }
+
+        if ((issue.Field is "matbroj" or "maticniBroj") &&
+            Translation(text, "import.registration-optional") is { } registrationGuidance)
+            detail = detail is null ? registrationGuidance : $"{detail} {registrationGuidance}";
+
+        return (label, detail);
     }
 
-    private static string? ResidentFbaGuidance(AppText text)
+    private static string? Translation(AppText text, string key)
     {
-        const string key = "guide.legal.point4";
-        var guidance = text[key].Trim();
-        if (guidance.Length == 0 || guidance == key)
-            return null;
-
-        var sentenceEnd = guidance.IndexOf(". ", StringComparison.Ordinal);
-        var firstSentence = sentenceEnd < 0 ? guidance : guidance[..(sentenceEnd + 1)];
-        var clauseEnd = firstSentence.IndexOf(';');
-        if (clauseEnd > 0 && firstSentence[..clauseEnd].Contains(text["person.fba"], StringComparison.OrdinalIgnoreCase))
-            return firstSentence[..clauseEnd] + ".";
-
-        return firstSentence;
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        var value = text[key];
+        return string.IsNullOrWhiteSpace(value) || value == key ? null : value;
     }
 
     public static string Format(string error, AppText text, IReadOnlyList<string> columnKeys)

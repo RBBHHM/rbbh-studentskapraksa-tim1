@@ -183,6 +183,8 @@
     "import.row-limit": "The workbook contains {0} rows; the maximum is {1}.",
     "import.download-template": "Download template",
     "import.row-detail": "Row {0}: {1}",
+    "import.clear-identifier": "Clear this cell. This field is not allowed for the selected type ({0}).",
+    "import.registration-optional": "Correct the value or clear the cell if you do not have a registration number.",
     "import.row-field-error": "Row {0}, {1}: {2}",
     "import.invalid-workbook": "The workbook was rejected. Check the format and integrity of the .xlsx file.",
     "audit.title": "Audit log",

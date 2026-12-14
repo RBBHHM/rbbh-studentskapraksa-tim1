@@ -19,7 +19,7 @@ internal sealed class WorkbookRowValidation(ImportResultDTO result, int row)
     internal void Check(string field, Action validate)
     {
         try { validate(); }
-        catch (ValidationException exception) { Add(field, exception.ErrorMessage); }
+        catch (ValidationException exception) { Add(field, exception.ErrorMessage, exception.ResourceKey ?? "validation.invalid"); }
     }
 
     internal T Read<T>(string field, Func<T> read)

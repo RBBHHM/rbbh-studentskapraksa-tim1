@@ -5,6 +5,7 @@ namespace RBBH.ConnectedParties.Exceptions
         public string? Field { get; set; }
 
         public string ErrorMessage { get; set; }
+        public string? ResourceKey { get; init; }
 
         public ValidationException(string field, string errorMessage)
             : base($"Validacija nije prošla za polje '{field}': {errorMessage}")

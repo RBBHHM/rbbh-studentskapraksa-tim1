@@ -183,6 +183,8 @@
     "import.row-limit": "Datoteka ima {0} redova; dozvoljeno je najviše {1}.",
     "import.download-template": "Preuzmi predložak",
     "import.row-detail": "Red {0}: {1}",
+    "import.clear-identifier": "Obrišite vrijednost iz ove ćelije. Polje nije dozvoljeno za odabrani tip ({0}).",
+    "import.registration-optional": "Ispravite vrijednost ili obrišite unos ako nemate matični broj.",
     "import.row-field-error": "Red {0}, {1}: {2}",
     "import.invalid-workbook": "Excel dokument nije prihvaćen. Provjerite format i ispravnost .xlsx datoteke.",
     "audit.title": "Audit evidencija",

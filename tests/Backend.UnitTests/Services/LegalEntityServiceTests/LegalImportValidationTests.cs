@@ -106,6 +106,46 @@ public sealed class LegalImportValidationTests
     }
 
     [Theory]
+    [InlineData(true, "1234567890123", "123", "fbaId", "validation.registry.fba.resident.forbidden")]
+    [InlineData(false, "1234567890125", "", "taxNumber", "validation.registry.tax.nonresident.forbidden")]
+    public async Task ImportReportsForbiddenAndInvalidOrMissingIdentifiersTogether(
+        bool resident, string taxNumber, string fbaId, string forbiddenField, string forbiddenCode)
+    {
+        using var db = InMemoryContextFactory.Create();
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance);
+        var dto = Valid();
+        dto.IsResident = resident;
+        dto.TaxNumber = taxNumber;
+        dto.FbaId = fbaId;
+        dto.Matbroj = "1A";
+        using var stream = Workbook(dto);
+
+        var result = await service.ImportFromExcelAsync(stream, "fixture");
+
+        Assert.Equal(0, result.Imported);
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(new[] { "fbaId", "matbroj", "taxNumber" }, result.Details.Select(issue => issue.Field).Order());
+        Assert.Contains(result.Details, issue => issue.Field == forbiddenField && issue.Code == forbiddenCode);
+        Assert.All(result.Details, issue => Assert.Equal(2, issue.Row));
+    }
+
+    [Fact]
+    public async Task ImportAcceptsBlankOptionalRegistration()
+    {
+        using var db = InMemoryContextFactory.Create();
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance);
+        var dto = Valid();
+        dto.Matbroj = " ";
+        using var stream = Workbook(dto);
+
+        var result = await service.ImportFromExcelAsync(stream, "fixture");
+
+        Assert.Equal(1, result.Imported);
+        Assert.Empty(result.Details);
+        Assert.Null(Assert.Single(db.LegalEntities).Matbroj);
+    }
+
+    [Theory]
     [InlineData("not-an-excel-file private-marker")]
     [InlineData("PK\u0003\u0004truncated private-marker")]
     public async Task InvalidWorkbookReturnsBusinessValidationWithoutInternalParserDetails(string content)
@@ -165,7 +205,8 @@ public sealed class LegalImportValidationTests
         for (var row = 0; row < rows.Length; row++)
         {
             var dto = rows[row];
-            string[] values = [dto.Name, "Nerezident", "", dto.FbaId!, dto.Matbroj!, dto.BasisOfConnection,
+            string[] values = [dto.Name, dto.IsResident ? "Rezident" : "Nerezident", dto.TaxNumber ?? "",
+                dto.FbaId ?? "", dto.Matbroj ?? "", dto.BasisOfConnection,
                 new string('a', 501), "DA", "01.01.2026", ""];
             for (var column = 0; column < values.Length; column++) sheet.Cell(row + 2, column + 1).Value = values[column];
         }
