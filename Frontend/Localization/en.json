@@ -183,6 +183,7 @@
     "import.row-limit": "The workbook contains {0} rows; the maximum is {1}.",
     "import.download-template": "Download template",
     "import.row-detail": "Row {0}: {1}",
+    "import.family-expected-value": "For an immediate family member, enter “{0}” or leave this cell blank.",
     "import.clear-identifier": "Clear this cell. This field is not allowed for the selected type ({0}).",
     "import.registration-optional": "Correct the value or clear the cell if you do not have a registration number.",
     "import.row-field-error": "Row {0}, {1}: {2}",

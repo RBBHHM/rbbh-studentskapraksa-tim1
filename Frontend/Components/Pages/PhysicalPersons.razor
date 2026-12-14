@@ -104,13 +104,20 @@ else
                 <RbiText Tone="RbiTextTone.Secondary" Class="registry-family__description">@T["family.description"]</RbiText>
             </div>
         </div>
+        <RegistrySearch Id="family-search" @bind-Value="_familySearch" @bind-Value:after="SearchFamilyAsync" />
         <label for="family-person" class="registry-family__label">@T["family.person"]</label>
         <div class="registry-family__select"><RbiSelect TValue="long?" Id="family-person" @bind-Value="_treePerson" @bind-Value:after="LoadTreeAsync" Placeholder="@T["family.placeholder"]">
-            @foreach (var person in _people) { <option value="@person.Id">@person.FirstName @person.LastName — @T[person.RelatedToPersonId.HasValue ? "person.family" : person.IsIdentifiedStaff ? "person.employee" : "person.related"]</option> }
+            @foreach (var person in FamilyChoices) { <option value="@person.Id">@person.FirstName @person.LastName — @T[person.RelatedToPersonId.HasValue ? "person.family" : person.IsIdentifiedStaff ? "person.employee" : "person.related"]</option> }
         </RbiSelect></div>
-        @if (HasMorePeople)
+        @if (string.IsNullOrWhiteSpace(_familySearch) ? HasMorePeople : _familyResults.Count < _familyTotal)
         {
-            <RbiButton Variant="RbiButtonVariant.Ghost" Disabled="_peopleLoading" OnClick="LoadMorePeopleAsync">@T["person.load-more"]</RbiButton>
+            <RbiButton Variant="RbiButtonVariant.Ghost" Disabled="@(_peopleLoading || _familySearching)" OnClick="LoadMoreFamilyAsync">@T["person.load-more"]</RbiButton>
+        }
+        @if (_familySearchError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_familySearchError]" /> }
+        else if (_familySearching) { <div role="status">@T["state.loading"]</div> }
+        else if (!string.IsNullOrWhiteSpace(_familySearch) && _familyResults.Count == 0)
+        {
+            <RbiText Tone="RbiTextTone.Secondary">@T["state.no-match"]</RbiText>
         }
         @if (_peopleError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_peopleError]" /> }
         <div class="registry-family__panel">
@@ -227,7 +234,7 @@ else
             var period = InitialPeriod.ReadAsync(Period, _token);
             await Task.WhenAll(period, LoadPageAsync(_peoplePage.Page));
             (_periodLocked, _periodError) = await period;
-            var previousSelection = _people.FirstOrDefault(person => person.Id == _treePerson);
+            var previousSelection = FamilyChoices.FirstOrDefault(person => person.Id == _treePerson);
             _people = [];
             _peopleOptionPage = 0;
             _peopleOptionTotal = 0;
@@ -251,6 +258,47 @@ else
         _peopleOptionPage = page.Page;
         _peopleOptionTotal = page.Total;
         _peopleOptionSize = page.PageSize;
+    }
+
+    private readonly LatestPageRequest _familySearchRequest = new();
+    private IReadOnlyList<RelatedPerson> _familyResults = [];
+    private string? _familySearch, _familySearchError;
+    private int _familyResultPage, _familyTotal;
+    private bool _familySearching;
+    private RelatedPerson? _familySelection;
+
+    private IEnumerable<RelatedPerson> FamilyChoices =>
+        (string.IsNullOrWhiteSpace(_familySearch) ? _people : _familyResults)
+            .Concat(_familySelection is { } selected && selected.Id == _treePerson
+                ? new[] { selected } : Array.Empty<RelatedPerson>())
+            .DistinctBy(person => person.Id);
+
+    private Task SearchFamilyAsync()
+    {
+        _familyResults = [];
+        _familyTotal = 0;
+        _familySearchError = null;
+        return LoadFamilyResultsAsync(1, debounce: true);
+    }
+
+    private Task LoadMoreFamilyAsync() => string.IsNullOrWhiteSpace(_familySearch)
+        ? LoadMorePeopleAsync()
+        : LoadFamilyResultsAsync(_familyResultPage + 1, debounce: false);
+
+    private async Task LoadFamilyResultsAsync(int page, bool debounce)
+    {
+        var search = _familySearch?.Trim();
+        _familySearching = !string.IsNullOrEmpty(search);
+        await _familySearchRequest.RunAsync(_token, debounce && _familySearching, async token =>
+        {
+            if (string.IsNullOrEmpty(search)) return;
+            var results = await Api.PageAsync(page, search, token);
+            token.ThrowIfCancellationRequested();
+            _familyResults = _familyResults.Concat(results.Items).DistinctBy(person => person.Id).ToArray();
+            _familyResultPage = results.Page;
+            _familyTotal = results.Total;
+            _familySearchError = null;
+        }, exception => _familySearchError = exception.MessageKey, () => _familySearching = false);
     }
 
     private async Task LoadMorePeopleAsync()
@@ -409,6 +457,7 @@ else
         _treeRequest?.Cancel(); _treeRequest?.Dispose(); _treeRequest = CancellationTokenSource.CreateLinkedTokenSource(_token);
         var token = _treeRequest.Token;
         _tree = []; _treeError = false; _treeLoading = _treePerson.HasValue;
+        _familySelection = FamilyChoices.FirstOrDefault(person => person.Id == _treePerson);
         if (_treePerson is not { } id) return;
         try { var result = await Api.TreeAsync(id, token); token.ThrowIfCancellationRequested(); _tree = result; }
         catch (RegistryApiException) { if (!token.IsCancellationRequested) _treeError = true; }

@@ -818,7 +818,8 @@ public class RelatedPersonService(
                     void CheckFlag(string value, string field, bool expected)
                     {
                         if (ParseBoolean(value) is { } flag && flag != expected)
-                            issues.Add(field, BackendMessages.Message("validation.person.family.flag.conflict"));
+                            issues.Add(field, BackendMessages.Message("validation.person.family.flag.conflict"),
+                                expected ? "import.family_flag_yes" : "import.family_flag_no");
                     }
                     CheckFlag(staffValue, "isIdentifiedStaff", dto.IsIdentifiedStaff);
                     CheckFlag(noFamilyStr, isTemplate ? "hasFamilyMembers" : "declarationNoFamilyMembers", isTemplate ? !dto.DeclarationNoFamilyMembers : dto.DeclarationNoFamilyMembers);

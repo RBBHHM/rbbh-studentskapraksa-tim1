@@ -183,6 +183,7 @@
     "import.row-limit": "Die Arbeitsmappe enthält {0} Zeilen; maximal zulässig sind {1}.",
     "import.download-template": "Vorlage herunterladen",
     "import.row-detail": "Zeile {0}: {1}",
+    "import.family-expected-value": "Geben Sie für ein Mitglied der Kernfamilie „{0}“ ein oder lassen Sie die Zelle leer.",
     "import.clear-identifier": "Leeren Sie diese Zelle. Für den gewählten Typ ({0}) ist dieses Feld nicht zulässig.",
     "import.registration-optional": "Korrigieren Sie den Wert oder leeren Sie die Zelle, wenn Sie keine Registrierungsnummer haben.",
     "import.row-field-error": "Zeile {0}, {1}: {2}",

@@ -61,6 +61,15 @@ public static class ImportFeedback
             return (label, instruction);
         }
 
+        if (issue.Code is "import.family_flag_yes" or "import.family_flag_no")
+        {
+            var expected = text[issue.Code == "import.family_flag_yes" ? "common.yes" : "common.no"];
+            const string key = "import.family-expected-value";
+            return (label, Translation(text, key) is null
+                ? $"{text["person.family"]} → {expected}"
+                : text.Format(key, expected));
+        }
+
         var message = issue.Message ?? string.Empty;
         var bankResource = (issue.Code, message) switch
         {
@@ -90,6 +99,8 @@ public static class ImportFeedback
             {
                 "validation.registry.registration.digits" or "validation.registry.registration.length" =>
                     Translation(text, "legal.validation.registration"),
+                "errors.registry.bank.tax.not.found" =>
+                    Translation(text, "errors.registry.legal.not.found"),
                 "validation.tax.format" or "validation.tax.checksum" =>
                     Translation(text, "legal.validation.tax"),
                 "validation.registry.legal.tax.duplicate" or "validation.registry.legal.fba.duplicate" =>
