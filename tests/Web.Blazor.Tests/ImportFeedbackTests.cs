@@ -26,9 +26,9 @@ public sealed class ImportFeedbackTests
     }
 
     [Theory]
-    [InlineData("Ostavite prazno za rezidenta.", "Ostavite prazno za rezidenta.")]
-    [InlineData(null, "Rezident treba porezni broj, a FBA ID je neaktivan.")]
-    [InlineData("", "Rezident treba porezni broj, a FBA ID je neaktivan.")]
+    [InlineData("Ostavite prazno za rezidenta.", "import.row-field-error:3|FBA ID|Ostavite prazno za rezidenta.")]
+    [InlineData(null, "import.row-detail:3|Za rezidenta FBA ID je neaktivan.")]
+    [InlineData("", "import.row-detail:3|Za rezidenta FBA ID je neaktivan.")]
     public void ResidentFbaIssueExplainsTheRuleWithCurrentAndOlderLanguagePacks(
         string? translation, string expected)
     {
@@ -36,13 +36,13 @@ public sealed class ImportFeedbackTests
         var labels = new Dictionary<string, string>
         {
             ["person.fba"] = "FBA ID",
-            ["guide.legal.point4"] = "Rezident treba porezni broj, a FBA ID je neaktivan. Datum od je obavezan."
+            ["guide.legal.point4"] = "Za rezidenta FBA ID je neaktivan; nerezident treba FBA ID. Datum od je obavezan."
         };
         if (translation is not null)
             labels[key] = translation;
 
         var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(3, "fbaId", "validation.invalid", key);
-        Assert.Equal($"import.row-field-error:3|FBA ID|{expected}", ImportFeedback.Format(issue, Text(labels)));
+        Assert.Equal(expected, ImportFeedback.Format(issue, Text(labels)));
     }
 
     [Theory]

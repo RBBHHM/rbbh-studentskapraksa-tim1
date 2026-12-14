@@ -42,14 +42,13 @@ public static class ImportFeedback
             if (string.IsNullOrWhiteSpace(translated) || translated == message)
             {
                 // Older language packs already explain the resident FBA rule in the legal guide.
-                translated = message == "validation.registry.fba.resident.forbidden"
-                    ? ResidentFbaGuidance(text)
-                    : null;
+                if (message == "validation.registry.fba.resident.forbidden" &&
+                    ResidentFbaGuidance(text) is { } guidance)
+                    return text.Format("import.row-detail", issue.Row, guidance);
 
-                if (translated is null)
-                    return field is null
-                        ? text.Format("import.row-error", issue.Row)
-                        : text.Format("import.row-detail", issue.Row, text[field]);
+                return field is null
+                    ? text.Format("import.row-error", issue.Row)
+                    : text.Format("import.row-detail", issue.Row, text[field]);
             }
             message = translated;
         }
@@ -67,7 +66,12 @@ public static class ImportFeedback
             return null;
 
         var sentenceEnd = guidance.IndexOf(". ", StringComparison.Ordinal);
-        return sentenceEnd < 0 ? guidance : guidance[..(sentenceEnd + 1)];
+        var firstSentence = sentenceEnd < 0 ? guidance : guidance[..(sentenceEnd + 1)];
+        var clauseEnd = firstSentence.IndexOf(';');
+        if (clauseEnd > 0 && firstSentence[..clauseEnd].Contains(text["person.fba"], StringComparison.OrdinalIgnoreCase))
+            return firstSentence[..clauseEnd] + ".";
+
+        return firstSentence;
     }
 
     public static string Format(string error, AppText text, IReadOnlyList<string> columnKeys)

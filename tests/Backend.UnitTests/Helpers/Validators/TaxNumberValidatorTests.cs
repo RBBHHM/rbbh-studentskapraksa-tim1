@@ -9,11 +9,13 @@ namespace UnitTests.Helpers.Validators
         // Isti algoritam kontrolne cifre kao JMBG -> "1111111111111" je validan.
         private const string ValidTaxNumber = "1111111111111";
 
-        [Fact]
-        public void ValidateTaxNumber_WithValidNumber_ReturnsTrue()
+        [Theory]
+        [InlineData(ValidTaxNumber)]
+        [InlineData("1234567890125")]
+        public void ValidateTaxNumber_WithValidNumber_ReturnsTrue(string taxNumber)
         {
             // Act
-            var result = TaxNumberValidator.ValidateTaxNumber(ValidTaxNumber);
+            var result = TaxNumberValidator.ValidateTaxNumber(taxNumber);
 
             // Assert
             result.Should().BeTrue();
@@ -55,21 +57,20 @@ namespace UnitTests.Helpers.Validators
 
             // Assert
             act.Should().Throw<ValidationException>()
-                .WithMessage("*13-cifreni broj*");
+                .Which.ErrorMessage.Should().Be("validation.tax.format");
         }
 
-        [Fact]
-        public void ValidateTaxNumber_WithInvalidControlDigit_ThrowsValidationException()
+        [Theory]
+        [InlineData("1111111111110")]
+        [InlineData("1234567890123")]
+        public void ValidateTaxNumber_WithInvalidControlDigit_ThrowsValidationException(string taxNumber)
         {
-            // Arrange
-            var taxNumber = "1111111111110";
-
             // Act
             var act = () => TaxNumberValidator.ValidateTaxNumber(taxNumber);
 
             // Assert
             act.Should().Throw<ValidationException>()
-                .WithMessage("*kontrolna cifra*");
+                .Which.ErrorMessage.Should().Be("validation.tax.checksum");
         }
     }
 }
