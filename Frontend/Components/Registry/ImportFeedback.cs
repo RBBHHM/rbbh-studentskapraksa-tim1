@@ -40,7 +40,10 @@ public static class ImportFeedback
         {
             var translated = text[message];
             // The API can return a resource key while a database pack is being updated.
-            if (translated == message) return text.Format("import.row-error", issue.Row);
+            if (translated == message)
+                return field is null
+                    ? text.Format("import.row-error", issue.Row)
+                    : text.Format("import.row-detail", issue.Row, text[field]);
             message = translated;
         }
 

@@ -16,6 +16,14 @@ public sealed class ImportFeedbackTests
         return new(localizer.Object);
     }
 
+    [Fact]
+    public void MissingFieldTranslationKeepsTheColumnAndHidesTheRawKey()
+    {
+        var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(
+            3, "fbaId", "validation.invalid", "validation.registry.fba.resident.forbidden");
+        Assert.Equal("import.row-detail:3|person.fba", ImportFeedback.Format(issue, Text()));
+    }
+
     [Theory]
     [InlineData("Excel predložak mora sadržavati tačno 15 kolona, a pronađeno je 1. Nemojte dodavati...", "import.column-count:15|1")]
     [InlineData("Kolona A ima neispravno zaglavlje. Očekivano je 'Ime', a pronađeno 'private-marker'.", "import.header-error:A|person.first-name")]
