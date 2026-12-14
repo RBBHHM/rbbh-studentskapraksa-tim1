@@ -39,17 +39,35 @@ public static class ImportFeedback
         if (Regex.IsMatch(message, @"^(?:validation|workbook|errors)(?:\.[a-z0-9-]+)+$"))
         {
             var translated = text[message];
-            // The API can return a resource key while a database pack is being updated.
-            if (translated == message)
-                return field is null
-                    ? text.Format("import.row-error", issue.Row)
-                    : text.Format("import.row-detail", issue.Row, text[field]);
+            if (string.IsNullOrWhiteSpace(translated) || translated == message)
+            {
+                // Older language packs already explain the resident FBA rule in the legal guide.
+                translated = message == "validation.registry.fba.resident.forbidden"
+                    ? ResidentFbaGuidance(text)
+                    : null;
+
+                if (translated is null)
+                    return field is null
+                        ? text.Format("import.row-error", issue.Row)
+                        : text.Format("import.row-detail", issue.Row, text[field]);
+            }
             message = translated;
         }
 
         return field is null
             ? text.Format("import.row-detail", issue.Row, message)
             : text.Format("import.row-field-error", issue.Row, text[field], message);
+    }
+
+    private static string? ResidentFbaGuidance(AppText text)
+    {
+        const string key = "guide.legal.point4";
+        var guidance = text[key].Trim();
+        if (guidance.Length == 0 || guidance == key)
+            return null;
+
+        var sentenceEnd = guidance.IndexOf(". ", StringComparison.Ordinal);
+        return sentenceEnd < 0 ? guidance : guidance[..(sentenceEnd + 1)];
     }
 
     public static string Format(string error, AppText text, IReadOnlyList<string> columnKeys)

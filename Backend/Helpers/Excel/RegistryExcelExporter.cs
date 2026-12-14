@@ -77,8 +77,17 @@ public static class RegistryExcelExporter
             column.Style.NumberFormat.Format = "@";
             column.Width = Math.Max(column.Width, 23);
             if (rowNumber == headerRow + 1)
-                sheet.Range(headerRow + 1, index, headerRow + ExcelImportSchema.MaximumDataRows, index)
-                    .Style.NumberFormat.Format = "@";
+            {
+                var firstDataRow = headerRow + 1;
+                var input = sheet.Range(firstDataRow, index, headerRow + ExcelImportSchema.MaximumDataRows, index);
+                input.Style.NumberFormat.Format = "@";
+
+                // A pasted number can bring a General cell format. Render whole identifiers without an exponent.
+                var address = sheet.Cell(firstDataRow, index).Address.ToStringRelative();
+                input.AddConditionalFormat()
+                    .WhenIsTrue($"IF(ISNUMBER({address}),{address}=TRUNC({address}),FALSE)")
+                    .NumberFormat.Format = "0";
+            }
         }
 
         if (dropdowns is not null)

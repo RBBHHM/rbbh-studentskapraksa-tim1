@@ -7,10 +7,11 @@ namespace Web.Blazor.Tests;
 
 public sealed class ImportFeedbackTests
 {
-    private static AppText Text()
+    private static AppText Text(IReadOnlyDictionary<string, string>? labels = null)
     {
         var localizer = new Mock<IRbiLocalizer>();
-        localizer.Setup(item => item[It.IsAny<string>()]).Returns((string key) => key);
+        localizer.Setup(item => item[It.IsAny<string>()])
+            .Returns((string key) => labels?.GetValueOrDefault(key) ?? key);
         localizer.Setup(item => item[It.IsAny<string>(), It.IsAny<object?[]>()])
             .Returns((string key, object?[] arguments) => key + ":" + string.Join("|", arguments));
         return new(localizer.Object);
@@ -22,6 +23,26 @@ public sealed class ImportFeedbackTests
         var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(
             3, "fbaId", "validation.invalid", "validation.registry.fba.resident.forbidden");
         Assert.Equal("import.row-detail:3|person.fba", ImportFeedback.Format(issue, Text()));
+    }
+
+    [Theory]
+    [InlineData("Ostavite prazno za rezidenta.", "Ostavite prazno za rezidenta.")]
+    [InlineData(null, "Rezident treba porezni broj, a FBA ID je neaktivan.")]
+    [InlineData("", "Rezident treba porezni broj, a FBA ID je neaktivan.")]
+    public void ResidentFbaIssueExplainsTheRuleWithCurrentAndOlderLanguagePacks(
+        string? translation, string expected)
+    {
+        const string key = "validation.registry.fba.resident.forbidden";
+        var labels = new Dictionary<string, string>
+        {
+            ["person.fba"] = "FBA ID",
+            ["guide.legal.point4"] = "Rezident treba porezni broj, a FBA ID je neaktivan. Datum od je obavezan."
+        };
+        if (translation is not null)
+            labels[key] = translation;
+
+        var issue = new RBBH.RelatedPartiesRegister.Web.Api.RegistryImportIssue(3, "fbaId", "validation.invalid", key);
+        Assert.Equal($"import.row-field-error:3|FBA ID|{expected}", ImportFeedback.Format(issue, Text(labels)));
     }
 
     [Theory]

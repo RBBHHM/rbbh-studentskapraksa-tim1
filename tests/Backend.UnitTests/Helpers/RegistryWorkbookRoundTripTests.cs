@@ -187,6 +187,34 @@ public sealed class RegistryWorkbookRoundTripTests
     }
 
     [Fact]
+    public void LegalTemplateFormatsTypedTaxNumbersAsTextAndPastedIntegersWithoutAnExponent()
+    {
+        var bytes = LegalEntityService.CreateImportTemplate(new Dictionary<string, IReadOnlyList<string>>());
+        using (var workbook = new XLWorkbook(new MemoryStream(bytes)))
+        {
+            Assert.Equal("@", workbook.Worksheet(1).Cell("C3").Style.NumberFormat.Format);
+            Assert.True(workbook.Worksheet(1).Column("C").Width >= 23);
+        }
+
+        using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        using var sheetXml = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var sheet = XDocument.Load(sheetXml).Root!;
+        var ns = sheet.Name.Namespace;
+        var rule = sheet.Elements(ns + "conditionalFormatting")
+            .Single(format => (string?)format.Attribute("sqref") == "C3:C5002")
+            .Element(ns + "cfRule")!;
+        Assert.Equal("expression", (string?)rule.Attribute("type"));
+        Assert.Equal("IF(ISNUMBER(C3),C3=TRUNC(C3),FALSE)", rule.Element(ns + "formula")?.Value);
+
+        using var stylesXml = zip.GetEntry("xl/styles.xml")!.Open();
+        var differentialStyles = XDocument.Load(stylesXml).Root!.Element(ns + "dxfs")!;
+        var formatIndex = (int)rule.Attribute("dxfId")!;
+        var formatCode = differentialStyles.Elements(ns + "dxf").ElementAt(formatIndex)
+            .Element(ns + "numFmt")?.Attribute("formatCode");
+        Assert.Equal("0", (string?)formatCode);
+    }
+
+    [Fact]
     public async Task LegalTemplateImportsMatbrojAndKeepsLeadingZeros()
     {
         using var target = InMemoryContextFactory.Create();
