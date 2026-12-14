@@ -40,6 +40,8 @@ public sealed class ImportFeedbackTests
     }
 
     [Theory]
+    [InlineData("registry.bank_tax_not_found", "errors.registry.bank.tax.not.found", "errors.registry.bank.tax.not.found",
+        "Porezni broj nije pronađen u evidenciji banke.")]
     [InlineData("registry.bank_tax_mismatch", "errors.registry.bank.tax.mismatch", "legal.bank-tax-mismatch",
         "Porezni broj ne odgovara odabranom klijentu banke.")]
     [InlineData("registry.bank_tax_mismatch", "", "legal.bank-tax-mismatch",

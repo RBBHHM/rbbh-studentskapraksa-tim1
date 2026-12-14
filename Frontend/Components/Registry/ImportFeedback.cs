@@ -66,6 +66,8 @@ public static class ImportFeedback
         {
             ("registry.bank_customer_not_found", _) or (_, "errors.registry.bank.customer.not.found") =>
                 "legal.bank-customer-not-found",
+            ("registry.bank_tax_not_found", _) or (_, "errors.registry.bank.tax.not.found") =>
+                "errors.registry.bank.tax.not.found",
             ("registry.bank_tax_mismatch", _) or (_, "errors.registry.bank.tax.mismatch") =>
                 "legal.bank-tax-mismatch",
             ("registry.bank_name_mismatch", _) or (_, "errors.registry.bank.name.mismatch") =>

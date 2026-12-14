@@ -307,18 +307,25 @@ public partial class LegalEntityService : ILegalEntityService
 
     // ── Privatni pomoćni metodi ───────────────────────────────────────────────
 
-    private async Task<BankCustomer?> ValidateBankCustomer(bool isResident, string? taxNumber, string? registrationNumber, string name)
+    private async Task<BankCustomer?> ValidateBankCustomer(bool isResident, string? taxNumber, string? registrationNumber,
+        string name, bool requireResidentMatch = false)
     {
         var bankNumber = string.IsNullOrWhiteSpace(registrationNumber) ? null : registrationNumber.Trim();
         var tax = isResident ? taxNumber?.Trim() : null;
         var identifier = bankNumber ?? tax;
-        if (_bank?.IsConfigured != true || string.IsNullOrEmpty(identifier)) return null;
+        if (_bank?.IsConfigured != true)
+        {
+            if (requireResidentMatch) throw new BusinessRuleException(503, "bank_reference.unavailable");
+            return null;
+        }
+        if (string.IsNullOrEmpty(identifier)) return null;
 
         var customer = await _bank.Customer(identifier, bankNumber is not null, _actor?.HttpContext?.RequestAborted ?? default);
         if (customer is null)
         {
             if (bankNumber is not null) throw new BusinessRuleException(400, "registry.bank_customer_not_found");
-            return null; // A company can be registered before it becomes a customer of the bank.
+            if (requireResidentMatch) throw new BusinessRuleException(400, "registry.bank_tax_not_found");
+            return null;
         }
         if (tax is not null && !string.Equals(tax, customer.TaxNumber.Trim(), StringComparison.Ordinal))
             throw new BusinessRuleException(400, "registry.bank_tax_mismatch");

@@ -850,6 +850,7 @@
     "legal.bases-unavailable": "The connection basis codebook is currently unavailable.",
     "legal.bank-customer-not-found": "The customer number was not found in the bank records.",
     "legal.bank-tax-mismatch": "The tax number does not match the selected bank customer.",
+    "errors.registry.bank.tax.not.found": "The tax number was not found in the bank records. Check the number you entered.",
     "legal.bank-name-mismatch": "The name does not match the bank customer. Select the name from the search results.",
     "legal.gcc-required": "Select a GCC from the bank source.",
     "legal.gcc-not-found": "The selected GCC is no longer available. Search again and select a GCC.",

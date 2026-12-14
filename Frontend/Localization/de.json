@@ -850,6 +850,7 @@
     "legal.bases-unavailable": "Die Schlüsselliste für Verbindungsgrundlagen ist derzeit nicht verfügbar.",
     "legal.bank-customer-not-found": "Die Kundennummer wurde in den Bankdaten nicht gefunden.",
     "legal.bank-tax-mismatch": "Die Steuernummer stimmt nicht mit dem ausgewählten Bankkunden überein.",
+    "errors.registry.bank.tax.not.found": "Die Steuernummer wurde in den Bankdaten nicht gefunden. Prüfen Sie die eingegebene Nummer.",
     "legal.bank-name-mismatch": "Der Name stimmt nicht mit dem Bankkunden überein. Wählen Sie den Namen aus den Suchergebnissen aus.",
     "legal.gcc-required": "Wählen Sie eine GCC aus der Bankquelle aus.",
     "legal.gcc-not-found": "Die ausgewählte GCC ist nicht mehr verfügbar. Suchen Sie erneut und wählen Sie eine GCC aus.",

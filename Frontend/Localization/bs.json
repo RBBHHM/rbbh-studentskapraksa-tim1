@@ -850,6 +850,7 @@
     "legal.bases-unavailable": "Šifrarnik osnova povezanosti trenutno nije dostupan.",
     "legal.bank-customer-not-found": "Matični broj klijenta nije pronađen u evidenciji banke.",
     "legal.bank-tax-mismatch": "Porezni broj ne odgovara odabranom klijentu banke.",
+    "errors.registry.bank.tax.not.found": "Porezni broj nije pronađen u evidenciji banke. Provjerite uneseni broj.",
     "legal.bank-name-mismatch": "Naziv ne odgovara klijentu banke. Preuzmite naziv iz rezultata pretrage.",
     "legal.gcc-required": "Odaberite GCC iz bankovnog izvora.",
     "legal.gcc-not-found": "Odabrani GCC više nije dostupan. Ponovo pretražite i odaberite GCC.",

@@ -191,13 +191,17 @@ public partial class LegalEntityService
             }
 
             BankCustomer? bankCustomer = null;
-            try { bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name); }
+            try
+            {
+                bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name,
+                    requireResidentMatch: dto.IsResident);
+            }
             catch (BusinessRuleException exception) when (exception.Status < 500)
             {
                 var field = exception.Code switch
                 {
                     "registry.bank_customer_not_found" => "maticniBroj",
-                    "registry.bank_tax_mismatch" => "taxNumber",
+                    "registry.bank_tax_mismatch" or "registry.bank_tax_not_found" => "taxNumber",
                     _ => "name"
                 };
                 issues.Add(field, exception.Message, exception.Code);

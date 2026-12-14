@@ -146,6 +146,73 @@ public sealed class LegalImportValidationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResidentWithoutMatbrojMustMatchBankCustomerByTaxNumber(bool found)
+    {
+        const string taxNumber = "1234567890125";
+        const string name = "Kompanija Ž";
+        using var db = InMemoryContextFactory.Create();
+        var bank = new Mock<IBankReferenceSource>(MockBehavior.Strict);
+        bank.SetupGet(source => source.IsConfigured).Returns(true);
+        bank.Setup(source => source.Group("000409", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BankGroup("000409", "Fixture GCC"));
+        bank.Setup(source => source.Customer(taxNumber, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(found ? new BankCustomer(taxNumber, "0003854", name) : null);
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance, bank: bank.Object);
+
+        var template = LegalEntityService.CreateImportTemplate(new Dictionary<string, IReadOnlyList<string>>());
+        using var workbook = new XLWorkbook(new MemoryStream(template));
+        var sheet = workbook.Worksheet(1);
+        string[] values = [name, "Rezident", taxNumber, "", "", "000409", "Ne", "VL", "Da", "01.01.2026", ""];
+        for (var column = 0; column < values.Length; column++)
+            sheet.Cell(3, column + 1).Value = values[column];
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var result = await service.ImportFromExcelAsync(stream, "fixture");
+
+        bank.Verify(source => source.Customer(taxNumber, false, It.IsAny<CancellationToken>()), Times.Once);
+        if (found)
+        {
+            Assert.Equal(1, result.Imported);
+            Assert.Equal(0, result.Failed);
+            Assert.Empty(result.Details);
+            Assert.Equal("0003854", Assert.Single(db.LegalEntities).MaticniBroj);
+        }
+        else
+        {
+            Assert.Equal(0, result.Imported);
+            Assert.Equal(1, result.Failed);
+            var issue = Assert.Single(result.Details);
+            Assert.Equal(3, issue.Row);
+            Assert.Equal("taxNumber", issue.Field);
+            Assert.Equal("registry.bank_tax_not_found", issue.Code);
+            Assert.Empty(db.LegalEntities);
+        }
+    }
+
+    [Fact]
+    public async Task ResidentCannotBeImportedWhileBankLookupIsUnavailable()
+    {
+        using var db = InMemoryContextFactory.Create();
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance);
+        var dto = Valid();
+        dto.IsResident = true;
+        dto.TaxNumber = "1234567890125";
+        dto.FbaId = null;
+        dto.Matbroj = null;
+        using var stream = Workbook(dto);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => service.ImportFromExcelAsync(stream, "fixture"));
+
+        Assert.Equal("bank_reference.unavailable", error.Code);
+        Assert.Equal(503, error.Status);
+        Assert.Empty(db.LegalEntities);
+    }
+
+    [Theory]
     [InlineData("not-an-excel-file private-marker")]
     [InlineData("PK\u0003\u0004truncated private-marker")]
     public async Task InvalidWorkbookReturnsBusinessValidationWithoutInternalParserDetails(string content)
