@@ -14,8 +14,7 @@ using RBBH.ConnectedParties.Helpers;
 
 DotEnv.Load();
 
-var registerRelease = args is ["--register-release"];
-var builder = WebApplication.CreateBuilder(registerRelease ? [] : args);
+var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 builder.Services.AddApplicationForwardedHeaders(builder.Configuration, builder.Environment);
 builder.Services.AddAntiforgery(options =>
@@ -28,20 +27,10 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddServicesExtensions(builder.Configuration, builder.Environment, builder.Host);
 builder.Services.AddHostedService<RBBH.ConnectedParties.Services.AutoLockHostedService>();
 builder.Services.AddHostedService<RBBH.ConnectedParties.Services.NotificationDeliveryWorker>();
+builder.Services.AddHostedService<RBBH.ConnectedParties.Services.DeploymentReleaseWorker>();
 
 // Build app
 var app = builder.Build();
-
-if (registerRelease)
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    var release = await System.Text.Json.JsonSerializer.DeserializeAsync<RBBH.ConnectedParties.BL.Services.RegisterTrackedRelease>(
-        Console.OpenStandardInput(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))
-        ?? throw new InvalidOperationException("Release metadata is missing.");
-    var service = scope.ServiceProvider.GetRequiredService<RBBH.ConnectedParties.BL.Services.TrackedReleaseService>();
-    await service.RegisterAsync(release, CancellationToken.None);
-    return;
-}
 
 app.UseForwardedHeaders();
 

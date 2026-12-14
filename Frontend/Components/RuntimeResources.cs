@@ -12,21 +12,32 @@ namespace RBBH.RelatedPartiesRegister.Web.Components;
 public sealed class RuntimeResources(ILocalizationApi api)
 {
     private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(2), Retry = TimeSpan.FromSeconds(30);
+    private readonly SemaphoreSlim _loadGate = new(1);
     private Dictionary<string, RuntimeResource> _values = new(StringComparer.OrdinalIgnoreCase);
     private string _culture = string.Empty;
     private DateTime _loadedAt = DateTime.MinValue;
     private bool _failed;
     public IReadOnlyList<RuntimeLanguage>? Languages { get; private set; }
+    public bool HasResources => _values.Count > 0;
+    public event Action? Changed;
 
     /// <summary>Loads (or refreshes) the pack for the current UI culture. Failures keep the previous values and retry later.</summary>
     public async Task EnsureAsync(CancellationToken token = default, bool force = false)
     {
         var culture = CultureInfo.CurrentUICulture.Name.ToUpperInvariant();
-        var age = DateTime.UtcNow - _loadedAt;
-        if (!force && culture == _culture && age < (_failed ? Retry : Fresh)) return;
-        await Task.WhenAll(RefreshLanguagesAsync(token), RefreshResourcesAsync(culture, token));
-        _culture = culture;
-        _loadedAt = DateTime.UtcNow;
+        await _loadGate.WaitAsync(token);
+        try
+        {
+            var age = DateTime.UtcNow - _loadedAt;
+            if (!force && culture == _culture && age < (_failed ? Retry : Fresh)) return;
+            await Task.WhenAll(RefreshLanguagesAsync(token), RefreshResourcesAsync(culture, token));
+            _culture = culture;
+            _loadedAt = DateTime.UtcNow;
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
     }
 
     private async Task RefreshLanguagesAsync(CancellationToken token)
@@ -35,6 +46,7 @@ public sealed class RuntimeResources(ILocalizationApi api)
         {
             var languages = (await api.LanguagesAsync(token)).Items;
             Languages = languages.Count > 0 ? languages : null;
+            Changed?.Invoke();
         }
         catch (RegistryApiException) { /* Keep the last successful language catalog. */ }
     }
@@ -46,11 +58,16 @@ public sealed class RuntimeResources(ILocalizationApi api)
             var pack = await api.ResourcesAsync(culture, token);
             _values = pack.Items.ToDictionary(item => item.ResourceKey, StringComparer.OrdinalIgnoreCase);
             _failed = false;
+            Changed?.Invoke();
         }
         catch (RegistryApiException)
         {
             _failed = true;
-            if (culture != _culture) _values = new(StringComparer.OrdinalIgnoreCase);
+            if (culture != _culture && _values.Count > 0)
+            {
+                _values = new(StringComparer.OrdinalIgnoreCase);
+                Changed?.Invoke();
+            }
         }
     }
 

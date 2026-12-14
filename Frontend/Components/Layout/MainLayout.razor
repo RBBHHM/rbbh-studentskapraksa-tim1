@@ -6,39 +6,48 @@
 @inject IProfileApi Profile
 @inject RuntimeResources Runtime
 
-<a class="app-skip" href="#app-main">@T["nav.skip"]</a>
+@if (Runtime.HasResources)
+{
+    <a class="app-skip" href="#app-main">@T["nav.skip"]</a>
+}
 <div class="app-shell" data-interactive="@(_interactive ? "true" : null)">
-    <header class="app-header">
-        <div class="app-header__bar">
-            <a class="app-brand" href="/app" aria-label="@T["shell.home"]">
-                <span class="app-brand__logo" aria-hidden="true"></span>
-                <span class="app-brand__product">@T["shell.product"]</span>
-            </a>
-            <div class="app-header__actions">
-                <RBI.DesignSystem.Components.Theme.RbiThemePicker Label="@T["theme.toggle"]" LightLabel="@T["theme.light"]" DarkLabel="@T["theme.dark"]" SystemLabel="@T["theme.system"]" />
-                <div class="app-header__language"><LanguageSwitcher Languages="Runtime.Languages" /></div>
-                <AuthorizeView><Authorized>
-                    <RoleRequestButton Class="app-role-request" />
-                    <NotificationBell />
-                    <a class="app-user" href="/app/profile" title="@T["nav.profile"]" aria-label="@T["nav.profile"]">
-                        <RbiIcon Name="RbiIconName.UserRound" />
-                        <span class="app-user__name">@_displayName</span>
-                    </a>
-                    <form method="post" action="/authentication/logout?returnUrl=%2Fapp" data-enhance="false" class="app-signout">
-                        <AntiforgeryToken />
-                        <RbiButton Type="RbiButtonType.Submit" Variant="RbiButtonVariant.Ghost" IconOnly AccessibleLabel="@T["auth.signout"]" Class="app-signout__button" title="@T["auth.signout"]"><RbiIcon Name="RbiIconName.LogOut" /></RbiButton>
-                    </form>
-                </Authorized></AuthorizeView>
-                <RbiButton Variant="RbiButtonVariant.Ghost" IconOnly AccessibleLabel="@T["nav.toggle"]" Class="app-menu-toggle" OnClick="ToggleMenu" aria-expanded="@(_menuOpen ? "true" : "false")" aria-controls="app-aside">
-                    <RbiIcon Name="@(_menuOpen ? RbiIconName.X : RbiIconName.Menu)" />
-                </RbiButton>
+    <header class="app-header" aria-busy="@(!Runtime.HasResources ? "true" : null)">
+        @if (Runtime.HasResources)
+        {
+            <div class="app-header__bar">
+                <a class="app-brand" href="/app" aria-label="@T["shell.home"]">
+                    <span class="app-brand__logo" aria-hidden="true"></span>
+                    <span class="app-brand__product">@T["shell.product"]</span>
+                </a>
+                <div class="app-header__actions">
+                    <RBI.DesignSystem.Components.Theme.RbiThemePicker Label="@T["theme.toggle"]" LightLabel="@T["theme.light"]" DarkLabel="@T["theme.dark"]" SystemLabel="@T["theme.system"]" />
+                    <div class="app-header__language"><LanguageSwitcher Languages="Runtime.Languages" /></div>
+                    <AuthorizeView><Authorized>
+                        <RoleRequestButton Class="app-role-request" />
+                        <NotificationBell />
+                        <a class="app-user" href="/app/profile" title="@T["nav.profile"]" aria-label="@T["nav.profile"]">
+                            <RbiIcon Name="RbiIconName.UserRound" />
+                            <span class="app-user__name">@_displayName</span>
+                        </a>
+                        <form method="post" action="/authentication/logout?returnUrl=%2Fapp" data-enhance="false" class="app-signout">
+                            <AntiforgeryToken />
+                            <RbiButton Type="RbiButtonType.Submit" Variant="RbiButtonVariant.Ghost" IconOnly AccessibleLabel="@T["auth.signout"]" Class="app-signout__button" title="@T["auth.signout"]"><RbiIcon Name="RbiIconName.LogOut" /></RbiButton>
+                        </form>
+                    </Authorized></AuthorizeView>
+                    <RbiButton Variant="RbiButtonVariant.Ghost" IconOnly AccessibleLabel="@T["nav.toggle"]" Class="app-menu-toggle" OnClick="ToggleMenu" aria-expanded="@(_menuOpen ? "true" : "false")" aria-controls="app-aside">
+                        <RbiIcon Name="@(_menuOpen ? RbiIconName.X : RbiIconName.Menu)" />
+                    </RbiButton>
+                </div>
             </div>
-        </div>
+        }
     </header>
     <div class="app-body">
         <aside id="app-aside" class="app-aside" data-open="@(_menuOpen ? "true" : "false")" role="@(_menuOpen ? "dialog" : null)" aria-label="@(_menuOpen ? T["nav.title"] : null)">
             <NavMenu />
-            @if (_menuOpen) { <div class="app-aside__language"><LanguageSwitcher Id="app-culture-menu" Languages="Runtime.Languages" /></div> }
+            @if (Runtime.HasResources && _menuOpen)
+            {
+                <div class="app-aside__language"><LanguageSwitcher Id="app-culture-menu" Languages="Runtime.Languages" /></div>
+            }
         </aside>
         <main id="app-main" tabindex="-1" class="app-main">@Body</main>
     </div>
@@ -47,12 +56,15 @@
 @code {
     private bool _menuOpen, _interactive;
     private string _displayName = string.Empty;
+    private readonly CancellationTokenSource _lifetime = new();
 
     protected override async Task OnInitializedAsync()
     {
         Navigation.LocationChanged += RouteChanged;
+        Runtime.Changed += TranslationsChanged;
         if ((await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated != true) return;
-        await Task.WhenAll(Runtime.EnsureAsync(), LoadDisplayNameAsync());
+        await Task.WhenAll(Runtime.EnsureAsync(_lifetime.Token), LoadDisplayNameAsync());
+        if (!Runtime.HasResources) _ = RetryTranslationsAsync(_lifetime.Token);
     }
 
     private async Task LoadDisplayNameAsync()
@@ -69,11 +81,32 @@
         // Only runs once the interactive circuit is connected; browser tests wait for this marker.
         if (firstRender) { _interactive = true; StateHasChanged(); }
     }
+    private async Task RetryTranslationsAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!Runtime.HasResources)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30), token);
+                await Runtime.EnsureAsync(token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
     private void ToggleMenu() => _menuOpen = !_menuOpen;
     private void RouteChanged(object? sender, LocationChangedEventArgs args)
     {
         _menuOpen = false;
         _ = InvokeAsync(async () => { await Runtime.EnsureAsync(); StateHasChanged(); });
     }
-    public void Dispose() => Navigation.LocationChanged -= RouteChanged;
+    private void TranslationsChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= RouteChanged;
+        Runtime.Changed -= TranslationsChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }

@@ -98,6 +98,7 @@ jobs:
           [[ -z "$before" || "$before" =~ ^sha-[0-9a-f]{40}$ ]]
           echo "PREVIOUS_IMAGE_TAG=$before" >> "$GITHUB_ENV"
           python3 scripts/release-notes/deployment.py "$TARGET_ENVIRONMENT" "${IMAGE_TAG#sha-}" "${before#sha-}" "$RUNNER_TEMP/release-event.json"
+          python3 scripts/release-notes/deployment_env.py "$RUNNER_TEMP/release-event.json" "$RUNNER_TEMP/release-event.env"
 
       - name: Apply digest-pinned deployment
         shell: bash
@@ -106,6 +107,10 @@ jobs:
           # Full commit tag is retained for traceability; digest is authoritative.
           readiness="httpGet: { path: /health/ready, port: http, httpHeaders: [{ name: Host, value: \"${HEALTH_HOST}\" }] }"
           liveness="httpGet: { path: /health/live, port: http, httpHeaders: [{ name: Host, value: \"${HEALTH_HOST}\" }] }"
+          release_payload=""
+          if [[ "$COMPONENT" == api ]]; then
+            release_payload="$(< "$RUNNER_TEMP/release-event.env")"
+          fi
           oc apply -f - <<EOF
           apiVersion: apps/v1
           kind: Deployment
@@ -134,6 +139,7 @@ jobs:
                       - { name: ASPNETCORE_ENVIRONMENT, value: "${RUNTIME_ENVIRONMENT}" }
                       - { name: TZ, value: Europe/Sarajevo }
                       - { name: SSL_CERT_DIR, value: "/etc/ssl/certs:/etc/ssl/certs/additional-certs" }
+                      - { name: ReleaseNotes__DeploymentPayload, value: "${release_payload}" }
                     envFrom:
                       - configMapRef: { name: "${APP_NAME}-config" }
                       - secretRef: { name: "${APP_NAME}-secrets" }
@@ -167,15 +173,6 @@ jobs:
               - { name: http, port: 8080, targetPort: http }
           EOF
           oc rollout status "deployment/${APP_NAME}" --timeout=5m
-      - name: Register release in the deployed API
-        if: inputs.component == 'api'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -s "$RUNNER_TEMP/release-event.json" ]]; then
-            oc exec -i "deployment/$APP_NAME" -- dotnet /app/DATA_CORE.dll --register-release < "$RUNNER_TEMP/release-event.json"
-          fi
-
       - name: Remove job-scoped cluster credentials
         if: always()
         shell: bash
