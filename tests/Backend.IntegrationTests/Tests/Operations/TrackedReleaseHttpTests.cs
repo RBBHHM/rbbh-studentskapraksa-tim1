@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
+using RBBH.ConnectedParties.Exceptions;
 using IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,8 +14,6 @@ namespace IntegrationTests.Tests.Operations;
 
 public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
 {
-    private const string Token = "fixture-release-token-at-least-32-characters";
-
     protected override bool UseSql => true;
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -26,17 +24,11 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
     }
 
     [Fact]
-    public async Task IngestionIsProtectedAndIdempotentAndOnlyItRecipientsAreNotified()
+    public async Task RegistrationIsIdempotentAndOnlyItRecipientsAreNotified()
     {
         await AddItAdministratorsAsync();
-        App.Configuration["ReleaseNotes:IngestToken"] = Token;
-        using var automation = NewClient("anonymous");
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Register(automation, "a", "wrong")).StatusCode);
-
-        var attempts = await Task.WhenAll(Register(automation, "a", Token), Register(automation, "a", Token));
-        var receipts = await Task.WhenAll(attempts.Select(response => response.Content.ReadFromJsonAsync<JsonElement>()));
-        Assert.Single(receipts, receipt => receipt.GetProperty("created").GetBoolean());
-        Assert.All(attempts, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var attempts = await Task.WhenAll(RegisterAsync("a"), RegisterAsync("a"));
+        Assert.Single(attempts, created => created);
 
         await InDatabase(async db =>
         {
@@ -51,9 +43,7 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
     public async Task ItAdministratorCanEditNotesButGuestCannotAndConcurrentEditIsProtected()
     {
         await AddItAdministratorsAsync();
-        App.Configuration["ReleaseNotes:IngestToken"] = Token;
-        using var automation = NewClient("anonymous");
-        Assert.Equal(HttpStatusCode.OK, (await Register(automation, "b", Token)).StatusCode);
+        Assert.True(await RegisterAsync("b"));
 
         using var guest = NewClient("regular-guest");
         var releases = await guest.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=prod");
@@ -82,13 +72,11 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
     public async Task InvalidReleaseDoesNotCreateNotesOrSendNotices(string environment, string version,
         string shaCharacter, bool duplicateCommits, bool future)
     {
-        App.Configuration["ReleaseNotes:IngestToken"] = Token;
-        using var automation = NewClient("anonymous");
         var head = new string(shaCharacter[0], 40);
         var commit = new TrackedReleaseCommit(head, "Commit");
-        using var response = await Register(automation, new RegisterTrackedRelease(environment, version, head, null,
-            DateTimeOffset.UtcNow.AddHours(future ? 1 : 0), duplicateCommits ? [commit, commit] : [commit]), Token);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var input = new RegisterTrackedRelease(environment, version, head, null,
+            DateTimeOffset.UtcNow.AddHours(future ? 1 : 0), duplicateCommits ? [commit, commit] : [commit]);
+        Assert.Equal(400, (await Assert.ThrowsAsync<BusinessRuleException>(() => RegisterAsync(input))).Status);
         await InDatabase(async db =>
         {
             Assert.False(await db.TrackedReleases.AnyAsync());
@@ -99,15 +87,12 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
     [Fact]
     public async Task ARepeatedUatTagCannotSwitchToADifferentCommit()
     {
-        App.Configuration["ReleaseNotes:IngestToken"] = Token;
-        using var automation = NewClient("anonymous");
         var head = new string('a', 40);
         var moved = new string('b', 40);
         var input = new RegisterTrackedRelease("uat", "v1.2.3", head, null, DateTimeOffset.UtcNow, [new(head, "Original")]);
-        using var created = await Register(automation, input, Token);
-        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
-        using var conflict = await Register(automation, input with { Head = moved, Commits = [new(moved, "Moved")] }, Token);
-        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.True(await RegisterAsync(input));
+        var changed = input with { Head = moved, Commits = [new(moved, "Moved")] };
+        Assert.Equal(409, (await Assert.ThrowsAsync<BusinessRuleException>(() => RegisterAsync(changed))).Status);
 
         var release = await Client.GetFromJsonAsync<TrackedReleaseDetails>("api/release-notes/tracked/uat/v1.2.3");
         Assert.Equal(head, release!.Head);
@@ -173,20 +158,17 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
         });
     }
 
-    private static async Task<HttpResponseMessage> Register(HttpClient client, string character, string token)
+    private Task<bool> RegisterAsync(string character)
     {
         var sha = new string(character[0], 40);
-        return await Register(client, new RegisterTrackedRelease("prod", sha, sha, new string('0', 40),
-            DateTimeOffset.UtcNow, [new(sha, "Title\n\nFull body")]), token);
+        return RegisterAsync(new RegisterTrackedRelease("prod", sha, sha, null,
+            DateTimeOffset.UtcNow, [new(sha, "Title\n\nFull body")]));
     }
 
-    private static async Task<HttpResponseMessage> Register(HttpClient client, RegisterTrackedRelease input, string token)
+    private async Task<bool> RegisterAsync(RegisterTrackedRelease input)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "api/release-events")
-        {
-            Content = JsonContent.Create(input)
-        };
-        request.Headers.Add("X-Release-Token", token);
-        return await client.SendAsync(request);
+        var created = false;
+        await InDatabase(async db => created = await new TrackedReleaseService(db).RegisterAsync(input, default));
+        return created;
     }
 }

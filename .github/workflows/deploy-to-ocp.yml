@@ -45,6 +45,9 @@ jobs:
       WEB_HEALTH_HOST: ${{ vars.WEB_HEALTH_HOST }}
       API_HEALTH_HOST: ${{ vars.API_HEALTH_HOST }}
     steps:
+      - uses: actions/checkout@v4
+        if: inputs.component == 'api'
+        with: { fetch-depth: 0 }
       - name: Validate immutable target and environment
         shell: bash
         run: |
@@ -82,6 +85,20 @@ jobs:
           oc get configmap "${APP_NAME}-config" >/dev/null
           oc get secret "${APP_NAME}-secrets" >/dev/null
           oc get configmap ca-certificates >/dev/null
+      - name: Prepare release notes for the API image
+        if: inputs.component == 'api'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags origin '+refs/heads/release-v*:refs/remotes/origin/release-v*'
+          before="$(oc get deployment "$APP_NAME" --ignore-not-found -o jsonpath='{.metadata.annotations.rbbh/image-tag}')"
+          if [[ "$before" == "$IMAGE_TAG" ]]; then
+            before="$(oc get deployment "$APP_NAME" -o jsonpath='{.metadata.annotations.rbbh/previous-image-tag}')"
+          fi
+          [[ -z "$before" || "$before" =~ ^sha-[0-9a-f]{40}$ ]]
+          echo "PREVIOUS_IMAGE_TAG=$before" >> "$GITHUB_ENV"
+          python3 scripts/release-notes/deployment.py "$TARGET_ENVIRONMENT" "${IMAGE_TAG#sha-}" "${before#sha-}" "$RUNNER_TEMP/release-event.json"
+
       - name: Apply digest-pinned deployment
         shell: bash
         run: |
@@ -96,6 +113,7 @@ jobs:
             name: ${APP_NAME}
             annotations:
               rbbh/image-tag: "${IMAGE_TAG}"
+              rbbh/previous-image-tag: "${PREVIOUS_IMAGE_TAG:-}"
           spec:
             replicas: 1
             selector:
@@ -149,6 +167,15 @@ jobs:
               - { name: http, port: 8080, targetPort: http }
           EOF
           oc rollout status "deployment/${APP_NAME}" --timeout=5m
+      - name: Register release in the deployed API
+        if: inputs.component == 'api'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -s "$RUNNER_TEMP/release-event.json" ]]; then
+            oc exec -i "deployment/$APP_NAME" -- dotnet /app/DATA_CORE.dll --register-release < "$RUNNER_TEMP/release-event.json"
+          fi
+
       - name: Remove job-scoped cluster credentials
         if: always()
         shell: bash

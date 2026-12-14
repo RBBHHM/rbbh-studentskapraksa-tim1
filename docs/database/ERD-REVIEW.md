@@ -90,3 +90,13 @@ Pokrenuti [ERD-PREFLIGHT.sql](./ERD-PREFLIGHT.sql) na kopiji svakog relevantnog 
 Za mapiranje predvidjeti kompozitni ključ **stara tabela + stari ID**. Isti broj u dvije stare tabele nije isti zapis. Za svaki red mora postojati sljediv novi ID ili evidentiran konflikt. Više starih redova mogu dijeliti novi identitet samo nakon potvrde, uz zasebne veze za periode i osnove koje treba sačuvati. Na kopiji baze provjeriti broj mapiranih redova, strane ključeve, ponovljivo pokretanje i povratak na prethodni kod prije uklanjanja starih tabela.
 
 Otvorena poslovna pitanja su dopušteni preklopi perioda, smjer porodične veze, nosilac statusa verifikacije i pravilo za izbor obuhvata izvještaja kad osoba ima više aktivnih veza. To su ulazi za ograničenja, mapu podataka i testove migracije. Bez njih se ne može sigurno završiti migracija i prelazak aplikacije na novi model.
+
+## Prioriteti za ostatak modela
+
+| Područje | Trenutna struktura | Preporuka |
+| --- | --- | --- |
+| Registar i izvještaji | Identitet i povezanost dijele red. Izvještaji traže verifikovana lica po periodu. | Početi s razdvajanjem identiteta i veze. Pri obračunu najprije formirati skup jedinstvenih klijenata na datum presjeka, zatim dohvatiti izloženost. |
+| Limiti i kapital | Limit ima zasebne reference na pravno lice i kapital. | Dokumentovati značenje svake reference i uporediti redove s historijom kapitala prije modeliranja novih FK. |
+| Šifrarnici i prevodi | Generička polja tipa ID15 i ID17 zavise od definicije. Aplikacija čita jezike i pakete kao zasebne kataloge. | Zadržati dva jezička šifrarnika kao poslovni izvor. U modelu eksplicitno opisati jedinstvenost jezika i ključa resursa te popisati potrošače generičkih kolona prije preimenovanja. |
+| Audit i izvještajni presjeci | Audit i sačuvani izvještaji čuvaju podatke o ranijem stanju. | Čuvati sljedivost starih ID-jeva. Zadržati historijske presjeke kako bi preuzeti izvještaj sačuvao originalne iznose nakon izmjena registra. |
+| Prava i notifikacije | Korisnik–rola i rola–dozvola su spojne tabele. Notifikacija i pokušaji isporuke imaju zasebne odgovornosti. | Ove granice zadržati. Provjeriti jedinstvenost aktivnih dodjela i politiku čuvanja historije nakon brisanja korisnika. |
