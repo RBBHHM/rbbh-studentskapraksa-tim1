@@ -85,6 +85,33 @@ public class RegistryVerificationHttpTests : AuthenticatedApiFixture
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistoricalDisplayNameWorksOnlyWhenItIdentifiesOneAccount(bool duplicate)
+    {
+        long id = 0;
+        await InDatabase(async db =>
+        {
+            var owner = await db.AppUsers.SingleAsync(user => user.Username == "reviewer");
+            owner.FirstName = "Historical";
+            owner.LastName = "Creator";
+            if (duplicate)
+            {
+                var other = await db.AppUsers.SingleAsync(user => user.Username == "admin2");
+                other.FirstName = owner.FirstName;
+                other.LastName = owner.LastName;
+                other.IsActive = false;
+            }
+            var row = new RelatedPerson { FirstName = "Fixture", CreatedBy = "historical CREATOR" };
+            db.RelatedPersons.Add(row);
+            await db.SaveChangesAsync();
+            id = row.Id;
+        });
+        var response = await Client.PostAsync(VerifyRoute(false, id), null);
+        Assert.Equal(duplicate ? HttpStatusCode.Conflict : HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ReviewerWithEditPermissionFromAnotherRoleCannotVerify(bool legal)

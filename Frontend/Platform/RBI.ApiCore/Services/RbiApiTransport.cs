@@ -428,7 +428,8 @@ internal sealed class RbiApiTransport(
         new(RbiApiErrorKind.Cancellation, null, DefaultTitle(RbiApiErrorKind.Cancellation));
 
     private static RbiApiError TimeoutError() =>
-        new(RbiApiErrorKind.Timeout, null, DefaultTitle(RbiApiErrorKind.Timeout));
+        new(RbiApiErrorKind.Timeout, null, DefaultTitle(RbiApiErrorKind.Timeout),
+            TraceId: Activity.Current?.TraceId.ToString());
 
     private static RbiApiError NetworkError(HttpStatusCode? statusCode) =>
         new(RbiApiErrorKind.Network, statusCode, DefaultTitle(RbiApiErrorKind.Network));

@@ -550,7 +550,6 @@ public partial class ReportService : IReportService
                             a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
                             TRY_CONVERT(decimal(38,12), a.saldo) AS Amount
                         FROM #MatchedBalances AS a
-                        WHERE a.Finrep_BS IN ({allCodes})
                     )
                     """;
                 var invalid = analytical ? "a.InvalidMapping = 1"
@@ -563,7 +562,8 @@ public partial class ReportService : IReportService
                         WITH (Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer')
                     ),
                     """ : SqlFinanceMonthlySource.MatchBalancesSql(table!, "[Maticni_broj]", true,
-                        "a.Partija, a.Finrep_BS, a.FBA_BS, a.saldo", core?.DatePredicate) + "\nWITH";
+                        "a.Partija, a.Finrep_BS, a.FBA_BS, a.saldo",
+                        $"{core?.DatePredicate} AND a.Finrep_BS IN ({allCodes})") + "\nWITH";
                 command.CommandText = $"""
                     {prepare}
                     {source},

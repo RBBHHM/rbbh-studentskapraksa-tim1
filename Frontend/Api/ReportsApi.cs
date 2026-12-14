@@ -80,7 +80,15 @@ public sealed class ReportsApi(IRbiApiFileTransport transport) : IReportsApi
     private static T Value<T>(RbiApiResult<T> result, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode, result.Error?.Code);
+        if (!result.IsSuccess)
+        {
+            var error = result.Error;
+            throw new RegistryApiException(error?.StatusCode, error?.Code)
+            {
+                TraceId = error?.TraceId,
+                TimedOut = error?.Kind == RbiApiErrorKind.Timeout
+            };
+        }
         return result.Value;
     }
 }

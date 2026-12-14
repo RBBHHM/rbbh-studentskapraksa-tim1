@@ -46,6 +46,8 @@ public sealed class RegistryApiException : Exception
     }
     public System.Net.HttpStatusCode? StatusCode { get; }
     public string? Code { get; }
+    public string? TraceId { get; init; }
+    public bool TimedOut { get; init; }
     public string MessageKey => (StatusCode, Code) switch
     {
         (System.Net.HttpStatusCode.Forbidden, "identity.verified_email_required") => "roles.verified-email-required",

@@ -36,11 +36,20 @@ internal static class RegistryVerification
         var origin = createdBy.Trim();
         var normalized = origin.ToUpperInvariant();
         var candidates = await db.AppUsers.AsNoTracking()
-            .Where(user => user.IsActive &&
-                (user.Username.Trim().ToUpper() == normalized || user.Email.Trim().ToUpper() == normalized ||
-                    (user.KeycloakSubjectConfirmed && user.KeycloakId == origin)))
-            .Select(user => user.Id).Take(2).ToListAsync(ct);
-        if (candidates.Count != 1)
+            .Where(user => user.Username.Trim().ToUpper() == normalized || user.Email.Trim().ToUpper() == normalized ||
+                (user.KeycloakSubjectConfirmed && user.KeycloakId == origin))
+            .Select(user => new { user.Id, user.IsActive }).Take(2).ToListAsync(ct);
+        if (candidates.Count == 0)
+        {
+            // Older registry rows recorded the display name. Include inactive accounts
+            // when checking for name collisions before attributing a historical record.
+            candidates = await db.AppUsers.AsNoTracking()
+                .Where(user => user.FirstName.Trim() != "" && user.LastName.Trim() != "" &&
+                    (user.FirstName.Trim() + " " + user.LastName.Trim()).ToUpper() == normalized)
+                .Select(user => new { user.Id, IsActive = user.IsActive && user.KeycloakSubjectConfirmed })
+                .Take(2).ToListAsync(ct);
+        }
+        if (candidates.Count != 1 || !candidates[0].IsActive)
             throw new BusinessRuleException(409, ProvenanceRequired);
 
         if (reviewerId is null && subject is not null)
@@ -48,14 +57,14 @@ internal static class RegistryVerification
                 .Where(user => user.IsActive && user.KeycloakSubjectConfirmed && user.KeycloakId == subject)
                 .Select(user => (long?)user.Id).SingleOrDefaultAsync(ct);
 
-        if (reviewerId == candidates[0])
+        if (reviewerId == candidates[0].Id)
             throw new BusinessRuleException(400, SelfDenied);
 
         var shared = reviewerId is not null && await db.UserRoles.AsNoTracking().AnyAsync(grant =>
             grant.UserId == reviewerId && grant.IsActive && grant.Role.IsActive &&
             grant.Role.Name != ApplicationAccessRoles.Guest &&
             grant.Role.RolePermissions.Any(role => role.Permission.IsActive && role.Permission.Code == writePermission) &&
-            db.UserRoles.Any(owner => owner.UserId == candidates[0] && owner.IsActive && owner.RoleId == grant.RoleId), ct);
+            db.UserRoles.Any(owner => owner.UserId == candidates[0].Id && owner.IsActive && owner.RoleId == grant.RoleId), ct);
         if (!shared)
             throw new BusinessRuleException(403, SharedRoleRequired);
     }
