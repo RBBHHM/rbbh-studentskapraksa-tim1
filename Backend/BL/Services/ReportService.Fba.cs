@@ -43,7 +43,7 @@ public partial class ReportService
             throw new BusinessRuleException(409, "report.no_eligible_clients");
 
         var financeKeys = register.Select(row => row.FinanceKey!).ToArray();
-        var financeRows = await finance.Read(year, month, financeKeys, Cancellation);
+        var financeRows = await finance.ReadForFba(year, month, financeKeys, Cancellation);
         var exposures = financeRows.ToDictionary(row => row.CustomerKey, StringComparer.Ordinal);
         if (financeKeys.Any(key => !exposures.ContainsKey(key)))
             throw new BusinessRuleException(503, "finance.missing_clients");

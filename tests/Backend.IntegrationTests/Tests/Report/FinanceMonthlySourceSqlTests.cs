@@ -136,6 +136,25 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
     }
 
     [SqlServerFact]
+    public async Task FbaIncludesMissingClientsWithZeroOnlyForAPopulatedPeriod()
+    {
+        var source = Source();
+        var rows = await source.ReadForFba(2026, 9, ["001", "999", "002"], default);
+        Assert.Equal(new FinanceExposure("001", 125.25m, 74.75m), rows[0]);
+        Assert.Equal(new FinanceExposure("999", 0m, 0m), rows[1]);
+        Assert.Equal(new FinanceExposure("002", 10m, 20m), rows[2]);
+        Assert.Equal(new FinanceExposure("999", 0m, 0m),
+            Assert.Single(await source.ReadForFba(2026, 9, ["999"], default)));
+
+        await _db.Database.ExecuteSqlRawAsync("INSERT FinanceFixture VALUES ('003',NULL,20)");
+        Assert.Equal("finance.missing_amount", (await Assert.ThrowsAsync<BusinessRuleException>(
+            () => source.ReadForFba(2026, 9, ["003", "999"], default))).Code);
+        await _db.Database.ExecuteSqlRawAsync("DELETE FROM FinanceFixture");
+        Assert.Equal("finance.incomplete_period", (await Assert.ThrowsAsync<BusinessRuleException>(
+            () => source.ReadForFba(2026, 9, ["999"], default))).Code);
+    }
+
+    [SqlServerFact]
     public async Task MissingNullDuplicateAndUnmappedPeriodNeverBecomeZeroOrLocalFallback()
     {
         Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, new[] { "999" }, default))).Status);

@@ -148,6 +148,8 @@ public interface IFinanceMonthlySource
     Task<IReadOnlyList<string>> ListPeriods(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>([]);
     Task<IReadOnlyList<FinanceExposure>> Read(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct);
+    Task<IReadOnlyList<FinanceExposure>> ReadForFba(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct) =>
+        Read(year, month, customers, ct);
 }
 
 /// <summary>Reads the two approved exposure components for the requested monthly snapshot.</summary>
@@ -365,7 +367,14 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             $"FROM {table} {where} GROUP BY {customer} OPTION (RECOMPILE);";
     }
 
-    public async Task<IReadOnlyList<FinanceExposure>> Read(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct)
+    public Task<IReadOnlyList<FinanceExposure>> Read(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct) =>
+        ReadExposureAsync(year, month, customers, includeMissingWithZero: false, ct: ct);
+
+    public Task<IReadOnlyList<FinanceExposure>> ReadForFba(int year, int month, IReadOnlyCollection<string> customers, CancellationToken ct) =>
+        ReadExposureAsync(year, month, customers, includeMissingWithZero: true, ct: ct);
+
+    private async Task<IReadOnlyList<FinanceExposure>> ReadExposureAsync(int year, int month,
+        IReadOnlyCollection<string> customers, bool includeMissingWithZero, CancellationToken ct)
     {
         if (year is < 2000 or > 9999 || month is < 1 or > 12) throw new BusinessRuleException(400, "report.invalid_period");
         if (!Settings.IsConfigured)
@@ -422,9 +431,23 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             {
                 logger.LogWarning("FinRep client match incomplete. Period {Period}, Source {Source}, Requested {Requested}, Missing {Missing}, ElapsedMs {ElapsedMs}, TraceId {TraceId}",
                     date, table, keys.Length, missing, started.ElapsedMilliseconds, System.Diagnostics.Activity.Current?.TraceId.ToString());
-                throw new BusinessRuleException(503, "finance.missing_clients");
+                if (!includeMissingWithZero)
+                    throw new BusinessRuleException(503, "finance.missing_clients");
+
+                // If every requested client is missing, confirm the source actually contains the period.
+                if (rows.Count == 0)
+                {
+                    phase = "VerifyNonEmptyBalancePeriod";
+                    await using var check = connection.CreateCommand();
+                    check.CommandText = $"SELECT TOP (1) 1 FROM {table} WHERE 1 = 1 {core?.DatePredicate}";
+                    core?.Bind(check);
+                    if (await check.ExecuteScalarAsync(ct) is null)
+                        throw new BusinessRuleException(503, "finance.incomplete_period");
+                }
             }
-            return keys.Select(customer => rows[customer]).ToArray();
+            return keys.Select(customer => rows.TryGetValue(customer, out var exposure)
+                ? exposure
+                : new FinanceExposure(customer, 0m, 0m)).ToArray();
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
