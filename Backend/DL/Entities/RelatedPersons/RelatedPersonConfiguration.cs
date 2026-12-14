@@ -41,6 +41,7 @@ public class RelatedPersonConfiguration : IEntityTypeConfiguration<RelatedPerson
         builder.HasIndex(e => e.PassportNumber).IsUnique().HasFilter("[IS_ACTIVE] = 1 AND [PASSPORT_NUMBER] IS NOT NULL");
         builder.ToTable(table =>
         {
+            table.HasCheckConstraint("CK_RELATED_PERSONS_NoSelfRelationship", "[RELATED_TO_PERSON_ID] <> [ID]");
             table.HasCheckConstraint("CK_RelatedPersons_PassportNumber_Trimmed",
                 "DATALENGTH([PASSPORT_NUMBER]) = DATALENGTH(LTRIM(RTRIM([PASSPORT_NUMBER])))");
             table.HasCheckConstraint("CK_RelatedPersons_FBAId_Trimmed",

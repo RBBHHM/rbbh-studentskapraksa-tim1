@@ -8,6 +8,8 @@ public class FamilyMemberConfiguration : IEntityTypeConfiguration<FamilyMember>
     public void Configure(EntityTypeBuilder<FamilyMember> builder)
     {
         builder.HasKey(e => e.Id);
+        builder.ToTable(table => table.HasCheckConstraint(
+            "CK_FAMILY_MEMBERS_NoSelfParent", "[PARENT_FAMILY_MEMBER_ID] <> [ID]"));
 
         builder.Property(e => e.FirstName).IsRequired().HasMaxLength(100);
         builder.Property(e => e.LastName).IsRequired().HasMaxLength(100);

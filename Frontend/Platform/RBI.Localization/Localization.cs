@@ -22,9 +22,13 @@ public static class RbiLocalizationExtensions
 
         services.AddLocalization();
         services.AddOptions<RbiLocalizationOptions>();
-        services.TryAddSingleton(provider => new RbiCultureCatalog(
-            Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, RbiLocalizationDefaults.ResourceDirectory),
-            provider.GetRequiredService<IOptions<RbiLocalizationOptions>>().Value.DefaultCulture));
+        services.TryAddSingleton(provider =>
+        {
+            var settings = provider.GetRequiredService<IOptions<RbiLocalizationOptions>>().Value;
+            var resourceDirectory = settings.DisableStaticResources ? null
+                : Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, RbiLocalizationDefaults.ResourceDirectory);
+            return new RbiCultureCatalog(resourceDirectory, settings.DefaultCulture);
+        });
         services.AddOptions<RequestLocalizationOptions>().Configure<RbiCultureCatalog, IOptions<RbiLocalizationOptions>>((options, catalog, settings) =>
         {
             var validator = settings.Value.RuntimeCultureValidator;

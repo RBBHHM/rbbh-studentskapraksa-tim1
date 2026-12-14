@@ -17,6 +17,7 @@
     <EmbeddedResource Include="Localization\BackendMessages.json" />
     <EmbeddedResource Include="Localization/DisplayMessages.json" LogicalName="DisplayMessages.json" />
     <EmbeddedResource Include="Migrations/Resources/CodebookLanguageCatalog.json" LogicalName="CodebookLanguageCatalog.json" />
+    <EmbeddedResource Include="Migrations/Resources/DatabaseOnlyLanguagePacks.json" LogicalName="DatabaseOnlyLanguagePacks.json" />
     <Compile Remove="UnitTests\**\*.cs;IntegrationTests\**\*.cs" />
     <Content Remove="UnitTests\**;IntegrationTests\**" />
     <EmbeddedResource Remove="UnitTests\**;IntegrationTests\**" />

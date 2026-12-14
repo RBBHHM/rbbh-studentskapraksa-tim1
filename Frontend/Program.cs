@@ -18,6 +18,7 @@ builder.Services.AddScoped<FileDelivery>();
 builder.Services.AddRbiLocalization(options =>
 {
     options.DefaultCulture = "bs";
+    options.DisableStaticResources = true;
     options.RuntimeCultureValidator = RuntimeCultures.IsEnabledAsync;
 });
 // Local-development fallback only. Production must register the approved

@@ -7,7 +7,7 @@ namespace UnitTests.Localization;
 public sealed class BusinessResourceContractTests
 {
     [Fact]
-    public void SafeFallbacksHaveSemanticKeysAndExplicitBusinessMessages()
+    public void ResourceContractsValidateKeysAndMessagesComeFromTheRequestPack()
     {
         Assert.NotEmpty(BackendMessages.All);
         foreach (var (key, label) in BackendMessages.All)
@@ -16,6 +16,10 @@ public sealed class BusinessResourceContractTests
             Assert.False(string.IsNullOrWhiteSpace(label)); Assert.NotEqual(key, label);
             Assert.InRange(label.Length, 1, 4000);
         }
+        var untranslated = new BusinessRuleException(400, "period.invalid_response", new object?[] { 10, 490 });
+        Assert.Equal("errors.period.invalid.response", untranslated.Message);
+
+        using var pack = BackendMessages.Use(BackendMessages.All);
         var response = new BusinessRuleException(400, "period.invalid_response", new object?[] { 10, 490 });
         Assert.Contains("10", response.Message); Assert.Contains("490", response.Message);
         Assert.DoesNotContain("{0}", response.Message); Assert.Equal(2, response.Parameters.Count);

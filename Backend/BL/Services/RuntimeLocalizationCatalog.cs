@@ -129,8 +129,7 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         Text(key, await ForRequest(requestedLanguage, ct));
 
     internal string Display(string key, RuntimeResourcePack? pack) =>
-        pack is not null && pack.ByKey.TryGetValue(key, out var resource)
-            ? resource.Label : BackendMessages.Display(key, key, pack?.Language ?? DefaultLanguage);
+        Text(key, pack);
 
     internal string Text(string key, RuntimeResourcePack? pack)
     {

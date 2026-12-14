@@ -2,8 +2,7 @@ using RBI.Localization;
 
 namespace RBBH.RelatedPartiesRegister.Web.Components;
 
-// Application wording only. Optional RBI localization owns culture/fallback;
-// the plain starter does not acquire localization packages or resource files.
+// Application text comes from RuntimeResources. The platform localizer reports missing keys.
 public sealed class AppText
 {
     private readonly IRbiLocalizer _localizer;
@@ -36,7 +35,7 @@ public sealed class AppText
         }
         return string.IsNullOrWhiteSpace(displayName) ? role : displayName;
     }
-    /// <summary>Text from the runtime language codebook first, then the static locale fallback. Unknown keys remain visible for diagnostics.</summary>
+    /// <summary>Resolve language-pack text and substitute notification parameters.</summary>
     public string Resolve(string key, System.Text.Json.JsonElement parameters = default)
     {
         if (!string.IsNullOrWhiteSpace(key) && System.Text.RegularExpressions.Regex.IsMatch(key, "^[a-z0-9]+(?:[.-][a-z0-9]+)*$"))

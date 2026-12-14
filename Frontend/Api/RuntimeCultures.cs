@@ -1,5 +1,4 @@
 using System.Globalization;
-using RBI.Localization;
 
 namespace RBBH.RelatedPartiesRegister.Web.Api;
 
@@ -13,7 +12,6 @@ internal static class RuntimeCultures
     public static async Task<bool> IsEnabledAsync(HttpContext context, string code)
     {
         if (!IsKnown(code)) return false;
-        var catalog = context.RequestServices.GetRequiredService<RbiCultureCatalog>();
         try
         {
             var api = context.RequestServices.GetRequiredService<ILocalizationApi>();
@@ -22,6 +20,6 @@ internal static class RuntimeCultures
                 return languages.Any(language => language.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         }
         catch (RegistryApiException) { }
-        return catalog.SupportedCultures.Contains(code, StringComparer.OrdinalIgnoreCase);
+        return false;
     }
 }

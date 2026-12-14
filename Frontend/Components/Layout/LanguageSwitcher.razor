@@ -1,8 +1,6 @@
 @using System.Globalization
 @using Microsoft.JSInterop
-@using RBI.Localization
 @using RBI.DesignSystem.Components.Forms
-@inject RbiCultureCatalog Cultures
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
@@ -22,19 +20,14 @@
     [Parameter] public string Id { get; set; } = "app-culture";
     [Parameter] public IReadOnlyList<RuntimeLanguage>? Languages { get; set; }
 
-    private IEnumerable<string> EnabledCultures => Languages is null
-        ? Cultures.SupportedCultures
-        : Cultures.SupportedCultures.Where(culture => Languages.Any(language =>
-                language.Code.Equals(culture, StringComparison.OrdinalIgnoreCase)))
-            .Concat(Languages.Select(language => language.Code.ToLowerInvariant()).Where(RuntimeCultures.IsKnown))
-            .Append(_culture).Distinct(StringComparer.OrdinalIgnoreCase);
-    private string LanguageName(string culture)
-    {
-        var info = CultureInfo.GetCultureInfo(culture);
-        return Languages?.FirstOrDefault(language =>
-            language.Code.Equals(info.Name, StringComparison.OrdinalIgnoreCase))?.Name
-            ?? info.TextInfo.ToTitleCase(info.NativeName);
-    }
+    private IEnumerable<string> EnabledCultures => (Languages ?? [])
+        .Select(language => language.Code.ToLowerInvariant())
+        .Where(RuntimeCultures.IsKnown)
+        .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private string LanguageName(string culture) =>
+        Languages!.First(language => language.Code.Equals(culture, StringComparison.OrdinalIgnoreCase)).Name;
+
     private string _culture = CultureInfo.CurrentUICulture.Name;
     private bool _submit;
     private string Action => $"/rbi-localization/culture/{Uri.EscapeDataString(_culture)}?returnUrl={Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri))}";

@@ -1,14 +1,16 @@
 @page "/error"
 @attribute [AllowAnonymous]
 @attribute [ExcludeFromInteractiveRouting]
-@using RBI.Localization
-@inject IRbiLocalizer L
+@inject AppText L
+@inject RuntimeResources Resources
 
 <PageTitle>@Title</PageTitle>
 
 <HeroBar Title="@Title" Description="@Description" />
 
 @code {
+    protected override Task OnInitializedAsync() => Resources.EnsureAsync();
+
     private string Title => L["errors.generic.title"];
     private string Description => L["errors.generic.description"];
 }

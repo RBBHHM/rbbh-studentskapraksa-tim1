@@ -12,13 +12,19 @@ public sealed class RbiCultureCatalog
     public string DefaultCulture { get; }
     internal IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Resources { get; }
 
-    internal RbiCultureCatalog(string resourceDirectory, string defaultCulture)
+    internal RbiCultureCatalog(string? resourceDirectory, string defaultCulture)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultCulture);
         var known = CultureInfo.GetCultures(CultureTypes.AllCultures).Where(culture => culture.Name.Length > 0)
             .Select(culture => culture.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!known.Contains(defaultCulture)) throw new InvalidDataException("Default localization culture is invalid.");
         DefaultCulture = CultureInfo.GetCultureInfo(defaultCulture).Name;
+        if (resourceDirectory is null)
+        {
+            Resources = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            SupportedCultures = Array.Empty<string>();
+            return;
+        }
         if (!Directory.Exists(resourceDirectory)) throw new InvalidDataException("Localization resource directory was not found.");
         var resources = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in Directory.EnumerateFiles(resourceDirectory, "*.json", SearchOption.TopDirectoryOnly))
@@ -46,6 +52,9 @@ public sealed class RbiLocalizationOptions
 {
     /// <summary>Gets or sets the fallback culture. Its resource must cover the application's complete key set.</summary>
     public string DefaultCulture { get; set; } = "bs";
+
+    /// <summary>Disable file-based resources when the application supplies translations from its database.</summary>
+    public bool DisableStaticResources { get; set; }
 
     /// <summary>Checks whether a culture is enabled by the application's runtime catalog.</summary>
     public Func<Microsoft.AspNetCore.Http.HttpContext, string, Task<bool>>? RuntimeCultureValidator { get; set; }

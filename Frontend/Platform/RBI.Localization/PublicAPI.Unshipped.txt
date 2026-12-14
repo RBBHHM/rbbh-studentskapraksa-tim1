@@ -16,3 +16,5 @@ static RBI.Localization.RbiLocalizationExtensions.MapRbiLocalizationEndpoints(th
 static RBI.Localization.RbiLocalizationExtensions.UseRbiLocalization(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
 RBI.Localization.RbiLocalizationOptions.RuntimeCultureValidator.get -> System.Func<Microsoft.AspNetCore.Http.HttpContext!, string!, System.Threading.Tasks.Task<bool>!>?
 RBI.Localization.RbiLocalizationOptions.RuntimeCultureValidator.set -> void
+RBI.Localization.RbiLocalizationOptions.DisableStaticResources.get -> bool
+RBI.Localization.RbiLocalizationOptions.DisableStaticResources.set -> void

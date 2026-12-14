@@ -897,7 +897,10 @@ namespace RBBH.ConnectedParties.Migrations
 
                     b.HasIndex("RelatedPersonId");
 
-                    b.ToTable("FAMILY_MEMBERS");
+                    b.ToTable("FAMILY_MEMBERS", t =>
+                        {
+                            t.HasCheckConstraint("CK_FAMILY_MEMBERS_NoSelfParent", "[PARENT_FAMILY_MEMBER_ID] <> [ID]");
+                        });
                 });
 
             modelBuilder.Entity("RBBH.ConnectedParties.DL.Entities.RelatedPersons.RelatedPerson", b =>
@@ -1060,6 +1063,8 @@ namespace RBBH.ConnectedParties.Migrations
 
                     b.ToTable("RELATED_PERSONS", t =>
                         {
+                            t.HasCheckConstraint("CK_RELATED_PERSONS_NoSelfRelationship", "[RELATED_TO_PERSON_ID] <> [ID]");
+
                             t.HasCheckConstraint("CK_RelatedPersons_FBAId_Trimmed", "DATALENGTH([FBA_ID]) = DATALENGTH(LTRIM(RTRIM([FBA_ID])))");
 
                             t.HasCheckConstraint("CK_RelatedPersons_PassportNumber_Trimmed", "DATALENGTH([PASSPORT_NUMBER]) = DATALENGTH(LTRIM(RTRIM([PASSPORT_NUMBER])))");
