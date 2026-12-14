@@ -35,7 +35,7 @@ public class LegalEntityConfiguration : IEntityTypeConfiguration<LegalEntity>
         builder.Property(e => e.CreatedBy).HasMaxLength(100).IsRequired();
         builder.Property(e => e.ModifiedBy).HasMaxLength(100);
 
-        // Soft delete filter — nikad fizički DELETE
+        // Stari deaktivirani zapisi ostaju skriveni u redovnim upitima.
         builder.HasQueryFilter(e => e.IsActive);
     }
 }

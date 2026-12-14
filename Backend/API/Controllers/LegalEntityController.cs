@@ -193,12 +193,13 @@ public class LegalEntityController : ControllerBase
     [Authorize(Policy = ApplicationPolicies.LegalPersonsDelete)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Delete(long id)
     {
         await _legalEntityService.DeleteAsync(id, CurrentUser());
 
-        return Ok(new { message = BackendMessages.Message("messages.registry.legal.deactivated") });
+        return Ok(new { message = BackendMessages.Message("messages.registry.legal.deleted") });
     }
 
     [HttpGet("import/template")]

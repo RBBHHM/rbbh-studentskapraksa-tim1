@@ -63,7 +63,7 @@ public sealed class LegalEntitiesApi(IRbiApiFileTransport transport) : ILegalEnt
     {
         var result = await transport.SendAsync(HttpMethod.Delete, $"api/legal-entities/{id:D}", cancellationToken: token);
         token.ThrowIfCancellationRequested();
-        if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode);
+        if (!result.IsSuccess) throw new RegistryApiException(result.Error?.StatusCode, result.Error?.Code);
     }
     public async Task<RbiApiFile> DownloadImportTemplateAsync(CancellationToken token = default) =>
         Value(await transport.DownloadAsync("api/legal-entities/import/template", cancellationToken: token), token);

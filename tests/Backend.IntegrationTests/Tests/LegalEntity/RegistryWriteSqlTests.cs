@@ -44,7 +44,51 @@ public sealed class RegistryWriteSqlTests : AuthenticatedApiFixture
         await InDatabase(async db => { Assert.Null((await db.LegalEntities.SingleAsync()).ModifiedAt); Assert.Null((await db.RelatedPersons.SingleAsync()).ModifiedAt); Assert.Equal(2, await db.AuditLogs.CountAsync()); });
     }
     [SqlServerFact]
-    public async Task FailedDeactivationAuditLeavesBothRecordsActive()
+    public async Task DeleteRemovesLegalEntityFromStorageAndAllowsIdentifierReuse()
+    {
+        var id = await Create(true);
+        Assert.Equal(HttpStatusCode.OK, (await Client.DeleteAsync($"/api/legal-entities/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.DeleteAsync($"/api/legal-entities/{id}")).StatusCode);
+
+        await InDatabase(async db =>
+        {
+            Assert.False(await db.LegalEntities.IgnoreQueryFilters().AnyAsync(row => row.Id == id));
+            var audit = await db.AuditLogs.SingleAsync(row => row.Action == "DELETE" && row.TableName == "LegalEntity");
+            Assert.False(string.IsNullOrWhiteSpace(audit.OldValues));
+            Assert.Null(audit.NewValues);
+        });
+        Assert.NotEqual(id, await Create(true));
+    }
+
+    [SqlServerFact]
+    public async Task DeleteWithLinkedLimitReturnsConflictWithoutRemovingEitherRecord()
+    {
+        var id = await Create(true);
+        await InDatabase(async db =>
+        {
+            db.Limiti.Add(new RBBH.ConnectedParties.DL.Entities.Limiti.Limit
+            {
+                LegalEntityId = id,
+                TipLimita = "Fixture",
+                CreatedBy = "fixture"
+            });
+            await db.SaveChangesAsync();
+        });
+
+        var response = await Client.DeleteAsync($"/api/legal-entities/{id}");
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("registry.legal.delete_in_use", problem.GetProperty("code").GetString());
+        await InDatabase(async db =>
+        {
+            Assert.True(await db.LegalEntities.AnyAsync(row => row.Id == id));
+            Assert.True(await db.Limiti.AnyAsync(row => row.LegalEntityId == id));
+            Assert.False(await db.AuditLogs.AnyAsync(row => row.Action == "DELETE"));
+        });
+    }
+
+    [SqlServerFact]
+    public async Task FailedDeletionAuditLeavesBothRecordsActive()
     {
         var legalId = await Create(true); var physicalId = await Create(false); await RejectAudit("DELETE");
         Assert.Equal(HttpStatusCode.InternalServerError, (await Client.DeleteAsync($"/api/legal-entities/{legalId}")).StatusCode);

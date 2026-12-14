@@ -56,7 +56,7 @@ else
                                 @if (!string.Equals(entity.Status, "Verified", StringComparison.OrdinalIgnoreCase)) { <span title="@T[Own(entity.CreatedBy) ? "common.verify-own" : "common.verify"]"><RbiButton Disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" OnClick="() => Confirm(entity, false)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["common.verify"]"><RbiIcon Name="RbiIconName.CheckCircle2" /></RbiButton></span> }
                                 <RbiButton Disabled="@(_busy || _refreshing || _periodLocked)" OnClick="() => Edit(entity)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["common.edit"]" title="@T["common.edit"]"><RbiIcon Name="RbiIconName.Pencil" /></RbiButton>
                             }
-                            @if (_canDelete) { <RbiButton Disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" OnClick="() => Confirm(entity, true)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["common.deactivate"]" title="@T["common.deactivate"]" Class="registry-danger-icon"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton> }
+                            @if (_canDelete) { <RbiButton Disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" OnClick="() => Confirm(entity, true)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["common.delete"]" title="@T["common.delete"]" Class="registry-danger-icon"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton> }
                         </div></td>
                     }
                 </tr>
@@ -284,8 +284,13 @@ else
         {
             if ((int?)exception.StatusCode == 423) _periodLocked = true;
             var key = exception.MessageKey;
-            _actionError = key == "errors.verification.shared.role.required" && T[key] == key
-                ? "errors.forbidden" : key;
+            _actionError = T[key] == key ? key switch
+            {
+                "errors.verification.shared.role.required" => "errors.forbidden",
+                "errors.registry.legal.delete.in.use" => "errors.conflict",
+                "errors.registry.legal.not.found" => "errors.unavailable",
+                _ => key
+            } : key;
             if (!_delete) _action = null;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

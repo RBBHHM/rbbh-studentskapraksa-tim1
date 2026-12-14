@@ -79,7 +79,7 @@ test("verifying your own legal record shows validation and keeps the record unve
   expect(records[0].status).toBe("Draft");
 });
 
-test("edit retains hidden Matbroj, verifies and soft deactivates through real backend", async ({ page, request }) => {
+test("edit retains hidden Matbroj, verifies and permanently deletes through real backend", async ({ page, request }) => {
   expect((await request.post("/__fixtures/legal-existing", { headers })).status()).toBe(204);
   await open(page); let row = page.getByRole("row", { name: /Existing Company 00/ });
   await row.getByRole("button", { name: "Uredi", exact: true }).click();
@@ -102,7 +102,8 @@ test("edit retains hidden Matbroj, verifies and soft deactivates through real ba
   await row.getByRole("button", { name: "Obriši", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Obriši", exact: true }).click();
   await expect(row).toHaveCount(0);
-  record = (await (await request.get("/__fixtures/legal-record", { headers })).json())[0]; expect(record.isActive).toBe(false);
+  const records = await (await request.get("/__fixtures/legal-record", { headers })).json();
+  expect(records).toHaveLength(0);
 });
 test("paged data remains reachable and metadata search covers all pages", async ({ page, request }) => {
   await request.post("/__fixtures/legal-pages", { headers }); await open(page);

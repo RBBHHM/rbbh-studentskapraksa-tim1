@@ -65,6 +65,20 @@ public sealed class LegalEntitiesApiTests
         var error = await Assert.ThrowsAsync<RegistryApiException>(() => provider.GetRequiredService<ILegalEntitiesApi>().DeleteAsync(Random.Shared.NextInt64(1L << 32, 1L << 50)));
         Assert.Equal(key, error.MessageKey); Assert.DoesNotContain("private-marker", error.ToString());
     }
+    [Fact]
+    public async Task DeleteSurfacesLinkedLimitsConflict()
+    {
+        await using var provider = Client(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent("{\"code\":\"registry.legal.delete_in_use\"}", Encoding.UTF8, "application/problem+json")
+        }));
+
+        var error = await Assert.ThrowsAsync<RegistryApiException>(() =>
+            provider.GetRequiredService<ILegalEntitiesApi>().DeleteAsync(123));
+
+        Assert.Equal("errors.registry.legal.delete.in.use", error.MessageKey);
+    }
+
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {

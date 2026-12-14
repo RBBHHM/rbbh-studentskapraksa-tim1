@@ -1,5 +1,7 @@
 {
   "errors.registry.bank.customer.not.found": "Matični broj klijenta nije pronađen u evidenciji banke.",
+  "errors.registry.legal.not.found": "Pravno lice nije pronađeno.",
+  "errors.registry.legal.delete.in.use": "Pravno lice ima povezane limite. Prvo ih uklonite ili povežite s drugim licem.",
   "errors.registry.bank.tax.mismatch": "Porezni broj ne odgovara odabranom klijentu banke.",
   "errors.registry.bank.name.mismatch": "Naziv ne odgovara klijentu banke.",
   "errors.authorization.admin.required": "Za ovu radnju su potrebne administratorske dozvole.",
@@ -148,6 +150,7 @@
   "messages.period.unlocked": "Period {0} uspješno otključan.",
   "messages.registry.family.deleted": "Član porodice je uspješno obrisan.",
   "messages.registry.legal.deactivated": "Pravno lice uspješno deaktivirano.",
+  "messages.registry.legal.deleted": "Pravno lice je trajno obrisano.",
   "messages.registry.person.deleted": "Povezano fizičko lice je uspješno obrisano.",
   "messages.users.deactivated": "Korisnik uspješno deaktiviran.",
   "messages.users.deleted": "Korisnik je obrisan.",

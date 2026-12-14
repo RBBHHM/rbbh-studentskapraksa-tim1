@@ -64,6 +64,8 @@ public sealed class RegistryApiException : Exception
         (System.Net.HttpStatusCode.Conflict, "roles.duplicate_name") => "errors.roles.duplicate.name",
         (System.Net.HttpStatusCode.Conflict, "verification.provenance_required") => "errors.verification-provenance-required",
         (System.Net.HttpStatusCode.Forbidden, "verification.shared_role_required") => "errors.verification.shared.role.required",
+        (System.Net.HttpStatusCode.Conflict, "registry.legal.delete_in_use") => "errors.registry.legal.delete.in.use",
+        (System.Net.HttpStatusCode.NotFound, "registry.legal.not_found") => "errors.registry.legal.not.found",
         (System.Net.HttpStatusCode.BadRequest, "registry.bank_customer_not_found") => "legal.bank-customer-not-found",
         (System.Net.HttpStatusCode.BadRequest, "registry.bank_tax_mismatch") => "legal.bank-tax-mismatch",
         (System.Net.HttpStatusCode.BadRequest, "registry.bank_name_mismatch") => "legal.bank-name-mismatch",

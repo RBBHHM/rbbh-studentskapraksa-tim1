@@ -191,22 +191,33 @@ public partial class LegalEntityService : ILegalEntityService
     /// <inheritdoc />
     public async Task DeleteAsync(long id, string deletedBy)
     {
-        var entity = await _context.LegalEntities
+        var cancellation = _actor?.HttpContext?.RequestAborted ?? default;
+        var entity = await _context.LegalEntities.IgnoreQueryFilters()
             .AsTracking()
-            .FirstOrDefaultAsync(e => e.Id == id);
+            .FirstOrDefaultAsync(e => e.Id == id, cancellation);
 
         if (entity is null)
-            throw new ValidationException("id", BackendMessages.Message("validation.registry.legal.id.missing", id));
+            throw new BusinessRuleException(404, "registry.legal.not_found");
 
-        entity.IsActive = false;
-        entity.ModifiedBy = deletedBy;
-        entity.MarkModified(DateTime.UtcNow);
+        if (await _context.Limiti.AnyAsync(limit => limit.LegalEntityId == id, cancellation))
+            throw new BusinessRuleException(409, "registry.legal.delete_in_use");
 
-        _context.AuditLogs.Add(Helpers.BusinessAudit.Create("LegalEntity", "DELETE", deletedBy, _actor,
-            oldValues: new { isActive = true }, newValues: new { isActive = false }));
-        await _context.SaveChangesAsync(_actor?.HttpContext?.RequestAborted ?? default);
+        var audit = Helpers.BusinessAudit.Create("LegalEntity", "DELETE", deletedBy, _actor, oldValues: MapToDto(entity));
+        _context.LegalEntities.Remove(entity);
+        _context.AuditLogs.Add(audit);
+        try
+        {
+            await _context.SaveChangesAsync(cancellation);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 547 })
+        {
+            // The foreign key also protects a limit created after the precheck.
+            _context.Entry(entity).State = EntityState.Unchanged;
+            _context.Entry(audit).State = EntityState.Detached;
+            throw new BusinessRuleException(409, "registry.legal.delete_in_use");
+        }
 
-        _logger.LogInformation("Legal entity deactivated.");
+        _logger.LogInformation("Legal entity permanently deleted.");
     }
 
     /// <inheritdoc />

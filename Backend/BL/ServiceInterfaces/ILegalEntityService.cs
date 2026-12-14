@@ -25,7 +25,7 @@ public interface ILegalEntityService
     /// <summary>Ažurira postojeće pravno lice. Vraća ažurirani entitet.</summary>
     Task<LegalEntityDTO> UpdateAsync(long id, UpdateLegalEntityDTO dto, string modifiedBy);
 
-    /// <summary>Soft delete — postavlja IsActive = false.</summary>
+    /// <summary>Trajno briše pravno lice koje nema povezanih limita.</summary>
     Task DeleteAsync(long id, string deletedBy);
 
     /// <summary>Verifikuje pravno lice — mijenja status iz Draft u Verified.</summary>
