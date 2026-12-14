@@ -12,8 +12,7 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
 
         public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
         {
-            if (principal.Identity?.IsAuthenticated != true ||
-                principal.Identity.AuthenticationType == ReleaseIngestAuthenticationHandler.SchemeName)
+            if (principal.Identity?.IsAuthenticated != true)
                 return principal;
 
             // Identity-provider claims authenticate the user, never grant application
