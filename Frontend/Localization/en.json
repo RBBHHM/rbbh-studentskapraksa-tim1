@@ -123,7 +123,7 @@
     "common.export": "Export Excel",
     "common.new": "New record",
     "common.edit": "Edit",
-    "errors.verification.shared.role.required": "Verification requires an active role shared with the record creator and edit permission for this register.",
+    "errors.verification.shared.role.required": "The creator and reviewer must both have the active role for this register. Natural persons require FL and legal entities require PL. The reviewer also needs edit permission.",
     "common.verify-own": "You cannot verify your own record.",
     "common.verify": "Verify",
     "common.deactivate": "Delete",

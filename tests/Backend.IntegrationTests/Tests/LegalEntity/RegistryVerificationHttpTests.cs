@@ -9,6 +9,8 @@ namespace IntegrationTests.Tests.LegalEntity;
 
 public class RegistryVerificationHttpTests : AuthenticatedApiFixture
 {
+    protected override IReadOnlyList<string> ExtraFixtureRoles => ["FL", "PL"];
+
     internal static object Legal(string status = "Draft") => new
     {
         name = "Fixture company", isResident = false, fbaId = "12345", basisOfConnection = "VL",
@@ -112,54 +114,24 @@ public class RegistryVerificationHttpTests : AuthenticatedApiFixture
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SharedSectorRoleAndSeparateEditRoleAllowVerification(bool legal)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task BothAccountsMustHaveTheRoleForThatRegister(bool legal, bool removeFromAuthor)
     {
         var id = await CreateRecord(legal);
         await InDatabase(async db =>
         {
-            var author = await db.AppUsers.SingleAsync(user => user.Username == "creator");
-            var reviewer = await db.AppUsers.SingleAsync(user => user.Username == "reviewer");
-            var authorEditGrant = await db.UserRoles.SingleAsync(grant => grant.UserId == author.Id);
-            authorEditGrant.IsActive = false;
-            var sharedSector = new RBBH.ConnectedParties.DL.Entities.Role.Role { Name = "fixture-shared-sector" };
-            db.Roles.Add(sharedSector);
-            await db.SaveChangesAsync();
-            db.UserRoles.AddRange(
-                new RBBH.ConnectedParties.DL.Entities.Role.UserRole { UserId = author.Id, RoleId = sharedSector.Id },
-                new RBBH.ConnectedParties.DL.Entities.Role.UserRole { UserId = reviewer.Id, RoleId = sharedSector.Id });
-            await db.SaveChangesAsync();
-        });
-
-        using var reviewerClient = NewClient("reviewer");
-        Assert.Equal(HttpStatusCode.OK, (await reviewerClient.PostAsync(VerifyRoute(legal, id), null)).StatusCode);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ReviewerWithEditPermissionFromAnotherRoleCannotVerify(bool legal)
-    {
-        var id = await CreateRecord(legal);
-        await InDatabase(async db =>
-        {
-            var reviewer = await db.AppUsers.SingleAsync(user => user.Username == "reviewer");
-            var assignment = await db.UserRoles.SingleAsync(grant => grant.UserId == reviewer.Id);
-            var permissionIds = await db.RolePermissions.Where(row => row.RoleId == assignment.RoleId)
-                .Select(row => row.PermissionId).ToListAsync();
-            var otherRole = new RBBH.ConnectedParties.DL.Entities.Role.Role { Name = "other-review-team" };
-            foreach (var permissionId in permissionIds)
-                otherRole.RolePermissions.Add(new() { PermissionId = permissionId });
-            db.Roles.Add(otherRole);
+            var user = await db.AppUsers.SingleAsync(row => row.Username == (removeFromAuthor ? "creator" : "reviewer"));
+            var roleName = legal ? "PL" : "FL";
+            var assignment = await db.UserRoles.SingleAsync(grant => grant.UserId == user.Id && grant.Role.Name == roleName);
             assignment.IsActive = false;
             await db.SaveChangesAsync();
-            db.UserRoles.Add(new() { UserId = reviewer.Id, RoleId = otherRole.Id });
-            await db.SaveChangesAsync();
         });
 
-        using var reviewerClient = NewClient("reviewer");
-        var response = await reviewerClient.PostAsync(VerifyRoute(legal, id), null);
+        using var reviewer = NewClient("reviewer");
+        var response = await reviewer.PostAsync(VerifyRoute(legal, id), null);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains("verification.shared_role_required", await response.Content.ReadAsStringAsync());
         await InDatabase(async db => Assert.False(await db.AuditLogs.AnyAsync(row => row.Action == "VERIFY")));

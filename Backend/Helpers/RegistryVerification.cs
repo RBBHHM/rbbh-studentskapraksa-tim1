@@ -23,7 +23,7 @@ internal static class RegistryVerification
                string.Equals(createdBy.Trim(), email?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
     internal static async Task RequireSharedRoleAsync(ConnectedPartiesDbContext db, string? createdBy,
-        IHttpContextAccessor? accessor, string writePermission)
+        IHttpContextAccessor? accessor, string requiredRole, string writePermission)
     {
         var context = accessor?.HttpContext;
         var principal = context?.User;
@@ -81,12 +81,13 @@ internal static class RegistryVerification
         if (reviewerId == candidates[0].Id)
             throw new BusinessRuleException(400, SelfDenied);
 
-        // A sector role can be shared even when registry edit rights come from a different role.
+        // Both accounts need the role for this register. Reviewer's edit rights may come from another role.
         var activeGrants = db.UserRoles.AsNoTracking().Where(grant =>
             grant.IsActive && grant.Role.IsActive && grant.Role.Name != ApplicationAccessRoles.Guest);
         var authorId = candidates[0].Id;
         var reviewerGrants = activeGrants.Where(grant => grant.UserId == reviewerId);
         var eligible = reviewerId is not null && await reviewerGrants.AnyAsync(grant =>
+            grant.Role.Name == requiredRole &&
             activeGrants.Any(owner => owner.UserId == authorId && owner.RoleId == grant.RoleId) &&
             reviewerGrants.Any(editor => editor.Role.RolePermissions.Any(mapping =>
                 mapping.Permission.IsActive && mapping.Permission.Code == writePermission)), ct);

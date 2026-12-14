@@ -123,7 +123,7 @@
     "common.export": "Izvezi Excel",
     "common.new": "Novi zapis",
     "common.edit": "Uredi",
-    "errors.verification.shared.role.required": "Za verifikaciju morate imati aktivnu rolu koju dijelite s autorom zapisa i pravo izmjene ovog registra.",
+    "errors.verification.shared.role.required": "Autor i verifikator moraju imati aktivnu rolu odgovarajućeg registra. Za fizička lica potrebna je rola FL, a za pravna lica PL. Verifikator mora imati i pravo izmjene.",
     "common.verify-own": "Ne možete verificirati vlastiti zapis.",
     "common.verify": "Verificiraj",
     "common.deactivate": "Obriši",

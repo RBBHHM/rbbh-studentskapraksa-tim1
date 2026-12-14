@@ -105,4 +105,4 @@ Otvorena poslovna pitanja su dopušteni preklopi perioda, smjer porodične veze,
 
 Jedno lice može imati više istovremeno povezanih lica. Postojeći strani ključ na jednom zapisu već dopušta da više zapisa pokazuje na istog nosioca, što treba zadržati pri prelasku na zasebne veze.
 
-Zapis može verifikovati drugi aktivni korisnik sa zajedničkom aktivnom rolom i pravom izmjene odgovarajućeg registra. Samoverifikacija je zabranjena. Verifikacija se trenutno odnosi na postojeći zapis registra. Kod prelaska na zasebne veze treba prenijeti porijeklo i status tog zapisa te provjeriti obuhvat izvještaja na isti datum.
+Zapis može verifikovati drugi aktivni korisnik s pravom izmjene. Autor i verifikator moraju imati aktivnu rolu FL za fizička lica ili PL za pravna lica. Samoverifikacija je zabranjena. Verifikacija se trenutno odnosi na postojeći zapis registra. Kod prelaska na zasebne veze treba prenijeti porijeklo i status tog zapisa te provjeriti obuhvat izvještaja na isti datum.

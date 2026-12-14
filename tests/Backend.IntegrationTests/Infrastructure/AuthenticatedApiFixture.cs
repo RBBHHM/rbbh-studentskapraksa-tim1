@@ -29,6 +29,7 @@ public abstract class AuthenticatedApiFixture : IAsyncLifetime
     protected WebApplication App = null!;
     protected HttpClient Client = null!;
     protected virtual bool UseSql => false;
+    protected virtual IReadOnlyList<string> ExtraFixtureRoles => [];
     private readonly string _database = "RBBH_FINALIZATION_" + Guid.NewGuid().ToString("N");
     private string? _connection;
     protected virtual void ConfigureDatabase(DbContextOptionsBuilder options) { }
@@ -80,7 +81,8 @@ public abstract class AuthenticatedApiFixture : IAsyncLifetime
             {
                 var user = new AppUser { Username = subject, Email = subject + "@example.test", KeycloakId = subject, KeycloakSubjectConfirmed = true };
                 db.AppUsers.Add(user);
-                db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = (await db.Roles.SingleAsync(role => role.Name == ApplicationAccessRoles.Administrator)).Id });
+                foreach (var name in ExtraFixtureRoles.Prepend(ApplicationAccessRoles.Administrator).Distinct())
+                    db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = (await db.Roles.SingleAsync(role => role.Name == name)).Id });
             }
             db.PeriodLocks.Add(new() { Year = DateTime.UtcNow.Year, Month = DateTime.UtcNow.Month, IsLocked = false, CreatedBy = "fixture" });
             await db.SaveChangesAsync();

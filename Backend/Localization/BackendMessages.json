@@ -318,5 +318,5 @@
   "validation.registry.tax.nonresident.forbidden": "Porezni broj se ne smije popuniti za nerezidentno pravno lice.",
   "validation.person.link.forbidden": "Povezano fizičko lice se može navesti samo za člana uže porodice.",
   "validation.person.family.flag.conflict": "Vrijednost u koloni nije dozvoljena za člana uže porodice.",
-  "errors.verification.shared.role.required": "Za verifikaciju morate imati aktivnu rolu koju dijelite s autorom zapisa i pravo izmjene ovog registra."
+  "errors.verification.shared.role.required": "Autor i verifikator moraju imati aktivnu rolu odgovarajućeg registra. Za fizička lica potrebna je rola FL, a za pravna lica PL. Verifikator mora imati i pravo izmjene."
 }

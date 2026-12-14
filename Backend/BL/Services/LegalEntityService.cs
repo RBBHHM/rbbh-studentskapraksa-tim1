@@ -227,6 +227,7 @@ public partial class LegalEntityService : ILegalEntityService
                 code: Helpers.RegistryVerification.SelfDenied);
 
         await Helpers.RegistryVerification.RequireSharedRoleAsync(_context, entity.CreatedBy, _actor,
+            RBBH.ConnectedParties.Helpers.Constants.ApplicationAccessRoles.LegalPersons,
             RBBH.ConnectedParties.Helpers.Constants.ApplicationPermissions.LegalPersonsEdit);
 
         var before = new { status = entity.Status.ToString(), verifiedBy = entity.VerifiedBy, verifiedAt = entity.VerifiedAt };

@@ -43,11 +43,14 @@ public partial class ReportService
             throw new BusinessRuleException(409, "report.no_eligible_clients");
 
         var financeKeys = register.Select(row => row.FinanceKey!).ToArray();
-        var financeRows = await finance.ReadForFba(year, month, financeKeys, Cancellation);
-        var exposures = financeRows.ToDictionary(row => row.CustomerKey, StringComparer.Ordinal);
+        // Exposure and DPD are independent reads, each with its own SQL connection.
+        var exposureTask = finance.ReadForFba(year, month, financeKeys, Cancellation);
+        var dpdTask = ReadFbaMonthlyDpdAsync(settings, date, register);
+        await Task.WhenAll(exposureTask, dpdTask);
+        var exposures = (await exposureTask).ToDictionary(row => row.CustomerKey, StringComparer.Ordinal);
         if (financeKeys.Any(key => !exposures.ContainsKey(key)))
             throw new BusinessRuleException(503, "finance.missing_clients");
-        var dpd = await ReadFbaMonthlyDpdAsync(settings, date, register);
+        var dpd = await dpdTask;
 
         var codebook = await _context.CodeLists.IgnoreQueryFilters().AsNoTracking()
             .Where(value => value.Definition!.Name.ToUpper() == "OSNOV_POVEZANOSTI")
@@ -137,11 +140,14 @@ public partial class ReportService
     {
         var result = new Dictionary<string, int?>(StringComparer.Ordinal);
         if (register.Count == 0) return result;
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var phase = "OpenConnection";
         try
         {
             var options = settings.ConnectionOptions();
             await using var connection = new SqlConnection(options.ConnectionString);
             await connection.OpenAsync(Cancellation);
+            phase = "ReadDpdForRegistry";
             var hasSnapshot = false;
             {
                 await using var command = connection.CreateCommand();
@@ -171,6 +177,7 @@ public partial class ReportService
             // Only check the wider bank population when no registry client matched.
             if (!hasSnapshot)
             {
+                phase = "CheckDpdSnapshot";
                 await using var check = connection.CreateCommand();
                 check.CommandTimeout = 30;
                 check.CommandText = """
@@ -186,9 +193,12 @@ public partial class ReportService
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException)
         {
-            _logger.LogWarning("FBA monthly DPD source unavailable. ReportDate {ReportDate}, FailureType {FailureType}, SqlNumber {SqlNumber}",
-                date, error.GetType().Name, (error as SqlException)?.Number);
-            throw new BusinessRuleException(503, "finance.source_unavailable");
+            var sqlNumber = (error as SqlException)?.Number;
+            _logger.LogWarning("FBA monthly DPD source unavailable. ReportDate {ReportDate}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}, ElapsedMs {ElapsedMs}, TraceId {TraceId}",
+                date, phase, error.GetType().Name, sqlNumber, started.ElapsedMilliseconds,
+                System.Diagnostics.Activity.Current?.TraceId.ToString());
+            throw new BusinessRuleException(503,
+                sqlNumber == -2 && phase != "OpenConnection" ? "finance.query_timeout" : "finance.source_unavailable");
         }
         return result;
     }

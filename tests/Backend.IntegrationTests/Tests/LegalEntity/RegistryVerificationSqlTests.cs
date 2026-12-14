@@ -15,6 +15,8 @@ namespace IntegrationTests.Tests.LegalEntity;
 
 public sealed class RegistryVerificationSqlTests : AuthenticatedApiFixture
 {
+    protected override IReadOnlyList<string> ExtraFixtureRoles => ["FL", "PL"];
+
     protected override bool UseSql => true;
     private readonly VerificationBarrier _barrier = new();
     protected override void ConfigureDatabase(DbContextOptionsBuilder options) => options.AddInterceptors(_barrier);

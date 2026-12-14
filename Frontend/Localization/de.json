@@ -123,7 +123,7 @@
     "common.export": "Excel exportieren",
     "common.new": "Neuer Eintrag",
     "common.edit": "Bearbeiten",
-    "errors.verification.shared.role.required": "Für die Verifizierung benötigen Sie eine gemeinsame aktive Rolle mit der Person, die den Eintrag erstellt hat, und Bearbeitungsrechte für dieses Register.",
+    "errors.verification.shared.role.required": "Die erstellende und die prüfende Person benötigen die aktive Rolle des jeweiligen Registers. Für Privatpersonen ist FL erforderlich, für juristische Personen PL. Die prüfende Person benötigt zusätzlich Bearbeitungsrechte.",
     "common.verify-own": "Sie können Ihren eigenen Eintrag nicht verifizieren.",
     "common.verify": "Verifizieren",
     "common.deactivate": "Löschen",
