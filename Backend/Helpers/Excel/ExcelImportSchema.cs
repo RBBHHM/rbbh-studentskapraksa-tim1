@@ -31,9 +31,25 @@ public static class ExcelImportSchema
         ? cell.GetDateTime().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)
         : cell.GetString().Trim();
 
+    internal static string IdentifierText(IXLCell cell)
+    {
+        // Excel may display a pasted number in scientific notation. Read the stored
+        // integer directly while retaining any leading zeros from text cells.
+        if (cell.DataType == XLDataType.Number)
+        {
+            var number = cell.GetDouble();
+            if (number >= 0 && number <= 999_999_999_999_999d && number == Math.Truncate(number))
+                return number.ToString("0", CultureInfo.InvariantCulture);
+        }
+        return CellText(cell);
+    }
+
     internal static DateTime? ParseOptionalDate(string value, string field)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
+        if (DateTime.TryParseExact(value, "d/M/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var slashDate))
+            return slashDate;
+
         if (!value.All(char.IsDigit) &&
             (DateTime.TryParse(value, CultureInfo.GetCultureInfo("bs-BA"), DateTimeStyles.None, out var date) ||
              DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)))

@@ -71,8 +71,15 @@ public static class RegistryExcelExporter
             column.Width = Math.Clamp(Math.Max(column.Width, headers[index].Length + 5), minimum, 54);
         }
 
-        foreach (var column in textColumns ?? [])
-            sheet.Column(column).Style.NumberFormat.Format = "@";
+        foreach (var index in textColumns ?? [])
+        {
+            var column = sheet.Column(index);
+            column.Style.NumberFormat.Format = "@";
+            column.Width = Math.Max(column.Width, 23);
+            if (rowNumber == headerRow + 1)
+                sheet.Range(headerRow + 1, index, headerRow + ExcelImportSchema.MaximumDataRows, index)
+                    .Style.NumberFormat.Format = "@";
+        }
 
         if (dropdowns is not null)
             WorkbookDropdowns.Apply(workbook, sheet, headers, headerRow, dropdowns);

@@ -286,6 +286,9 @@ public sealed class RegistryWorkbookRoundTripTests
         using var workbook = new XLWorkbook(new MemoryStream(file.FileContents));
         var sheet = workbook.Worksheet(1);
         Assert.Equal("Pravna lica", sheet.Cell("A1").GetString());
+        Assert.Equal("@", sheet.Cell("C3").Style.NumberFormat.Format);
+        Assert.Equal("@", sheet.Cell("C5002").Style.NumberFormat.Format);
+        Assert.True(sheet.Column(3).Width >= 23);
         var column = sheet.Row(2).CellsUsed().Single(cell => cell.GetString() == "Osnov povezanosti").Address.ColumnNumber;
         Assert.True(sheet.Column(column).Width >= "Osnov povezanosti".Length + 5);
         AssertDropdown(sheet, $"{XLHelper.GetColumnLetterFromNumber(column)}3", "VL");

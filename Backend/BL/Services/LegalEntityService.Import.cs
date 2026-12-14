@@ -86,7 +86,7 @@ public partial class LegalEntityService
             {
                 var name           = ExcelImportSchema.CellText(ws.Cell(row, Column(1)));
                 var tipStr         = ExcelImportSchema.CellText(ws.Cell(row, Column(2)));
-                var taxNumber      = ExcelImportSchema.CellText(ws.Cell(row, Column(3)));
+                var taxNumber      = ExcelImportSchema.IdentifierText(ws.Cell(row, Column(3)));
                 var fbaId          = ExcelImportSchema.CellText(ws.Cell(row, Column(4)));
                 var matbroj        = isTemplate ? string.Empty : ExcelImportSchema.CellText(ws.Cell(row, Column(5)));
                 var basisOfConn    = ExcelImportSchema.CellText(ws.Cell(row, Column(6)));

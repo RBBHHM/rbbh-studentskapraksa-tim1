@@ -70,6 +70,7 @@ public class LegalEntityController : ControllerBase
                 item.ConnectedWithBank, item.DateFrom, item.DateTo, item.Status, item.CreatedBy, item.CreatedAt,
                 item.ModifiedBy, item.ModifiedAt, item.VerifiedBy, item.VerifiedAt]),
             includeTitle: true,
+            textColumns: [3, 4, 5, 6],
             dropdowns: await WorkbookDropdowns.Load(db, HttpContext.RequestAborted));
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"pravna-lica-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }

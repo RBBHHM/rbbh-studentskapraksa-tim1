@@ -35,9 +35,18 @@ public static class ImportFeedback
             "relatedToPersonId" => "person.related-to",
             _ => null
         };
+        var message = issue.Message;
+        if (Regex.IsMatch(message, @"^(?:validation|workbook|errors)(?:\.[a-z0-9-]+)+$"))
+        {
+            var translated = text[message];
+            // The API can return a resource key while a database pack is being updated.
+            if (translated == message) return text.Format("import.row-error", issue.Row);
+            message = translated;
+        }
+
         return field is null
-            ? text.Format("import.row-detail", issue.Row, issue.Message)
-            : text.Format("import.row-field-error", issue.Row, text[field], issue.Message);
+            ? text.Format("import.row-detail", issue.Row, message)
+            : text.Format("import.row-field-error", issue.Row, text[field], message);
     }
 
     public static string Format(string error, AppText text, IReadOnlyList<string> columnKeys)

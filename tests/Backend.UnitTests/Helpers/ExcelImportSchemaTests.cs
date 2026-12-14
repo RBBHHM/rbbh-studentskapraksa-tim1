@@ -13,6 +13,30 @@ public sealed class ExcelImportSchemaTests
     ];
 
     [Fact]
+    public void IdentifierTextReadsStoredIntegerAndPreservesTextLeadingZero()
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("Import");
+        var numeric = sheet.Cell("A1");
+        numeric.Value = 1234567890125d;
+        numeric.Style.NumberFormat.Format = "0.00E+00";
+        var text = sheet.Cell("A2");
+        text.Value = "0123456789012";
+        var exponentText = sheet.Cell("A3");
+        exponentText.Value = "1.23457E+12";
+
+        ExcelImportSchema.IdentifierText(numeric).Should().Be("1234567890125");
+        ExcelImportSchema.IdentifierText(text).Should().Be("0123456789012");
+        ExcelImportSchema.IdentifierText(exponentText).Should().Be("1.23457E+12");
+    }
+
+    [Fact]
+    public void SlashDatesUseDayThenMonth()
+    {
+        ExcelImportSchema.ParseOptionalDate("12/4/2026", "Datum od").Should().Be(new DateTime(2026, 4, 12));
+    }
+
+    [Fact]
     public void Validate_RejectsUnrelatedWorkbook()
     {
         using var workbook = new XLWorkbook();
