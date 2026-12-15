@@ -4,6 +4,7 @@ using RBBH.ConnectedParties.BL.ServiceInterfaces;
 using RBBH.ConnectedParties.DL.DTO;
 using RBBH.ConnectedParties.DL.DTO.LegalEntity;
 using RBBH.ConnectedParties.DL.Entities.LegalEntity;
+using RBBH.ConnectedParties.DL.Entities.Registry;
 using RBBH.ConnectedParties.DL.Persistence;
 using RBBH.ConnectedParties.Exceptions;
 using RBBH.ConnectedParties.Exceptions.Validations;
@@ -417,7 +418,7 @@ public partial class LegalEntityService : ILegalEntityService
                 {
                     if (string.IsNullOrWhiteSpace(dto.FbaId))
                         throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.nonresident.required"));
-                    if (dto.FbaId.Trim().Length > 10 || !dto.FbaId.Trim().All(char.IsAsciiDigit))
+                    if (!RegistryIntegrity.IsValidFbaId(dto.FbaId.Trim()))
                         throw new ValidationException("fbaId", BackendMessages.Message("validation.registry.fba.digit.limit"));
                 });
             }
