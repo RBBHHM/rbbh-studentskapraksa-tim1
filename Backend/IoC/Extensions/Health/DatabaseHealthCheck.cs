@@ -18,8 +18,41 @@ public sealed class DatabaseHealthCheck(ConnectedPartiesDbContext database) : IH
             if (!await database.Database.CanConnectAsync(cancellationToken))
                 return HealthCheckResult.Unhealthy("Konfigurisana baza nije dostupna.");
             // Inspection only: readiness never creates tables or applies DDL.
-            if ((await database.Database.GetPendingMigrationsAsync(cancellationToken)).Any())
-                return HealthCheckResult.Unhealthy("Baza zahtijeva odobrenu migraciju prije pokretanja saobraćaja.");
+            if (database is RegistryCompatibilityDbContext normalized)
+            {
+                await using var legacy = new ConnectedPartiesDbContext(normalized.LegacyOptions);
+                if ((await legacy.Database.GetPendingMigrationsAsync(cancellationToken)).Any())
+                    return HealthCheckResult.Unhealthy("Osnovna baza zahtijeva odobrenu migraciju.");
+                await using var registry = new RegistryMigrationContext(new DbContextOptionsBuilder<RegistryMigrationContext>()
+                    .UseSqlServer(database.Database.GetConnectionString()!,
+                        sql => sql.MigrationsHistoryTable(RegistryMigrationContext.HistoryTable, "dbo")).Options);
+                if ((await registry.Database.GetPendingMigrationsAsync(cancellationToken)).Any())
+                    return HealthCheckResult.Unhealthy("Normalizovani registar zahtijeva odobrene migracije.");
+                var ready = await database.Database.SqlQueryRaw<int>("""
+                    SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.REGISTRY_PHYSICAL_COMPAT', N'V') IS NOT NULL
+                        AND OBJECT_ID(N'dbo.REGISTRY_FAMILY_COMPAT', N'V') IS NOT NULL
+                        AND OBJECT_ID(N'dbo.REGISTRY_LEGAL_COMPAT', N'V') IS NOT NULL
+                        AND OBJECT_ID(N'dbo.TR_REGISTRY_PHYSICAL_COMPAT_WRITE', N'TR') IS NOT NULL
+                        AND OBJECT_ID(N'dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE', N'TR') IS NOT NULL
+                        AND OBJECT_ID(N'dbo.TR_REGISTRY_LEGAL_COMPAT_WRITE', N'TR') IS NOT NULL
+                        AND OBJECT_ID(N'dbo.ValidateRegistryGraph', N'P') IS NOT NULL
+                        THEN 1 ELSE 0 END AS int) AS [Value]
+                    """).SingleAsync(cancellationToken);
+                if (ready != 1)
+                    return HealthCheckResult.Unhealthy("Normalizovani registar nema kompletnu strukturu.");
+            }
+            else
+            {
+                if ((await database.Database.GetPendingMigrationsAsync(cancellationToken)).Any())
+                    return HealthCheckResult.Unhealthy("Baza zahtijeva odobrenu migraciju prije pokretanja saobraćaja.");
+                var migrated = await database.Database.SqlQueryRaw<int>("""
+                    SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.INDIVIDUALS', N'U') IS NOT NULL
+                        OR OBJECT_ID(N'dbo.RELATED_PARTY_LINKS', N'U') IS NOT NULL
+                        THEN 1 ELSE 0 END AS int) AS [Value]
+                    """).SingleAsync(cancellationToken);
+                if (migrated != 0)
+                    return HealthCheckResult.Unhealthy("Nova struktura registra postoji; potrebno je dovršiti kontrolisani prelazak.");
+            }
             return HealthCheckResult.Healthy("Konfigurisana baza i migracije su dostupne.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }

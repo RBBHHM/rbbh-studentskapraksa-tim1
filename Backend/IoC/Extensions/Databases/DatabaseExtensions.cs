@@ -16,6 +16,9 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Databases
             ArgumentNullException.ThrowIfNull(configuration);
 
             var configured = ConnectionHelper.IsConfigured(configuration);
+            var normalized = configuration.GetValue<bool>("Database:UseNormalizedRegistry");
+            if (normalized && !configured)
+                throw new InvalidOperationException("Normalized registry requires an explicitly configured SQL Server database.");
             if (!configured && !environment.IsDevelopment())
                 throw new InvalidOperationException(
                     "SQL Server nije konfigurisan. Postavite Database__ServerName i Database__Name.");
@@ -44,6 +47,10 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Databases
                     connectionString!,
                     sql => sql.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
             });
+
+            if (normalized)
+                services.AddScoped<ConnectedPartiesDbContext>(provider =>
+                    new RegistryCompatibilityDbContext(provider.GetRequiredService<DbContextOptions<ConnectedPartiesDbContext>>()));
 
             return services;
         }

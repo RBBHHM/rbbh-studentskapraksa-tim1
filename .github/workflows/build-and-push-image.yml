@@ -37,6 +37,7 @@ jobs:
         image: mcr.microsoft.com/mssql/server:2022-latest
         env:
           ACCEPT_EULA: Y
+          MSSQL_COLLATION: Latin1_General_100_CI_AS
           MSSQL_SA_PASSWORD: ${{ format('Ci!{0}Qa8Test', github.run_id) }}
         ports: ["1433:1433"]
     env:

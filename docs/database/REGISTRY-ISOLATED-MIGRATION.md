@@ -31,7 +31,9 @@ audit writes. Legal identity stays in LEGAL_ENTITIES; its required old relations
 columns remain until a separate verified cleanup. The view and link, not those old
 columns, are the authoritative relationship data after switching.
 
-The normal DI registration is not switched yet. Do not apply the second migration
+The DI registration now supports explicit Database__UseNormalizedRegistry=true, default false. Startup refuses normalized mode without complete migration history and compatibility objects. Do not apply the second migration
 to a database still receiving traffic from the legacy application. Final cleanup
 and activation require successful SQL CRUD, report and API/browser regression
 results.
+
+The CI SQL Server collation is explicitly Latin1_General_100_CI_AS to match the existing localization migration comparison assumptions; this does not alter existing codebooks or production database collation. Verify other target collations separately.
