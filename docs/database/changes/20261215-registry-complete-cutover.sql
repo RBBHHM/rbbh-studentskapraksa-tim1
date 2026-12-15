@@ -10,6 +10,9 @@
     If an older migration is missing, this script reports it and stops; use the approved EF/SQL deployment workflow for that baseline.
     One SQL Server batch. Execute the whole file in SSMS on the selected target database.
     Default @Apply = 0: run all checks and DDL/DML in a transaction, then ROLLBACK.
+    @MainOnly = 1: apply/check only main-context migrations; do not create normalized registry storage or freeze legacy writes.
+    @AllowDeferredGraphCheck = 1: rollback-only rehearsal may report PENDING_EXECUTE_PERMISSION instead of an error.
+    Full cutover commits always require a successful ValidateRegistryGraph execution. No permissions are granted by this script.
     Stop API, background jobs and all direct database writers; verify a restorable backup.
     Set @WritersStopped = 1 only after those conditions are met.
     Set @Apply = 1 only after the rollback rehearsal and approval.
@@ -23,7 +26,11 @@ SET XACT_ABORT ON;
 DECLARE @ExpectedDatabase sysname = N'RelatedPartiesRegDB';
 DECLARE @Apply bit = 0;
 DECLARE @WritersStopped bit = 0;
+DECLARE @MainOnly bit = 0;
+DECLARE @AllowDeferredGraphCheck bit = 0;
 
+IF @Apply=1 AND @AllowDeferredGraphCheck=1 THROW 51217, 'Deferred graph checking is permitted only in rollback rehearsal.', 1;
+IF @MainOnly=1 AND @AllowDeferredGraphCheck=1 THROW 51218, 'Main-only mode does not run registry graph validation.', 1;
 IF DB_NAME() <> @ExpectedDatabase THROW 51200, 'Unexpected database. Check the SSMS connection and explicit expected database.', 1;
 IF @@TRANCOUNT <> 0 THROW 51201, 'Run outside any pre-existing transaction.', 1;
 IF @WritersStopped <> 1 THROW 51202, 'Stop all database writers, verify backup, then set @WritersStopped = 1.', 1;
@@ -1312,6 +1319,22 @@ ALTER TABLE dbo.FAMILY_MEMBERS WITH CHECK ADD CONSTRAINT CK_FAMILY_MEMBERS_NoSel
         PRINT N'Applied 20261215190000_CompleteDatabaseLanguagePacks';
     END;
 
+    -- Main-only release is independent of normalized cutover. Legacy storage remains authoritative.
+    IF @MainOnly=1
+    BEGIN
+        IF OBJECT_ID(N'dbo.INDIVIDUALS', N'U') IS NOT NULL OR OBJECT_ID(N'dbo.RELATED_PARTY_LINKS', N'U') IS NOT NULL
+            OR OBJECT_ID(N'dbo.REGISTRY_MIGRATION_MAP', N'U') IS NOT NULL
+            OR OBJECT_ID(N'dbo.REGISTRY_PHYSICAL_COMPAT', N'V') IS NOT NULL
+            OR OBJECT_ID(N'dbo.__RegistryMigrationHistory', N'U') IS NOT NULL
+            THROW 51219, 'Main-only mode is intended for a legacy database before registry cutover.', 1;
+        IF @Apply=1 COMMIT TRANSACTION;
+        ELSE ROLLBACK TRANSACTION;
+        SELECT @Apply AS COMMITTED, N'PASS' AS MAIN_MIGRATION_CHECK,
+            N'NOT_STARTED' AS REGISTRY_CUTOVER,
+            N'Keep Database__UseNormalizedRegistry=false; use full cutover after EXECUTE permission and rehearsal.' AS NEXT_STEP;
+        RETURN;
+    END;
+
     -- RegistryMigrationContext uses a separate EF history table.
     IF OBJECT_ID(N'dbo.__RegistryMigrationHistory', N'U') IS NULL
     BEGIN
@@ -1766,15 +1789,24 @@ END;'');';
             OBJECT_ID(N'dbo.TR_FAMILY_MEMBERS_REGISTRY_FREEZE', N'TR'),
             OBJECT_ID(N'dbo.TR_LEGAL_ENTITIES_REGISTRY_FREEZE', N'TR')))<>6
         THROW 51210, 'Normalized registry readiness check failed.', 1;
-    EXEC dbo.ValidateRegistryGraph;
+    DECLARE @GraphCheck nvarchar(40)=N'PASS';
+    IF @Apply=0 AND @AllowDeferredGraphCheck=1 AND ISNULL(HAS_PERMS_BY_NAME(N'dbo.ValidateRegistryGraph', N'OBJECT', N'EXECUTE'),0)<>1
+    BEGIN
+        SET @GraphCheck=N'PENDING_EXECUTE_PERMISSION';
+        PRINT N'Graph procedure execution deferred for rollback rehearsal only. Full cutover is not approved.';
+    END
+    ELSE
+        EXEC dbo.ValidateRegistryGraph;
     EXEC sys.sp_executesql N'SELECT COUNT_BIG(*) AS TARGET_IDENTITIES FROM dbo.INDIVIDUALS;
         SELECT LINK_KIND, COUNT_BIG(*) AS TARGET_LINKS FROM dbo.RELATED_PARTY_LINKS GROUP BY LINK_KIND;
         SELECT COUNT_BIG(*) AS HISTORICAL_MAPPINGS FROM dbo.REGISTRY_MIGRATION_MAP;';
     SELECT COUNT(*) AS REGISTRY_MIGRATIONS FROM dbo.__RegistryMigrationHistory;
     IF @Apply=1 COMMIT TRANSACTION;
     ELSE ROLLBACK TRANSACTION;
-    SELECT @Apply AS COMMITTED, N'PASS' AS STRUCTURE_AND_GRAPH_CHECK,
-        CASE WHEN @Apply=1 THEN N'Activate normalized application configuration before resuming traffic' ELSE N'Rehearsal rolled back; no changes committed' END AS NEXT_STEP;
+    SELECT @Apply AS COMMITTED, N'PASS' AS STRUCTURE_CHECK, @GraphCheck AS GRAPH_CHECK,
+        CASE WHEN @Apply=1 THEN N'Activate normalized application configuration before resuming traffic'
+             WHEN @GraphCheck<>N'PASS' THEN N'Rehearsal rolled back; obtain EXECUTE permission then repeat full rehearsal'
+             ELSE N'Rehearsal rolled back; no changes committed' END AS NEXT_STEP;
 END TRY
 BEGIN CATCH
     IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;

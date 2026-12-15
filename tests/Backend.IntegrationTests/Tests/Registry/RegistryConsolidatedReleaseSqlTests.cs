@@ -67,6 +67,21 @@ public sealed class RegistryConsolidatedReleaseSqlTests
             }
             Assert.NotEmpty(await legacy.Database.GetPendingMigrationsAsync());
 
+            // Main-only can commit main migrations without creating/freeze-switching registry storage.
+            var mainOnly = script.Replace("DECLARE @MainOnly bit = 0;", "DECLARE @MainOnly bit = 1;")
+                .Replace("DECLARE @Apply bit = 0;", "DECLARE @Apply bit = 1;");
+            await Run(mainOnly);
+            Assert.Empty(await legacy.Database.GetPendingMigrationsAsync());
+            await using (var check = sql.CreateCommand())
+            {
+                check.CommandText = "SELECT CASE WHEN OBJECT_ID(N'dbo.INDIVIDUALS',N'U') IS NULL AND OBJECT_ID(N'dbo.__RegistryMigrationHistory',N'U') IS NULL THEN 1 ELSE 0 END";
+                Assert.Equal(1, (int)(await check.ExecuteScalarAsync())!);
+            }
+            var prohibited = script.Replace("DECLARE @Apply bit = 0;", "DECLARE @Apply bit = 1;")
+                .Replace("DECLARE @AllowDeferredGraphCheck bit = 0;", "DECLARE @AllowDeferredGraphCheck bit = 1;");
+            var error = await Assert.ThrowsAsync<SqlException>(() => Run(prohibited));
+            Assert.Equal(51217, error.Number);
+
             // Simulate the two local historical records observed on an existing database.
             // The release must preserve them without replaying their unavailable source.
             await Run("INSERT dbo.__EFMigrationsHistory (MigrationId, ProductVersion) VALUES (N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'10.0.3'), (N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns', N'10.0.3');");
