@@ -9,7 +9,7 @@ on:
         default: UAT
         required: true
   push:
-    branches: [main]
+    branches: [main, development]
     tags: ["v*"]
 permissions:
   contents: read
