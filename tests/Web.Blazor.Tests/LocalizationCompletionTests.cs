@@ -78,6 +78,25 @@ public sealed class LocalizationCompletionTests
     }
 
     [Fact]
+    public async Task AppTextNeverFallsBackToPlatformTranslations()
+    {
+        var platform = new Mock<IRbiLocalizer>(MockBehavior.Strict);
+        var api = new Mock<ILocalizationApi>();
+        api.Setup(client => client.LanguagesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RuntimeLanguages([new("BS", "Bosanski")]));
+        api.Setup(client => client.ResourcesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RuntimeResourcePack("BS", "BS", "1", [new("guide.title", "Database title", null, null)]));
+        var runtime = new RuntimeResources(api.Object);
+        var text = new AppText(platform.Object, runtime);
+        Assert.Equal("guide.title", text["guide.title"]);
+        await runtime.EnsureAsync();
+        Assert.Equal("Database title", text["guide.title"]);
+        Assert.Equal("missing.safe-key", text["missing.safe-key"]);
+        Assert.Equal("missing.format", text.Format("missing.format", 1));
+        platform.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public void ActualPlatformCatalogDiscoversOnlyBusinessCulturesWithBosnianDefaultAndSafeMissingKey()
     {
         var services = new ServiceCollection(); services.AddLogging();

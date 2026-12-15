@@ -48,9 +48,8 @@ namespace RBBH.ConnectedParties.IoC
             services.AddSingleton<RuntimeLocalizationCache>();
             services.AddOptions<RuntimeLocalizationOptions>().Bind(configuration.GetSection("Localization"))
                 .Validate(options => !string.IsNullOrWhiteSpace(options.DefaultLanguage) && options.DefaultLanguage.Length <= 10 &&
-                    !string.IsNullOrWhiteSpace(options.LanguagesCodebook) && options.LanguagesCodebook.Length <= 100 &&
-                    !string.IsNullOrWhiteSpace(options.LanguagePacksCodebook) && options.LanguagePacksCodebook.Length <= 100 &&
-                    options.LanguagesCodebook != options.LanguagePacksCodebook).ValidateOnStart();
+                    options.LanguagesCodebook == RBBH.ConnectedParties.DL.Entities.Sifarnici.LanguageBooks.Languages &&
+                    options.LanguagePacksCodebook == RBBH.ConnectedParties.DL.Entities.Sifarnici.LanguageBooks.Packs).ValidateOnStart();
             services.AddScoped<RuntimeLocalizationCatalog>();
             services.AddScoped<RBBH.ConnectedParties.Localization.BackendLocalizationFilter>();
             services.AddScoped<ICodeListService, CodeListService>();

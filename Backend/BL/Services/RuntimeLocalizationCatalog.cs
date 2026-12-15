@@ -37,7 +37,16 @@ public sealed class RuntimeLocalizationCache : IDisposable
 public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOptions<RuntimeLocalizationOptions> options,
     RuntimeLocalizationCache cache, ILogger<RuntimeLocalizationCatalog> logger)
 {
-    private RuntimeLocalizationOptions Settings => options.Value;
+    private RuntimeLocalizationOptions Settings
+    {
+        get
+        {
+            var settings = options.Value;
+            if (settings.LanguagesCodebook != LanguageBooks.Languages || settings.LanguagePacksCodebook != LanguageBooks.Packs)
+                throw new InvalidOperationException("Only LANGUAGES and LANGUAGE_PACKS may supply runtime localization.");
+            return settings;
+        }
+    }
     public string DefaultLanguage => Settings.DefaultLanguage.Trim().ToUpperInvariant();
 
     public async Task<RuntimeLanguageList> Languages(CancellationToken ct)
@@ -84,7 +93,7 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         var version = string.Join(':', versions.Select(row => $"{row.Id}.{row.ModifiedAt?.Ticks}.{row.IsActive}"));
         var cacheKey = $"pack:{Settings.LanguagesCodebook}:{Settings.LanguagePacksCodebook}:{language}:{DefaultLanguage}:{version}";
         if (cache.Values.TryGetValue(cacheKey, out RuntimeResourcePack? existing)) return existing!;
-        var fallback = DefaultLanguage;
+        var fallback = await Supported(DefaultLanguage, ct) ? DefaultLanguage : language;
         var rows = await db.CodeLists.AsNoTracking()
             .Where(row => row.Definition!.Name == packs && row.Definition.IsActive &&
                 row.Localization != null && row.Localization.ResourceKey != null &&

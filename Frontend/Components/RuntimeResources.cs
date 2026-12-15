@@ -73,12 +73,10 @@ public sealed class RuntimeResources(ILocalizationApi api)
 
     public ReferenceOption LocalizeRelationshipBasis(ReferenceOption option)
     {
-        if (CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "bs") return option;
-
         var key = "legal.basis." + option.Kod.ToLowerInvariant();
         return TryGet(key, out var label)
-            ? option with { Naziv = label, Opis = Helper(key) ?? option.Opis }
-            : option;
+            ? option with { Naziv = label, Opis = Helper(key) }
+            : option with { Naziv = key, Opis = null };
     }
 
     public bool TryGet(string key, out string text)
