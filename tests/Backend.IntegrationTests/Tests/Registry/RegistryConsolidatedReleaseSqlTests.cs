@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using IntegrationTests.Tests.Users;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,23 @@ namespace IntegrationTests.Tests.Registry;
 
 public sealed class RegistryConsolidatedReleaseSqlTests
 {
+    [Fact]
+    public void RequiredMainBaselineMatchesRegisteredEfMigrations()
+    {
+        using var legacy = new ConnectedPartiesDbContext(new DbContextOptionsBuilder<ConnectedPartiesDbContext>()
+            .UseSqlServer("Server=localhost;Database=MetadataOnly;Integrated Security=true;TrustServerCertificate=true").Options);
+        using var stream = typeof(RegistryConsolidatedReleaseSqlTests).Assembly.GetManifestResourceStream("RegistryCompleteCutover.sql")!;
+        using var reader = new StreamReader(stream);
+        var script = reader.ReadToEnd();
+        var baseline = script[script.IndexOf("INSERT @RequiredMain VALUES", StringComparison.Ordinal)..];
+        baseline = baseline[..baseline.IndexOf(';')];
+        var declared = Regex.Matches(baseline, @"N'([^']+)'").Select(m => m.Groups[1].Value).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        var expected = legacy.Database.GetMigrations()
+            .Where(id => string.CompareOrdinal(id, "20261211180000_SeedReportCoverage") <= 0)
+            .OrderBy(x => x, StringComparer.Ordinal).ToArray();
+        Assert.Equal(expected, declared);
+    }
+
     [SqlServerFact]
     public async Task ConsolidatedReleaseRehearsesCommitsAndRerunsWithEfHistory()
     {

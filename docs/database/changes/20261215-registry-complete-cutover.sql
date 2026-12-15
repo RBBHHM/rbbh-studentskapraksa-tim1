@@ -3,6 +3,8 @@
     Branch: development | source commit: 4e812d5bdd9e457b76f5c5077775f1fcd0ea7566
     Includes all main migrations dated 2026-12-14 and 2026-12-15 plus all three RegistryMigrationContext migrations.
     Prerequisite: standard EF main migration history complete through 20261211180000_SeedReportCoverage.
+    The unregistered 20260820150000_AddUniqueAppUserEmail source is not an EF migration ID;
+    its effect is enforced by 20261124101000 and checked on APP_USERS.EMAIL below.
     If an older migration is missing, this script reports it and stops; use the approved EF/SQL deployment workflow for that baseline.
     One SQL Server batch. Execute the whole file in SSMS on the selected target database.
     Default @Apply = 0: run all checks and DDL/DML in a transaction, then ROLLBACK.
@@ -37,7 +39,6 @@ BEGIN TRY
         (N'20260813113434_InitialSqlServer'),
         (N'20260820114202_AddCodeListDefinitions'),
         (N'20260820133719_RemoveCodeListInUseFlag'),
-        (N'20260820150000_AddUniqueAppUserEmail'),
         (N'20260828164555_UnifyPhysicalPersonsAndFamilyLinks'),
         (N'20260830180641_EnforceUniqueActivePhysicalIdentifiers'),
         (N'20260908102337_AddPermissionBasedAuthorization'),
@@ -131,8 +132,26 @@ BEGIN TRY
         THROW 51205, 'Missing prior migration(s); complete baseline before this release.', 1;
     END;
     IF EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory h WHERE NOT EXISTS (SELECT 1 FROM @RequiredMain r WHERE r.MigrationId=h.MigrationId)
-        AND h.MigrationId NOT IN (N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks'))
+        AND h.MigrationId NOT IN (N'20260820150000_AddUniqueAppUserEmail', N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks'))
         THROW 51206, 'Unexpected main migration history; use the matching application release.', 1;
+    -- The old AddUniqueAppUserEmail source has no EF migration metadata/designer.
+    -- Its intent is already covered by the registered 20261124101000 migration.
+    -- Verify the current schema rather than inventing a history entry or creating a redundant index.
+    IF NOT EXISTS (
+        SELECT 1
+        FROM sys.indexes i
+        JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id
+        JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
+        WHERE i.object_id=OBJECT_ID(N'dbo.APP_USERS', N'U')
+          AND i.is_unique=1 AND i.has_filter=0 AND i.is_disabled=0
+          AND i.is_hypothetical=0 AND i.ignore_dup_key=0
+          AND ic.key_ordinal=1 AND c.name=N'EMAIL'
+          AND NOT EXISTS (
+              SELECT 1 FROM sys.index_columns extra
+              WHERE extra.object_id=i.object_id AND extra.index_id=i.index_id AND extra.key_ordinal>1
+          )
+    )
+        THROW 51215, 'APP_USERS.EMAIL must have an enabled unfiltered single-column unique index. Reconcile the registered user identity migration first.', 1;
     IF (SELECT COUNT(*) FROM dbo.CODELIST_DEFINITIONS WHERE NAME=N'LANGUAGES' AND IS_ACTIVE=1)<>1
         OR (SELECT COUNT(*) FROM dbo.CODELIST_DEFINITIONS WHERE NAME=N'LANGUAGE_PACKS' AND IS_ACTIVE=1)<>1
         THROW 51207, 'LANGUAGES and LANGUAGE_PACKS must each have exactly one active definition.', 1;
