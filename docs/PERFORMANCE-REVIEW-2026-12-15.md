@@ -9,7 +9,7 @@ formulas, application authorization, audit transactions or workbook columns.
 - Legal workbook import: candidate-scoped SQL identifier query, including inactive
   history. Retain the existing .NET duplicate comparison and original full query
   for nonstandard candidate identifiers/non-SQL providers. Cache only successful
-  validated GCC lookups within one import; customer-specific bank checks still run.
+  validated GCC lookups and successful DataHub customer reads within one import; customer-specific tax and name checks still run for every row.
 - Physical registry: one duplicate check for all supplied identities, retaining
   JMBG/passport/FBA precedence and excluded-record handling. Propagate request
   cancellation in tree/parent lookups and share the family-list query.
@@ -37,7 +37,7 @@ decimal totals/precision/overflow. Existing SQL, HTTP, browser, workbook and
 financial parity checks are still required. The existing hierarchy traversal stays
 level-batched with cycle guards; replacing it with a recursive SQL query is a
 separate proposal requiring parity against both legacy and normalized storage.
-No wider cross-request DataHub cache is introduced.
+No wider cross-request DataHub cache is introduced. Lookup keys distinguish registration-number searches from tax-number searches; failures are not cached.
 
 Measure baseline and changed releases on the same disposable or restored test data:
 record elapsed time, SQL statement counts/logical reads, returned row counts,

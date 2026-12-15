@@ -173,8 +173,9 @@ public partial class LegalEntityService
         }
 
         // A successful, validated GCC lookup is reusable only within this import.
-        // Never cache failed lookups, or customer-specific validation results.
+        // Never cache failed lookups or row-specific validation results.
         var gccByNumber = new Dictionary<string, BankGroup>(StringComparer.Ordinal);
+        var customerByIdentifier = new Dictionary<(string Identifier, bool ByMatbroj), BankCustomer>();
         foreach (var (row, dto) in candidates)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -209,7 +210,7 @@ public partial class LegalEntityService
             try
             {
                 bankCustomer = await ValidateBankCustomer(dto.IsResident, dto.TaxNumber, dto.MaticniBroj, dto.Name,
-                    requireResidentMatch: dto.IsResident);
+                    requireResidentMatch: dto.IsResident, importCustomers: customerByIdentifier);
             }
             catch (BusinessRuleException exception) when (exception.Status < 500)
             {

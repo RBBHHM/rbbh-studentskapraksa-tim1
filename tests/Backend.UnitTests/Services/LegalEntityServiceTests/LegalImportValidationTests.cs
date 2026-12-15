@@ -297,6 +297,38 @@ public sealed class LegalImportValidationTests
         Assert.All(db.LegalEntities, entity => Assert.Equal("000409", entity.GccNumber));
     }
 
+    [Fact]
+    public async Task ImportReusesBankCustomerDataButValidatesNameForEachRow()
+    {
+        using var db = InMemoryContextFactory.Create();
+        var bank = new Mock<IBankReferenceSource>(MockBehavior.Strict);
+        bank.SetupGet(source => source.IsConfigured).Returns(true);
+        bank.Setup(source => source.Group("000409", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BankGroup("000409", "Fixture GCC"));
+        bank.Setup(source => source.Customer("0003854", true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BankCustomer("1234567890125", "0003854", "Fixture customer"));
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance, bank: bank.Object);
+        using var workbook = new XLWorkbook(new MemoryStream(LegalEntityService.CreateImportTemplate(
+            new Dictionary<string, IReadOnlyList<string>>())));
+        var sheet = workbook.Worksheet(1);
+        for (var row = 0; row < 2; row++)
+        {
+            string[] values = [row == 0 ? "Fixture customer" : "Different name", "Nerezident", "",
+                row == 0 ? "101" : "102", "0003854", "000409", "Ne", "VL", "Da", "01.01.2026", ""];
+            for (var column = 0; column < values.Length; column++)
+                sheet.Cell(row + 3, column + 1).Value = values[column];
+        }
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream); stream.Position = 0;
+        var result = await service.ImportFromExcelAsync(stream, "fixture");
+
+        Assert.Equal(1, result.Imported);
+        Assert.Equal(1, result.Failed);
+        Assert.Contains(result.Details, issue => issue.Row == 4 && issue.Code == "registry.bank_name_mismatch");
+        Assert.Equal("Fixture customer", Assert.Single(db.LegalEntities).Name);
+        bank.Verify(source => source.Customer("0003854", true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static CreateLegalEntityDTO Valid() => new()
     {
         Name = "Kompanija Ž", IsResident = false, FbaId = "123", Matbroj = "456",

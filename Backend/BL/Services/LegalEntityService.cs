@@ -309,7 +309,8 @@ public partial class LegalEntityService : ILegalEntityService
     // ── Privatni pomoćni metodi ───────────────────────────────────────────────
 
     private async Task<BankCustomer?> ValidateBankCustomer(bool isResident, string? taxNumber, string? registrationNumber,
-        string name, bool requireResidentMatch = false)
+        string name, bool requireResidentMatch = false,
+        IDictionary<(string Identifier, bool ByMatbroj), BankCustomer>? importCustomers = null)
     {
         var bankNumber = string.IsNullOrWhiteSpace(registrationNumber) ? null : registrationNumber.Trim();
         var tax = isResident ? taxNumber?.Trim() : null;
@@ -321,7 +322,17 @@ public partial class LegalEntityService : ILegalEntityService
         }
         if (string.IsNullOrEmpty(identifier)) return null;
 
-        var customer = await _bank.Customer(identifier, bankNumber is not null, _actor?.HttpContext?.RequestAborted ?? default);
+        var lookupKey = (identifier, bankNumber is not null);
+        BankCustomer? customer;
+        if (importCustomers is not null && importCustomers.TryGetValue(lookupKey, out var cached))
+            customer = cached;
+        else
+        {
+            customer = await _bank.Customer(identifier, bankNumber is not null, _actor?.HttpContext?.RequestAborted ?? default);
+            if (customer is not null && importCustomers is not null) importCustomers.Add(lookupKey, customer);
+        }
+        // Customer data is reusable within a workbook, but tax and name
+        // compatibility must still be checked on every individual row.
         if (customer is null)
         {
             if (bankNumber is not null) throw new BusinessRuleException(400, "registry.bank_customer_not_found");
