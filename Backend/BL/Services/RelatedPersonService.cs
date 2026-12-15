@@ -404,6 +404,11 @@ public class RelatedPersonService(
         if (entity.FamilyMembers.Count != 0)
             return Result<bool>.ValidationError(BackendMessages.Message("validation.family.children.delete"));
 
+        // An active immediate-family record must retain its mandatory connection.
+        if (entity.RelatedFamilyMembers.Any(member => member.IsActive &&
+            RelatedPersonValidator.IsImmediateFamily(member.SpecialRelationBasis)))
+            return Result<bool>.ValidationError(BackendMessages.Message("validation.person.family.link.required"));
+
         var before = entity.Adapt<RelatedPersonResponseDTO>();
 
         // Povezana lica ostaju u registru; uklanja se samo veza prema obrisanom licu.
