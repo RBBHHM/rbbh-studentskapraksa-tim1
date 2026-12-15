@@ -18,3 +18,20 @@ The application still uses legacy storage; import/export, reports, HR, frontend
 and all other legacy write/read paths have not been switched. No cleanup of legacy
 tables, data, codebooks or columns is included. Do not treat this commit as final
 approval or as evidence that the new EF migration has been executed.
+
+## Compatibility storage migration
+
+The second isolated migration creates three writable compatibility views and freezes
+legacy source writes. This is an explicit cutover candidate, not an automatic
+deployment. The existing services can be exercised using
+RegistryCompatibilityDbContext against the migrated disposable database. Existing
+API IDs are resolved via the durable map. SQL write triggers route changes to the
+identity and relationship tables in the same transaction as existing application
+audit writes. Legal identity stays in LEGAL_ENTITIES; its required old relationship
+columns remain until a separate verified cleanup. The view and link, not those old
+columns, are the authoritative relationship data after switching.
+
+The normal DI registration is not switched yet. Do not apply the second migration
+to a database still receiving traffic from the legacy application. Final cleanup
+and activation require successful SQL CRUD, report and API/browser regression
+results.

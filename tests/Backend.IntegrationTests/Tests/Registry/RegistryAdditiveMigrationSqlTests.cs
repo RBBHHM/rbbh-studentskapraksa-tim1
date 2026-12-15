@@ -17,7 +17,7 @@ public sealed class RegistryAdditiveMigrationSqlTests
             .UseSqlServer("Server=localhost;Database=MetadataOnly;Integrated Security=true;TrustServerCertificate=true",
                 sql => sql.MigrationsHistoryTable(RegistryMigrationContext.HistoryTable, "dbo")).Options);
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Single(db.Database.GetMigrations());
+        Assert.Equal(2, db.Database.GetMigrations().Count());
     }
 
     [SqlServerFact]
@@ -74,6 +74,27 @@ public sealed class RegistryAdditiveMigrationSqlTests
             await target.SaveChangesAsync();
             Assert.True(created.Id > ids.Max(i => i.Id));
             Assert.True(createdLink.Id > links.Max(l => l.Id));
+
+            // Exercise the existing CLR entities against the actual normalized SQL write path.
+            await using var compatible = new RegistryCompatibilityDbContext(new DbContextOptionsBuilder<ConnectedPartiesDbContext>()
+                .UseSqlServer(connection.ConnectionString).Options);
+            var physical = await compatible.RelatedPersons.SingleAsync(p => p.Id == root.Id);
+            physical.LastName = "Changed";
+            physical.ModifiedAt = now.AddDays(1);
+            await compatible.SaveChangesAsync();
+            Assert.Equal("Changed", await target.Set<Individual>().AsNoTracking().Where(i => i.Id == root.Id).Select(i => i.LastName).SingleAsync());
+            var newPerson = new RelatedPerson { FirstName = "Compat", LastName = "Fixture", Residency = ResidencyType.NonResident,
+                FBAId = "0000000006", CreatedAt = now, CreatedBy = "fixture" };
+            compatible.RelatedPersons.Add(newPerson);
+            await compatible.SaveChangesAsync();
+            var newMap = await target.Set<RegistryMigrationMap>().AsNoTracking().SingleAsync(m =>
+                m.SourceTable == "RELATED_PERSONS" && m.SourceId == newPerson.Id);
+            Assert.True(await target.Set<RelatedPartyLink>().AnyAsync(l => l.Id == newMap.LinkId));
+            compatible.RelatedPersons.Remove(newPerson);
+            await compatible.SaveChangesAsync();
+            Assert.False(await target.Set<RelatedPartyLink>().AnyAsync(l => l.Id == newMap.LinkId));
+            Assert.False(await target.Set<Individual>().AnyAsync(i => i.Id == newMap.IndividualId));
+            Assert.True(await target.Set<RegistryMigrationMap>().AnyAsync(m => m.LinkId == newMap.LinkId));
 
             // The migration is additive: legacy data is not silently deleted.
             Assert.Equal(2, await legacy.RelatedPersons.IgnoreQueryFilters().CountAsync());
