@@ -76,6 +76,15 @@ BEGIN TRY
  IF EXISTS(SELECT 1 FROM dbo.RELATED_PARTY_LINKS c JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID WHERE c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)
  OR EXISTS(SELECT 1 FROM dbo.RELATED_PARTY_LINKS c JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.ROOT_LINK_ID WHERE c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)
  THROW 51012,'Active child of inactive parent',1;
+ -- Sequence starts are derived under the same source locks as backfill.
+ DECLARE @nextIndividual bigint, @nextLink bigint;
+ SELECT @nextIndividual=ISNULL(MAX(ID),0)+1 FROM dbo.INDIVIDUALS;
+ SELECT @nextLink=ISNULL(MAX(ID),0)+1 FROM dbo.RELATED_PARTY_LINKS;
+ IF OBJECT_ID(N'dbo.IndividualsIdSequence',N'SO') IS NOT NULL OR OBJECT_ID(N'dbo.RelatedPartyLinksIdSequence',N'SO') IS NOT NULL
+ THROW 51014,'Target sequence already exists',1;
+ DECLARE @sequenceSql nvarchar(max)=N'CREATE SEQUENCE dbo.IndividualsIdSequence AS bigint START WITH '+CONVERT(nvarchar(20),@nextIndividual)+N' INCREMENT BY 1 NO CYCLE; CREATE SEQUENCE dbo.RelatedPartyLinksIdSequence AS bigint START WITH '+CONVERT(nvarchar(20),@nextLink)+N' INCREMENT BY 1 NO CYCLE;';
+ EXEC sys.sp_executesql @sequenceSql;
+ SELECT @nextIndividual AS NEXT_INDIVIDUAL_ID,@nextLink AS NEXT_LINK_ID;
  SELECT N'PASS' AS FIELD_RECONCILIATION;
  SELECT @p AS PHYSICAL_ROWS,@f AS FAMILY_ROWS,@l AS LEGAL_ROWS,(SELECT COUNT_BIG(*) FROM dbo.INDIVIDUALS) AS TARGET_IDENTITIES,(SELECT COUNT_BIG(*) FROM dbo.RELATED_PARTY_LINKS) AS TARGET_LINKS,@cycles AS CYCLES;
  IF @Commit=1 COMMIT TRANSACTION; ELSE ROLLBACK TRANSACTION;
