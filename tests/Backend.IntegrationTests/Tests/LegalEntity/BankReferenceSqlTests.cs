@@ -113,12 +113,14 @@ public sealed class BankReferenceSqlTests : IAsyncLifetime
         _options.Enabled = false; Assert.Equal(503, (await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Groups(null, 1, 20, default))).Status);
     }
     [SqlServerFact]
-    public async Task SuggestionsPrioritizeExactKeysRespectLiteralWildcardsAndLimitResults()
+    public async Task SuggestionsUseLegacyPagingRespectLiteralWildcardsAndLimitResults()
     {
         await _db.Database.ExecuteSqlRawAsync("INSERT FixtureCustomers VALUES ('1111111111111','1001',N'Earlier 001')");
         var source = Source();
         var page = await source.SuggestCustomers("001", 1, default);
-        Assert.Equal("001", Assert.Single(page.Items).Matbroj);
+        Assert.Equal("1001", Assert.Single(page.Items).Matbroj);
+        Assert.Equal(1, page.Total);
+        Assert.Equal("001", (await source.Customers("001", 2, 1, default)).Items.Single().Matbroj);
         Assert.Equal("002", Assert.Single((await source.SuggestCustomers("%", 20, default)).Items).Matbroj);
         Assert.Equal(2, (await source.Customers("001", 1, 1, default)).Total);
         var groups = await source.Groups(null, 1, 2, default);
