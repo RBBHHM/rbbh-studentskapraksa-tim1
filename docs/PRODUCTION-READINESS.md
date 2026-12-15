@@ -92,6 +92,8 @@ Exec-form ENTRYPOINT delivers container termination to dotnet. AutoLock's wait h
 
 ## Secret audit and verification receipts
 
+**2026-12-15 follow-up:** a full reachable-history secret scan reported credential literals in earlier revisions of the frontend configuration and a SQL test. The current frontend configuration no longer contains a client secret. The deployment owner must provision `Authentication__ClientSecret` from the approved environment Secret store and rotate the previously committed credential. Removing it from HEAD does not remove earlier Git objects; coordinate any history rewrite separately, and retain the full-history security gate.
+
 Current tracked-tree scan found no identified REAL_SECRET_RISK. The 17 assignment candidates were configuration reads, empty settings, GitHub Secret references, documentation placeholders (DEVELOPMENT_SAMPLE), or synthetic test credentials (TEST_FAKE). No private-key headers, known token signatures, credential URLs or tracked private certificates were found. This is a current-tree review, not a full Git-history/secret-rotation attestation. Existing ignored dotenv was not read or changed; ignore/container exclusions were expanded. Never paste or print secret values. Final publish excludes feed configs and private-key/local-secret/source files.
 
 | Verification on 2026-10-28 | Result |

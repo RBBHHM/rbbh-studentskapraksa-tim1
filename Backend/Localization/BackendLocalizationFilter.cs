@@ -22,7 +22,8 @@ public sealed class BackendLocalizationFilter(ILogger<BackendLocalizationFilter>
                 if (pack is not null)
                 {
                     labels = ValidatedLabels.GetValue(pack, ValidateLabels);
-                    if (!pack.Language.Equals(pack.FallbackLanguage, StringComparison.OrdinalIgnoreCase))
+                    if (!pack.Language.Equals(pack.FallbackLanguage, StringComparison.OrdinalIgnoreCase) &&
+                        pack.Items.Any(row => BackendMessages.All.ContainsKey(row.ResourceKey) && !labels.ContainsKey(row.ResourceKey)))
                     {
                         // Invalid templates may fall back only to another persisted language pack.
                         var fallback = await catalog.Resources(pack.FallbackLanguage, context.HttpContext.RequestAborted);

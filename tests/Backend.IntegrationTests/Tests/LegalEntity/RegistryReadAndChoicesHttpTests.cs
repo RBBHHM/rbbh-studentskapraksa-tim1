@@ -57,7 +57,7 @@ public sealed class RegistryReadAndChoicesHttpTests : AuthenticatedApiFixture
             db.CodeLists.Add(new() { Kategorija = definition.Name, Kod = "CODE", Naziv = "VL", KreiraoKorisnik = "fixture" }); await db.SaveChangesAsync();
         });
         Assert.Equal(HttpStatusCode.Created, (await Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal())).StatusCode);
-        await InDatabase(async db => { (await db.CodeListDefinitions.SingleAsync()).IsActive = false; await db.SaveChangesAsync(); });
+        await InDatabase(async db => { (await db.CodeListDefinitions.SingleAsync(row => row.Name == "OSNOV_POVEZANOSTI")).IsActive = false; await db.SaveChangesAsync(); });
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/related-persons", RegistryVerificationHttpTests.Physical())).StatusCode);
         await InDatabase(async db => Assert.Single(db.AuditLogs));
     }

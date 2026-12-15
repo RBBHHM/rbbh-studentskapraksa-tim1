@@ -114,7 +114,9 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         {
             defaults.TryGetValue(key, out var baseline);
             requested.TryGetValue(key, out var preferred);
-            return new RuntimeResource(key, preferred?.Label ?? baseline?.Label ?? key, preferred?.Helper ?? baseline?.Helper,
+            var label = !string.IsNullOrWhiteSpace(preferred?.Label) ? preferred.Label
+                : !string.IsNullOrWhiteSpace(baseline?.Label) ? baseline.Label : key;
+            return new RuntimeResource(key, label, preferred?.Helper ?? baseline?.Helper,
                 preferred?.Placeholder ?? baseline?.Placeholder, preferred?.ContextInfo ?? baseline?.ContextInfo);
         }).ToArray();
         var pack = new RuntimeResourcePack(language, fallback, version, items);

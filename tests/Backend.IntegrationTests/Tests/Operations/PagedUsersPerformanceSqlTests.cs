@@ -22,7 +22,6 @@ public sealed class PagedUsersPerformanceSqlTests(ITestOutputHelper output) : Au
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddScoped<IAppUserService, AppUserService>(); services.AddHttpClient<KeycloakAdminService>();
-        RBBH.ConnectedParties.IoC.Extensions.Controllers.ControllersExtensions.AddControllersExtension(services);
         services.AddSingleton<RuntimeLocalizationCache>(); services.AddOptions<RuntimeLocalizationOptions>();
         services.AddScoped<RuntimeLocalizationCatalog>(); services.AddScoped<RBBH.ConnectedParties.Localization.BackendLocalizationFilter>();
     }
@@ -43,6 +42,8 @@ public sealed class PagedUsersPerformanceSqlTests(ITestOutputHelper output) : Au
             foreach (var role in roles) db.UserRoles.Add(new() { UserId = user.Id, RoleId = role });
             await db.SaveChangesAsync();
         });
+        // Warm the language-pack cache before comparing page sizes; the cold pack query is independent of row count.
+        await Client.GetFromJsonAsync<GetUsersResponseDTO>("/api/users?search=perf-person&page=2&pageSize=1");
         var commandCounts = new List<int>();
         foreach (var size in new[] { 1, 100 })
         {
