@@ -24,3 +24,6 @@ Use explicit transaction with concurrency protection, audit before/after, NO ACT
 
 ## Outstanding gates
 Executable migration not yet written or tested. Confirm full DTO/EF snapshot and raw SQL consumers; verify other environments and synthetic family cases; resolve historical identity consolidation and future multi-link reporting separately. No live schema changes.
+
+## Rehearsal acceptance evidence — 2026-12-15
+User-executed SQL Server rehearsal with SyntheticFamily=1 returned PHYSICAL_ROWS=24, FAMILY_ROWS=2, LEGAL_ROWS=7, TARGET_IDENTITIES=26, TARGET_LINKS=33, NEXT_INDIVIDUAL_ID=27, NEXT_LINK_ID=34, CYCLES=0, SYNTHETIC_FAMILY_RECONCILIATION=PASS, FIELD_RECONCILIATION=PASS, COMMITTED=0. This closes the nested synthetic family backfill rehearsal gate only. EF deployment, actual sequence consumption, application CRUD, reporting parity and other environments remain unverified. No live schema change authorized by this result.
