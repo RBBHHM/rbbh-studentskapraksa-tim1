@@ -389,7 +389,9 @@ public class RelatedPersonService(
             return Result<bool>.ValidationError(BackendMessages.Message("validation.identifier.invalid"));
 
         var entity = await _dbContext.RelatedPersons
+            .IgnoreQueryFilters()
             .Include(rp => rp.RelatedFamilyMembers)
+            .Include(rp => rp.FamilyMembers)
             .AsTracking()
             .FirstOrDefaultAsync(rp => rp.Id == id);
 
@@ -398,14 +400,14 @@ public class RelatedPersonService(
 
         var now = DateTime.UtcNow;
 
-        // Soft-delete matičnog lica
+        // Never discard family records implicitly, including inactive history.
+        if (entity.FamilyMembers.Count != 0)
+            return Result<bool>.ValidationError(BackendMessages.Message("validation.family.children.delete"));
+
         var before = entity.Adapt<RelatedPersonResponseDTO>();
-        entity.IsActive = false;
-        entity.MarkModified(now);
-        entity.ModifiedBy = korisnik;
 
         // Povezana lica ostaju u registru; uklanja se samo veza prema obrisanom licu.
-        foreach (var member in entity.RelatedFamilyMembers.Where(member => member.IsActive))
+        foreach (var member in entity.RelatedFamilyMembers)
         {
             _dbContext.AuditLogs.Add(Helpers.BusinessAudit.Create("RelatedPerson", "UPDATE", korisnik, actor,
                 oldValues: new { relatedToPersonId = entity.Id }, newValues: new { relatedToPersonId = (long?)null }));
@@ -415,7 +417,8 @@ public class RelatedPersonService(
         }
 
         _dbContext.AuditLogs.Add(Helpers.BusinessAudit.Create("RelatedPerson", "DELETE", korisnik, actor,
-            oldValues: before, newValues: new { isActive = false }));
+            oldValues: before));
+        _dbContext.RelatedPersons.Remove(entity);
         await _dbContext.SaveChangesAsync(actor?.HttpContext?.RequestAborted ?? default);
 
         return Result<bool>.Success(true);
@@ -667,6 +670,7 @@ public class RelatedPersonService(
     public async Task<Result<bool>> DeleteFamilyMember(long relatedPersonId, long familyMemberId, string korisnik)
     {
         var entity = await _dbContext.FamilyMembers
+            .IgnoreQueryFilters()
             .Include(fm => fm.ChildFamilyMembers)
             .AsTracking()
             .FirstOrDefaultAsync(fm => fm.Id == familyMemberId && fm.RelatedPersonId == relatedPersonId);
@@ -675,17 +679,15 @@ public class RelatedPersonService(
             return Result<bool>.NotFoundError(
                 BackendMessages.Message("validation.family.id.missing", familyMemberId, relatedPersonId));
 
-        if (entity.ChildFamilyMembers.Any(c => c.IsActive))
+        if (entity.ChildFamilyMembers.Count != 0)
             return Result<bool>.ValidationError(
                 BackendMessages.Message("validation.family.children.delete"));
 
         var before = entity.Adapt<FamilyMemberResponseDTO>();
-        entity.IsActive = false;
-        entity.ModifiedAt = DateTime.UtcNow;
-        entity.ModifiedBy = korisnik;
 
         _dbContext.AuditLogs.Add(Helpers.BusinessAudit.Create("FamilyMember", "DELETE", korisnik, actor,
-            oldValues: before, newValues: new { isActive = false }));
+            oldValues: before));
+        _dbContext.FamilyMembers.Remove(entity);
         await _dbContext.SaveChangesAsync(actor?.HttpContext?.RequestAborted ?? default);
 
         return Result<bool>.Success(true);
