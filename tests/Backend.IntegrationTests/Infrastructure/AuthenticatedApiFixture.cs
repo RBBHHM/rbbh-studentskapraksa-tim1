@@ -20,6 +20,9 @@ using RBBH.ConnectedParties.Helpers.Constants;
 using RBBH.ConnectedParties.IoC.Extensions.Authentication;
 using RBBH.ConnectedParties.IoC.Extensions.ExceptionHandling;
 using RBBH.ConnectedParties.Middlewares;
+using RBBH.ConnectedParties.IoC.Extensions.Controllers;
+using RBBH.ConnectedParties.Localization;
+using RBBH.ConnectedParties.DL.Entities.Sifarnici;
 
 namespace IntegrationTests.Infrastructure;
 
@@ -42,7 +45,12 @@ public abstract class AuthenticatedApiFixture : IAsyncLifetime
         { EnvironmentName = "Testing", ApplicationName = typeof(VerificationController).Assembly.FullName });
         builder.WebHost.UseTestServer(); builder.Logging.ClearProviders();
         builder.Configuration["Application:PublicUrl"] = "https://app.example.test";
+        builder.Services.AddControllersExtension();
         builder.Services.AddControllers().AddApplicationPart(typeof(VerificationController).Assembly);
+        builder.Services.AddOptions<RuntimeLocalizationOptions>();
+        builder.Services.AddSingleton<RuntimeLocalizationCache>();
+        builder.Services.AddScoped<RuntimeLocalizationCatalog>();
+        builder.Services.AddScoped<BackendLocalizationFilter>();
         builder.Services.AddExceptionHandlingExtension(builder.Environment);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddDbContext<ConnectedPartiesDbContext>(options =>
@@ -76,6 +84,7 @@ public abstract class AuthenticatedApiFixture : IAsyncLifetime
         await InDatabase(async db =>
         {
             if (_connection is not null) await db.Database.MigrateAsync();
+            else await FixtureLanguageBooks.SeedAsync(db);
             await DevelopmentDataSeeder.EnsureApplicationRolesAsync(db);
             foreach (var subject in new[] { "creator", "reviewer", "admin2" })
             {
