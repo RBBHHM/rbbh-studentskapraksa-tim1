@@ -17,10 +17,8 @@
         @if (_authenticated && _canRead && !_loading && _error is null)
         {
 
-            <div class="registry-transfer-group" role="group" aria-label="@($"{T["common.export"]} / {T["common.import"]}")">
-                <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync()" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["common.export"]</RbiButton>
-                @if (_canCreate) { <label class="registry-file-button registry-file-button--secondary"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["common.import"]</span><InputFile @key="_fileKey" id="legal-import" accept=".xlsx" OnChange="ChooseImport" disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" /></label> }
-            </div>
+            <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync()" Variant="RbiButtonVariant.Secondary" Class="registry-transfer-action"><RbiIcon Name="RbiIconName.Download" />@T["common.export"]</RbiButton>
+            @if (_canCreate) { <label class="registry-file-button registry-file-button--secondary registry-transfer-action"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["common.import"]</span><InputFile @key="_fileKey" id="legal-import" accept=".xlsx" OnChange="ChooseImport" disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" /></label> }
             @if (_canCreate)
             {
                 <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync(template: true)" Variant="RbiButtonVariant.Ghost"><RbiIcon Name="RbiIconName.FileText" />@T["import.download-template"]</RbiButton>
