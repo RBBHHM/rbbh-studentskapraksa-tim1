@@ -58,3 +58,32 @@ Use [20261215-registry-complete-cutover.sql](changes/20261215-registry-complete-
 ### Deferred EXECUTE permission
 
 If the deployment principal cannot execute dbo.ValidateRegistryGraph, the single-file SQL release supports two explicit modes. Set `@MainOnly=1` (with `@AllowDeferredGraphCheck=0`) to rehearse or apply main-context migrations without creating normalized storage or freezing legacy sources. Keep Database__UseNormalizedRegistry=false. For a full rollback-only rehearsal, `@Apply=0, @MainOnly=0, @AllowDeferredGraphCheck=1` reports PENDING_EXECUTE_PERMISSION if the procedure cannot be executed; all changes roll back. This is not a passed graph validation or approval to cut over. After the authorized principal has EXECUTE on the procedure, repeat with `@AllowDeferredGraphCheck=0` and require PASS for both structure and graph checks before approving a full commit. The script refuses to commit while deferred graph checking is enabled and does not grant any permissions.
+
+
+### Test environment checkpoint — 2026-12-15
+
+The operator's SSMS output showed a successful main-only commit
+(`COMMITTED=1`, `MAIN_MIGRATION_CHECK=PASS`, `REGISTRY_CUTOVER=NOT_STARTED`).
+This is evidence for the main-context release only, not for normalized
+registry storage or performance. Keep `Database__UseNormalizedRegistry=false`.
+Do not reapply or manually edit EF history to bypass release checks.
+
+When the DBA grants the necessary procedure execution permission:
+
+1. Confirm the correct database, stop writers and verify a restorable backup.
+2. Run the complete cutover SQL file with `@Apply=0`, `@MainOnly=0`,
+   `@AllowDeferredGraphCheck=0` and `@WritersStopped=1`. Require the successful
+   full rollback rehearsal, including graph validation, not a deferred check.
+3. Only after the rehearsal, CI regression and release approval, repeat with
+   `@Apply=1` and all other flags unchanged. Verify the committed registry
+   history and readiness; enable normalized mode only on the matching application release.
+4. Before resuming traffic, verify CRUD, family connections, roles, audit,
+   language packs, imports/exports and the daily/monthly/FBA totals against
+   the baseline, and verify backup/restore. Record execution plans, logical
+   reads and timings separately; no performance figures are assumed.
+
+The 2026-12-15 development review also identified a historical secret-scanning
+failure. Follow the organization's security process for assessing exposure,
+rotating/revoking affected credentials and remediating history as approved.
+Do not suppress the scanner to publish images. CI completion and UAT parity
+are separate release gates.

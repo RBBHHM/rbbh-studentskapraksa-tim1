@@ -202,7 +202,10 @@ public sealed class RegistryWorkbookRoundTripTests
         var sheet = XDocument.Load(sheetXml).Root!;
         var ns = sheet.Name.Namespace;
         var rule = sheet.Elements(ns + "conditionalFormatting")
-            .Single(format => (string?)format.Attribute("sqref") == "C3:C5002")
+            .Single(format =>
+                // ClosedXML may consolidate adjacent identifier ranges in the serialized worksheet.
+                ((string?)format.Attribute("sqref") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Any(range => range is "C3:C5002" or "C3:D5002" or "C3:E5002" or "C3:F5002"))
             .Element(ns + "cfRule")!;
         Assert.Equal("expression", (string?)rule.Attribute("type"));
         Assert.Equal("IF(ISNUMBER(C3),C3=TRUNC(C3),FALSE)", rule.Element(ns + "formula")?.Value);

@@ -26,7 +26,7 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
     public async Task ExplicitAndFrameworkFieldValidatorsUseRuntimeResourcesBeforeActionExecution()
     {
         Client.DefaultRequestHeaders.Add("Accept-Language", "EN");
-        var missingName = new { isResident = false, name = "", fbaId = "123", basisOfConnection = "basis", connectedWithBank = true, dateFrom = "2026-10-01" };
+        var missingName = new { isResident = false, name = "", fbaId = "123", basisOfConnection = "ZOB-2-V-5", connectedWithBank = true, dateFrom = "2026-10-01" };
         var first = await Client.PostAsJsonAsync("/api/legal-entities", missingName);
         Assert.Equal(HttpStatusCode.BadRequest, first.StatusCode);
         var initial = await first.Content.ReadFromJsonAsync<JsonElement>();
@@ -127,7 +127,7 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
     public async Task LegalResidencyMustBeExplicitInJsonAndMissingValueNeverDefaultsToNonresident()
     {
         Client.DefaultRequestHeaders.Add("Accept-Language", "EN");
-        var missing = new { name = "Residency fixture", fbaId = "1234567890", basisOfConnection = "basis",
+        var missing = new { name = "Residency fixture", fbaId = "1234567890", basisOfConnection = "ZOB-2-V-5",
             connectionDescription = "description", connectedWithBank = true, dateFrom = "2026-10-01" };
         var rejected = await Client.PostAsJsonAsync("/api/legal-entities", missing);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);

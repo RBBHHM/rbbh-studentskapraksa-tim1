@@ -28,8 +28,9 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
         var secondRole = await Role(ApplicationAccessRoles.Limits);
         await InDatabase(async db =>
         {
-            await using (var transaction = await db.Database.BeginTransactionAsync())
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
+                await using var transaction = await db.Database.BeginTransactionAsync();
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT dbo.APP_USERS (ID, KEYCLOAK_ID, LOGIN_CONFIRMED, USERNAME, FIRST_NAME, LAST_NAME,
                         EMAIL, IS_ACTIVE, CREATED_AT, CREATED_BY)
@@ -43,7 +44,7 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
                         VALUES (NEXT VALUE FOR dbo.UserRolesIdSequence, {userId}, {roleId}, 1, SYSUTCDATETIME(), N'test')
                         """);
                 await transaction.CommitAsync();
-            }
+            });
 
             await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
             await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
@@ -57,19 +58,21 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
             Assert.Contains(ApplicationAccessRoles.Limits, roles.ParametersJson);
             roleNoticeId = roles.Id;
 
-            await using (var rollback = await db.Database.BeginTransactionAsync())
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
+                await using var rollback = await db.Database.BeginTransactionAsync();
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.USER_ROLES SET IS_ACTIVE = 0 WHERE USER_ID = {userId}");
                 await rollback.RollbackAsync();
-            }
+            });
 
             // Changes that return to the original role set in one transaction are not notifications.
-            await using (var noChange = await db.Database.BeginTransactionAsync())
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
+                await using var noChange = await db.Database.BeginTransactionAsync();
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.USER_ROLES SET IS_ACTIVE = 0 WHERE USER_ID = {userId}");
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.USER_ROLES SET IS_ACTIVE = 1 WHERE USER_ID = {userId}");
                 await noChange.CommitAsync();
-            }
+            });
             await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
             Assert.Equal(2, await db.Notifications.CountAsync(n => n.RecipientEmail == email));
         });
@@ -84,12 +87,13 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.USER_ROLES SET IS_ACTIVE = 0 WHERE USER_ID = {userId} AND ROLE_ID = {firstRole}");
             await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
-            await using (var deletion = await db.Database.BeginTransactionAsync())
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
+                await using var deletion = await db.Database.BeginTransactionAsync();
                 await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.USER_ROLES WHERE USER_ID = {userId}");
                 await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.APP_USERS WHERE ID = {userId}");
                 await deletion.CommitAsync();
-            }
+            });
             await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
             var notices = await db.Notifications.AsNoTracking().Include(n => n.Delivery)
                 .Where(n => n.RecipientEmail == email).OrderBy(n => n.Id).ToListAsync();
