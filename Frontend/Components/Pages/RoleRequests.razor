@@ -20,7 +20,7 @@ else
     @if (_notice is not null) { <div role="status" class="app-toast"><RbiAlert Tone="RbiAlertTone.Success" Title="@T[_notice]" /></div> }
     @if (RequestId is not null)
     {
-        <a href="/app/admin/role-requests" class="rbi-button rbi-button--secondary rbi-button--medium role-request-back">@T["roles.back-to-requests"]</a>
+        <RbiButton Href="/app/admin/role-requests" Variant="RbiButtonVariant.Secondary" Class="role-request-back">@T["roles.back-to-requests"]</RbiButton>
     }
     else
     {
@@ -72,7 +72,7 @@ else
             <form class="role-request-form" @onsubmit="ConfirmAsync" @onsubmit:preventDefault novalidate>
                 <p class="role-request-intro">@T.Format(_approve ? "roles.approve-help" : "roles.reject-help", target.RequesterUsername ?? "", RoleNames(target.RoleNames))</p>
                 <label class="app-label" for="role-decision-note">@T["roles.decision-note-optional"]</label>
-                <textarea id="role-decision-note" class="rbi-textarea role-request-note" rows="3" disabled="@_busy" maxlength="1000" @bind="_decisionNote" @bind:event="oninput"></textarea>
+                <RbiTextArea Id="role-decision-note" class="role-request-note" Rows="3" Disabled="@_busy" maxlength="1000" @bind-Value="_decisionNote" UpdateMode="RbiInputUpdateMode.Input" />
                 @if (_decisionError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Announcement="RbiAlertAnnouncement.Assertive" Title="@T[_decisionError]" /> }
                 <div class="role-request-actions">
                     <RbiButton OnClick="() => _target = null" Variant="RbiButtonVariant.Secondary" Disabled="_busy">@T["common.cancel"]</RbiButton>

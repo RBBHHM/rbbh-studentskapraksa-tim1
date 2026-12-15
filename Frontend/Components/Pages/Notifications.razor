@@ -33,7 +33,7 @@ else
                         <time class="notification__time" datetime="@item.CreatedAt.ToString("O")">@AppFormat.Timestamp(item.CreatedAt)</time>
                     </div>
                     <div class="notification__actions">
-                        @if (SafeRoute(item.Route) is { } route) { <a class="rbi-button rbi-button--secondary rbi-button--medium" href="@route">@T["notifications.open"]</a> }
+                        @if (SafeRoute(item.Route) is { } route) { <RbiButton Variant="RbiButtonVariant.Secondary" Href="@route">@T["notifications.open"]</RbiButton> }
                         @if (item.IsUnread) { <RbiButton Variant="RbiButtonVariant.Ghost" Disabled="_busy" OnClick="() => MarkReadAsync(item)">@T["notifications.mark-read"]</RbiButton> }
                     </div>
                 </li>

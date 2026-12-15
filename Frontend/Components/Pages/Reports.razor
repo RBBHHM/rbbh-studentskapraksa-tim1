@@ -89,12 +89,12 @@ else if (_authenticated)
                 {
                     <div class="registry-field reports-period-field">
                         <label for="report-period">@T["reports.period"]</label>
-                        <select id="report-period" class="rbi-control rbi-input" @bind="_selectedPeriod" disabled="@_busy">
+                        <RbiSelect TValue="string" Id="report-period" @bind-Value="_selectedPeriod" Disabled="@_busy">
                             @foreach (var period in _periods)
                             {
                                 <option value="@period.Value">@period.Date.ToString("Y", System.Globalization.CultureInfo.CurrentCulture)</option>
                             }
-                        </select>
+                        </RbiSelect>
                     </div>
                     <RbiButton Disabled="_busy" OnClick="() => GenerateAsync(true)">
                         @if (_activeGeneration == "reports.generate-monthly")

@@ -56,13 +56,13 @@ else
                     @foreach (var item in _overview.Items)
                     {
                         <li @key="item.Id">
-                            <button type="button" class="codes-card" aria-label="@item.Name" aria-describedby="@($"codebook-status-{item.Id}")"
-                                    disabled="@(_busy || Refreshing)" @onclick="() => OpenCategoryAsync(item.Name)">
+                            <RbiButton Variant="RbiButtonVariant.Ghost" Class="codes-card" aria-label="@item.Name" aria-describedby="@($"codebook-status-{item.Id}")"
+                                    Disabled="@(_busy || Refreshing)" OnClick="() => OpenCategoryAsync(item.Name)">
                                 <AppIcon Name="AppIconName.BookOpen" /><span class="codes-card__name">@item.Name</span>
                                 <span id="@($"codebook-status-{item.Id}")" class="codebook-status @(item.IsActive ? "codebook-status--active" : "codebook-status--inactive")">
                                     <span class="app-visually-hidden">@T[item.IsActive ? "codes.active" : "codes.inactive"]</span>
                                 </span>
-                            </button>
+                            </RbiButton>
                         </li>
                     }
                 </ul>

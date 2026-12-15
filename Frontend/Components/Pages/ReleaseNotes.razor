@@ -62,7 +62,7 @@ else
                     @if (!string.IsNullOrEmpty(item.Url))
                     {
                         <div class="notification__actions">
-                            <a href="@item.Url" target="_blank" rel="noopener noreferrer" class="rbi-button rbi-button--secondary rbi-button--medium">@T["release.github"]</a>
+                            <RbiButton Href="@item.Url" target="_blank" rel="noopener noreferrer" Variant="RbiButtonVariant.Secondary">@T["release.github"]</RbiButton>
                         </div>
                     }
                 </li>
@@ -83,7 +83,7 @@ else
             @if (_canEdit)
             {
                 <label for="release-comment">@T["release.edit-comment"]</label>
-                <textarea id="release-comment" class="rbi-control" rows="4" maxlength="12000" @bind="_comment" @bind:event="oninput"></textarea>
+                <RbiTextArea Id="release-comment"  Rows="4" maxlength="12000" @bind-Value="_comment" UpdateMode="RbiInputUpdateMode.Input" />
                 <RbiButton Disabled="@(_saving || _comment.Trim() == details.Comment)" OnClick="SaveAsync">@T["common.save"]</RbiButton>
             }
             else

@@ -30,9 +30,9 @@ else
     @if (_notice is not null) { <div role="status" class="app-toast"><RbiAlert Tone="RbiAlertTone.Success" Title="@T[_notice]" /></div> }
     <div class="role-catalog-search">
         <RbiIcon Name="RbiIconName.Search" />
-        <input id="rolecatalog-search" type="search" class="rbi-input" maxlength="100"
-               aria-label="@T["rolecatalog.search"]" placeholder="@T["rolecatalog.search"]"
-               value="@_search" @oninput="SearchAsync" />
+        <RbiInput id="rolecatalog-search" Type="RbiInputType.Search" maxlength="100"
+               aria-label="@T["rolecatalog.search"]" Placeholder="@T["rolecatalog.search"]"
+               Value="@_search" ValueExpression="@(() => _search)"  UpdateMode="RbiInputUpdateMode.Input" ValueChanged="SearchAsync" />
     </div>
     @if (_page.Items.Count == 0 && _error is null)
     {
@@ -99,14 +99,14 @@ else
                         {
                             <li @key="user.UserId">
                                 <div><strong>@user.Username</strong><div class="app-hint">@user.Email</div></div>
-                                <select class="rbi-control rbi-select" aria-label="@T.Format("rolecatalog.transfer-for", user.Username)"
-                                        value="@TransferChoice(user.UserId)" @onchange="args => ChooseTransfer(user.UserId, args)" disabled="@_busy">
+                                <RbiSelect TValue="long?" aria-label="@T.Format("rolecatalog.transfer-for", user.Username)"
+                                        Value="@TransferChoice(user.UserId)" ValueExpression="@(() => _transferChoices[user.UserId])" ValueChanged="value => ChooseTransfer(user.UserId, value)" Disabled="@_busy">
                                     <option value="">@T["rolecatalog.transfer-select"]</option>
                                     @foreach (var option in plan.Targets)
                                     {
                                         <option value="@option.Id">@T.Role(option.Name)</option>
                                     }
-                                </select>
+                                </RbiSelect>
                                 <RbiButton Disabled="@(_busy || TransferChoice(user.UserId) is null)" OnClick="() => TransferAsync(user.UserId)">@T["rolecatalog.transfer-action"]</RbiButton>
                             </li>
                         }
@@ -269,10 +269,10 @@ else
         finally { _loading = false; _refreshing = false; }
     }
 
-    private async Task SearchAsync(ChangeEventArgs args)
+    private async Task SearchAsync(string? value)
     {
         if (_disposed) return;
-        _search = args.Value?.ToString() ?? "";
+        _search = value ?? "";
         _searchRequest?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_token);
         _searchRequest = request;
@@ -337,8 +337,8 @@ else
     private RoleDeletionPlan? _deletionPlan;
     private readonly Dictionary<long, long?> _transferChoices = [];
     private long? TransferChoice(long userId) => _transferChoices.GetValueOrDefault(userId);
-    private void ChooseTransfer(long userId, ChangeEventArgs args) =>
-        _transferChoices[userId] = long.TryParse(args.Value?.ToString(), out var id) ? id : null;
+    private void ChooseTransfer(long userId, long? value) =>
+        _transferChoices[userId] = value;
 
     private async Task ConfirmDelete(RoleDefinition role)
     {

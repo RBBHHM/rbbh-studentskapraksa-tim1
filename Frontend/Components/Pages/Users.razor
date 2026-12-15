@@ -27,17 +27,17 @@ else
     <div class="registry-controls users-list-filters">
         <div class="role-catalog-search">
             <RbiIcon Name="RbiIconName.Search" />
-            <input type="search" class="rbi-input" maxlength="200" value="@_search"
-                   aria-label="@T["users.search"]" placeholder="@T["users.search"]" @oninput="SearchAsync" />
+            <RbiInput Type="RbiInputType.Search" maxlength="200" Value="@_search" ValueExpression="@(() => _search)"
+                   aria-label="@T["users.search"]" Placeholder="@T["users.search"]"  UpdateMode="RbiInputUpdateMode.Input" ValueChanged="SearchAsync" />
         </div>
-        <select class="rbi-control rbi-select" aria-label="@T["users.role-filter"]" value="@_roleFilter" @onchange="FilterRoleAsync">
+        <RbiSelect TValue="string" aria-label="@T["users.role-filter"]" Value="@_roleFilter" ValueExpression="@(() => _roleFilter)" ValueChanged="FilterRoleAsync">
             <option value="">@T["users.all-roles"]</option>
             <option value="@GuestRole">@RoleLabel(GuestRole)</option>
             @foreach (var role in _roles.Roles.Where(role => !role.Name.Equals(GuestRole, StringComparison.OrdinalIgnoreCase)))
             {
                 <option value="@role.Name">@RoleLabel(role.Name)</option>
             }
-        </select>
+        </RbiSelect>
     </div>
     @if (_result.Users.Count == 0) { <div class="registry-surface"><RegistryEmpty Body="@T["users.empty"]" /></div> }
     else
@@ -125,15 +125,15 @@ else
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { _loading = _refreshing = false; }
     }
-    private Task SearchAsync(ChangeEventArgs args)
+    private Task SearchAsync(string? value)
     {
-        _search = args.Value?.ToString() ?? "";
+        _search = value ?? "";
         return ChangeFiltersAsync(debounce: true);
     }
 
-    private Task FilterRoleAsync(ChangeEventArgs args)
+    private Task FilterRoleAsync(string? value)
     {
-        _roleFilter = args.Value?.ToString() ?? "";
+        _roleFilter = value ?? "";
         return ChangeFiltersAsync(debounce: false);
     }
 
