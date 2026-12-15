@@ -18,16 +18,13 @@
                         <div class="role-request-choices">
                             @foreach (var choice in _choices)
                             {
-                                <label class="role-request-choice" @key="choice.Id">
-                                    <input type="checkbox" @bind="choice.Selected" />
-                                    <span>@choice.Label</span>
-                                </label>
+                                <RbiCheckbox class="role-request-choice" @key="choice.Id" @bind-Value="choice.Selected" Disabled="@_busy">@choice.Label</RbiCheckbox>
                             }
                         </div>
                     </fieldset>
                     <div class="role-request-note-field">
                         <label class="app-label" for="role-request-note">@T["roles.request-note-optional"]</label>
-                        <textarea id="role-request-note" class="rbi-textarea role-request-note" rows="3" maxlength="1000" disabled="@_busy" @bind="_note" @bind:event="oninput" placeholder="@T["roles.note-placeholder"]"></textarea>
+                        <RbiTextArea Id="role-request-note" class="role-request-note" Rows="3" maxlength="1000" Disabled="@_busy" @bind-Value="_note" UpdateMode="RbiInputUpdateMode.Input" Placeholder="@T["roles.note-placeholder"]" />
                     </div>
                     @if (_error is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Announcement="RbiAlertAnnouncement.Assertive" Title="@T[_error]" /> }
                     <div class="role-request-actions">
