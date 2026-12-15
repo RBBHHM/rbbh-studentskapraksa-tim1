@@ -105,38 +105,42 @@ else
             </div>
         </div>
         <label for="family-person" class="registry-family__label">@T["family.person"]</label>
-        <div class="registry-family__select">
-            <RbiPopover @bind-Open="_familyPickerOpen" AccessibleLabel="@T["family.person"]">
-                <TriggerContent>
-                    <button type="button" id="family-person" class="rbi-control rbi-select" style="width:100%; text-align:start;">
-                        @(_familySelection is { } selected && selected.Id == _treePerson ? $"{selected.FirstName} {selected.LastName}" : T["family.placeholder"])
-                    </button>
-                </TriggerContent>
-                <PopoverContent>
-                    <RegistrySearch Id="family-search" Label="@T["family.person"]" @bind-Value="_familySearch" @bind-Value:after="SearchFamilyAsync" />
-                    <div style="max-height:14rem; overflow:auto;">
-                        @foreach (var person in FamilyChoices)
-                        {
-                            <button @key="person.Id" type="button" class="app-typeahead__option" style="display:block; width:100%; text-align:start;" @onclick="() => SelectFamilyAsync(person)">
-                                @person.FirstName @person.LastName — @T[person.RelatedToPersonId.HasValue ? "person.family" : person.IsIdentifiedStaff ? "person.employee" : "person.related"]
-                            </button>
-                        }
-                    </div>
-        @if (string.IsNullOrWhiteSpace(_familySearch) ? HasMorePeople : _familyResults.Count < _familyTotal)
-        {
-            <RbiButton Variant="RbiButtonVariant.Ghost" Disabled="@(_peopleLoading || _familySearching)" OnClick="LoadMoreFamilyAsync">@T["person.load-more"]</RbiButton>
-        }
-        @if (_familySearchError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_familySearchError]" /> }
-        else if (_familySearching) { <div role="status">@T["state.loading"]</div> }
-        else if (!string.IsNullOrWhiteSpace(_familySearch) && _familyResults.Count == 0)
-        {
-            <RbiText Tone="RbiTextTone.Secondary">@T["state.no-match"]</RbiText>
-        }
-        @if (_peopleError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_peopleError]" /> }
-
-                </PopoverContent>
-            </RbiPopover>
+        <div class="registry-family__select app-typeahead">
+            <input id="family-person" type="text" class="rbi-control rbi-select" style="width:100%; cursor:text;"
+                   autocomplete="off" data-app-combobox role="combobox" aria-autocomplete="list"
+                   aria-expanded="@(_familyPickerOpen ? "true" : "false")" aria-controls="family-options"
+                   aria-activedescendant="@(_familyPickerOpen && _familyActive >= 0 ? $"family-option-{_familyActive}" : null)"
+                   placeholder="@T["family.placeholder"]" value="@FamilyInputText"
+                   @onfocus="OpenFamilyPicker" @onclick="OpenFamilyPicker" @onblur="CloseFamilyPicker"
+                   @oninput="TypeFamilyAsync" @onkeydown="FamilyKeyAsync" />
+            @if (_familyPickerOpen)
+            {
+                <ul id="family-options" class="app-typeahead__list" role="listbox" aria-label="@T["family.person"]">
+                    @{ var choices = FamilyChoices.ToArray(); }
+                    @for (var index = 0; index < choices.Length; index++)
+                    {
+                        var person = choices[index];
+                        var position = index;
+                        <li @key="person.Id" id="@($"family-option-{position}")" role="option"
+                            aria-selected="@(person.Id == _treePerson ? "true" : "false")"
+                            class="app-typeahead__option" data-active="@(position == _familyActive ? "true" : "false")"
+                            @onmousedown:preventDefault @onclick="() => SelectFamilyAsync(person)">
+                            @person.FirstName @person.LastName — @T[person.RelatedToPersonId.HasValue ? "person.family" : person.IsIdentifiedStaff ? "person.employee" : "person.related"]
+                        </li>
+                    }
+                    @if (_familySearchError is not null) { <li class="app-typeahead__note" role="presentation">@T[_familySearchError]</li> }
+                    else if (_familySearching) { <li class="app-typeahead__note" role="presentation">@T["state.loading"]</li> }
+                    else if (choices.Length == 0) { <li class="app-typeahead__note" role="presentation">@T["state.no-match"]</li> }
+                    @if (string.IsNullOrWhiteSpace(_familySearch) ? HasMorePeople : _familyResults.Count < _familyTotal)
+                    {
+                        <li class="app-typeahead__option" role="presentation" @onmousedown:preventDefault>
+                            <RbiButton Variant="RbiButtonVariant.Ghost" Disabled="@(_peopleLoading || _familySearching)" OnClick="LoadMoreFamilyAsync">@T["person.load-more"]</RbiButton>
+                        </li>
+                    }
+                </ul>
+            }
         </div>
+        @if (_peopleError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_peopleError]" /> }
         <div class="registry-family__panel">
         @if (_treePerson is null) { <RbiText Tone="RbiTextTone.Secondary">@T["family.prompt"]</RbiText> }
         else if (_treeLoading) { <div role="status">@T["state.loading"]</div> }
@@ -297,11 +301,55 @@ else
     private string? _familySearch, _familySearchError;
     private int _familyResultPage, _familyTotal;
     private bool _familySearching, _familyPickerOpen;
+    private int _familyActive = -1;
+    private string FamilyInputText => _familyPickerOpen ? _familySearch ?? string.Empty :
+        _familySelection is { } selected && selected.Id == _treePerson ? $"{selected.FirstName} {selected.LastName}" : string.Empty;
+
+    private void OpenFamilyPicker() => _familyPickerOpen = true;
+
+    private async Task CloseFamilyPicker()
+    {
+        _familyPickerOpen = false;
+        _familyActive = -1;
+        _familySearch = null;
+        await SearchFamilyAsync();
+    }
+
+    private Task TypeFamilyAsync(ChangeEventArgs args)
+    {
+        _familyPickerOpen = true;
+        _familyActive = -1;
+        _familySearch = args.Value?.ToString();
+        return SearchFamilyAsync();
+    }
+
+    private async Task FamilyKeyAsync(KeyboardEventArgs args)
+    {
+        var choices = FamilyChoices.ToArray();
+        switch (args.Key)
+        {
+            case "ArrowDown":
+                _familyPickerOpen = true;
+                if (choices.Length > 0) _familyActive = (_familyActive + 1) % choices.Length;
+                break;
+            case "ArrowUp":
+                if (choices.Length > 0) _familyActive = _familyActive <= 0 ? choices.Length - 1 : _familyActive - 1;
+                break;
+            case "Enter":
+                if (_familyPickerOpen && _familyActive >= 0 && _familyActive < choices.Length)
+                    await SelectFamilyAsync(choices[_familyActive]);
+                break;
+            case "Escape":
+                await CloseFamilyPicker();
+                break;
+        }
+    }
 
     private async Task SelectFamilyAsync(RelatedPerson person)
     {
         _treePerson = person.Id;
         _familySelection = person;
+        _familyActive = -1;
         _familyPickerOpen = false;
         _familySearch = null;
         await SearchFamilyAsync();
