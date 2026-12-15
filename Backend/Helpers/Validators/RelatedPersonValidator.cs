@@ -1,6 +1,6 @@
 using RBBH.ConnectedParties.DL.DTO.RelatedPersons;
 using RBBH.ConnectedParties.DL.Entities.RelatedPersons;
-using RBBH.ConnectedParties.Helpers.Validators;
+using RBBH.ConnectedParties.DL.Entities.Registry;
 
 namespace RBBH.ConnectedParties.Helpers.Validators;
 
@@ -26,7 +26,7 @@ public static class RelatedPersonValidator
     }
 
     private static bool InvalidFba(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"^[0-9]{1,10}$");
+        !string.IsNullOrWhiteSpace(value) && !RegistryIntegrity.IsValidFbaId(value.Trim());
 
     private static bool InvalidPassport(string value) =>
         !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"^[A-Za-z0-9][A-Za-z0-9-]{4,19}$");
@@ -156,7 +156,7 @@ public static class RelatedPersonValidator
     {
         return ValidatePersonFields(dto.FirstName, dto.LastName, dto.PassportNumber)
             ?? ValidateIdentification(dto.Residency, dto.JMBG, dto.PassportNumber, dto.FBAId)
-            ?? (!string.IsNullOrWhiteSpace(dto.FBAId) && !System.Text.RegularExpressions.Regex.IsMatch(dto.FBAId.Trim(), @"^[0-9]{1,10}$")
+            ?? (InvalidFba(dto.FBAId)
                 ? BackendMessages.Message("validation.registry.fba.digits") : null);
     }
 
@@ -167,7 +167,7 @@ public static class RelatedPersonValidator
     {
         return ValidatePersonFields(dto.FirstName, dto.LastName, dto.PassportNumber)
             ?? ValidateIdentification(dto.Residency, dto.JMBG, dto.PassportNumber, dto.FBAId)
-            ?? (!string.IsNullOrWhiteSpace(dto.FBAId) && !System.Text.RegularExpressions.Regex.IsMatch(dto.FBAId.Trim(), @"^[0-9]{1,10}$")
+            ?? (InvalidFba(dto.FBAId)
                 ? BackendMessages.Message("validation.registry.fba.digits") : null);
     }
 
@@ -176,7 +176,7 @@ public static class RelatedPersonValidator
         if (residency != ResidencyType.NonResident) return null;
         if (string.IsNullOrWhiteSpace(passportNumber)) return BackendMessages.Message("validation.person.passport.required");
         if (string.IsNullOrWhiteSpace(fbaId)) return BackendMessages.Message("validation.person.fba.required");
-        if (!System.Text.RegularExpressions.Regex.IsMatch(fbaId.Trim(), @"^[0-9]{1,10}$"))
+        if (InvalidFba(fbaId))
             return BackendMessages.Message("validation.registry.fba.digits");
         return null;
     }
