@@ -20,7 +20,7 @@ Three permanent tables replace the three current registry tables. Existing LEGAL
 | RESIDENCY | nvarchar(20) | no | existing residency codes |
 | JMBG | nvarchar(13) | yes | resident identifier |
 | PASSPORT_NUMBER | nvarchar(50) | yes | nonresident identifier |
-| FBA_ID | nvarchar(50) | yes | external identifier |
+| FBA_ID | nvarchar(10) | yes | external identifier, ASCII digits only |
 | DECLARATION_NO_FAMILY_MEMBERS | bit | yes | unknown for legacy family-only rows; confirm scope |
 | IS_ACTIVE | bit | no | identity lifecycle, independent of link status |
 | CREATED_AT | datetime2(7) | no | original UTC creation |
@@ -32,7 +32,7 @@ Identity uniqueness: preserve existing active filtered uniqueness as baseline; i
 
 ### LEGAL_ENTITIES
 
-Retain ID bigint PK, IS_RESIDENT bit NOT NULL, TAX_NUMBER nvarchar(13) NULL, REGISTRATION_NUMBER nvarchar(50) NULL, FBA_ID nvarchar(50) NULL, NAME nvarchar(200) NOT NULL, BANK_CUSTOMER_NUMBER nvarchar(50) NULL, GCC_NAME nvarchar(200) NULL, GCC_NUMBER nvarchar(50) NULL, IS_LARGE_EXPOSURE bit NULL, IS_ACTIVE bit NOT NULL and standard four audit columns as above. Move BASIS_OF_CONNECTION, CONNECTED_WITH_BANK, DATE_FROM, DATE_TO, STATUS, VERIFIED_BY and VERIFIED_AT to link. Preserve original IDs for LIMITS FK. SQL FBA_ID length is 50 while LegalEntity annotation says 10; reconcile actual EF mapping and import validation before narrowing anything. GCC snapshot fields remain until authoritative source and historical reporting requirements are verified.
+Retain ID bigint PK, IS_RESIDENT bit NOT NULL, TAX_NUMBER nvarchar(13) NULL, REGISTRATION_NUMBER nvarchar(50) NULL, FBA_ID nvarchar(10) NULL, NAME nvarchar(200) NOT NULL, BANK_CUSTOMER_NUMBER nvarchar(50) NULL, GCC_NAME nvarchar(200) NULL, GCC_NUMBER nvarchar(50) NULL, IS_LARGE_EXPOSURE bit NULL, IS_ACTIVE bit NOT NULL and standard four audit columns as above. Move BASIS_OF_CONNECTION, CONNECTED_WITH_BANK, DATE_FROM, DATE_TO, STATUS, VERIFIED_BY and VERIFIED_AT to link. Preserve original IDs for LIMITS FK. Source SQL FBA_ID length is 50; approved target is 10 digits. Preflight before narrowing; never truncate. GCC snapshot fields remain until authoritative source and historical reporting requirements are verified.
 
 ### RELATED_PARTY_LINKS
 
@@ -99,7 +99,7 @@ Unless explicitly stated, all columns and types in baseline appendix remain unch
 
 ## 5. Application impact and acceptance
 
-- RelatedPersonService: Page/GetById/Create/Update/Delete/Verify, duplicate identity, family CRUD, tree traversal, export and import. Replace single-parent assumptions with link-aware projection; preserve legacy DTO semantics until new UI/API is approved. Deleting a link must not delete an identity used elsewhere. Existing Delete detaches active children: explicitly decide equivalent behavior.
+- RelatedPersonService: Page/GetById/Create/Update/Delete/Verify, duplicate identity, family CRUD, tree traversal, export and import. Replace single-parent assumptions with link-aware projection; preserve legacy DTO semantics until new UI/API is approved. Deleting a link must not delete an identity used elsewhere. Target HARD DELETE must detach dependent children without deleting unrelated persons.
 - LegalEntityService and Import: preserve DataHub lookup, tax number validation, GCC requirement, row-specific errors and hard-delete rules. Check legal identity and link updates in one transaction.
 - PhysicalPersons.razor: currently uses person.Id, RelatedToPersonId, IsIdentifiedStaff, status and dates directly; preserve row/action semantics during compatibility phase. Add multiple-link editing only after business approval. Searchable tree selector must remain.
 - LegalEntities.razor: preserve form, import/export, pagination, permissions and verification. Distinguish identity ID and link ID in new contracts.
@@ -581,3 +581,10 @@ This appendix is generated from the checked-in SQL CREATE TABLE declarations; it
 | ID | `[bigint] NOT NULL` |
 | USER_ID | `[bigint] NOT NULL` |
 | ROLE_ID | `[bigint] NOT NULL` |
+
+
+## Approved target requirements — 2026-12-15
+
+- FL and PL register deletion must be HARD DELETE, not soft delete. Preserve audit history, existing historical report snapshots and unrelated persons. Explicitly detach/reconcile dependent links transactionally; preserve existing limit protection for PL. Do not physically remove shared identities still required by other records. Legacy family endpoint dependency rules must be reconciled before implementation.
+- FBA_ID for FL, PL and migrated family identities: nullable NVARCHAR(10), maximum ten ASCII digits, preserve leading zeroes. Apply consistent database constraints, EF mappings, DTO/server validators, frontend and Excel import validation. Preflight existing values; block migration on invalid values, never truncate or silently repair. Existing finance keys are distinct from FBA_ID and must not be narrowed automatically.
+- Historical schema inventory and observed current behavior above describe the source, not the approved target. These requirements supersede conflicting earlier recommendations. No runtime changes yet.
