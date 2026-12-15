@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using RBBH.ConnectedParties.DL.Entities.Registry;
 using RBBH.ConnectedParties.DL.Entities.RelatedPersons;
 using RBBH.ConnectedParties.DL.Persistence;
-using LegalEntity = RBBH.ConnectedParties.DL.Entities.LegalEntity.LegalEntity;
+using RegistryLegalEntity = RBBH.ConnectedParties.DL.Entities.LegalEntity.LegalEntity;
 
 namespace IntegrationTests.Tests.Registry;
 
@@ -39,7 +39,7 @@ public sealed class RegistryAdditiveMigrationSqlTests
                 FBAId = "0000000002", CreatedAt = now, CreatedBy = "fixture", RelatedPerson = root };
             var child = new FamilyMember { FirstName = "Child", LastName = "Fixture", Residency = ResidencyType.NonResident,
                 FBAId = "0000000003", CreatedAt = now, CreatedBy = "fixture", RelatedPerson = root, ParentFamilyMember = parent };
-            var legal = new LegalEntity { Name = "Legal fixture", IsResident = false, FbaId = "0000000004",
+            var legal = new RegistryLegalEntity { Name = "Legal fixture", IsResident = false, FbaId = "0000000004",
                 BasisOfConnection = "VL", CreatedAt = now, CreatedBy = "fixture" };
             legacy.AddRange(root, inactive, parent, child, legal);
             await legacy.SaveChangesAsync();

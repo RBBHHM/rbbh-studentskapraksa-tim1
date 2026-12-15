@@ -1189,6 +1189,8 @@ RBI.DesignSystem.Components.Forms.RbiTextArea.Required.get -> bool
 RBI.DesignSystem.Components.Forms.RbiTextArea.Required.set -> void
 RBI.DesignSystem.Components.Forms.RbiTextArea.Rows.get -> int
 RBI.DesignSystem.Components.Forms.RbiTextArea.Rows.set -> void
+RBI.DesignSystem.Components.Forms.RbiTextArea.UpdateMode.get -> RBI.DesignSystem.Components.Forms.RbiInputUpdateMode
+RBI.DesignSystem.Components.Forms.RbiTextArea.UpdateMode.set -> void
 RBI.DesignSystem.Components.Icons.RbiIcon
 RBI.DesignSystem.Components.Icons.RbiIcon.AccessibleLabel.get -> string?
 RBI.DesignSystem.Components.Icons.RbiIcon.AccessibleLabel.set -> void
