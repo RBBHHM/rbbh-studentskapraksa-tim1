@@ -24,7 +24,7 @@ public sealed class SeedConfiguredFbaPeriodResources : Migration
         ) AS seed (LanguageCode, ResourceKey, Label)
         WHERE NOT EXISTS (
             SELECT 1 FROM dbo.CODELIST_VALUES AS entry
-            WHERE entry.DEFINITION_ID = @packs AND entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey);
+            WHERE entry.DEFINITION_ID = @packs AND entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS);
 
         IF @@ROWCOUNT > 0
             UPDATE dbo.CODELIST_DEFINITIONS SET MODIFIED_AT = SYSUTCDATETIME() WHERE ID = @packs;

@@ -16,7 +16,7 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
     protected override bool UseSql => true;
     protected override void ConfigureServices(IServiceCollection services)
     {
-        base.ConfigureServices(services); services.AddControllersExtension();
+        base.ConfigureServices(services);
         services.AddScoped<BackendLocalizationFilter>();
         services.AddScoped<IAppUserService, AppUserService>(); services.AddHttpClient<KeycloakAdminService>();
         services.AddScoped<ICapitalService, CapitalService>(); services.AddScoped<ICodeListService, CodeListService>();
@@ -86,7 +86,7 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
             var expected = language switch { "EN" => "The submitted data is invalid.", "DE" => "Die eingegebenen Daten sind ungültig.", _ => "Uneseni podaci nisu ispravni." };
             Assert.Equal(expected, body.GetProperty("title").GetString());
         }));
-        Assert.Equal("Uneseni podaci nisu ispravni.", BackendMessages.Message("errors.model.invalid.title"));
+        Assert.Equal("errors.model.invalid.title", BackendMessages.Message("errors.model.invalid.title"));
         await InDatabase(async db => Assert.Empty(db.AuditLogs));
     }
     [SqlServerFact]

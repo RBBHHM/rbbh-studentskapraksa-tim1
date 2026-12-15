@@ -10,4 +10,7 @@
     <ProjectReference Include="../../Frontend/RBBH.RelatedPartiesRegister.Web.csproj" AdditionalProperties="UseDistinctBrowserHostAssemblyName=true" />
     <ProjectReference Include="../../Backend/RelatedPartiesRegister.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Backend.IntegrationTests/Infrastructure/FixtureLanguageBooks.cs" Link="FixtureLanguageBooks.cs" />
+  </ItemGroup>
 </Project>

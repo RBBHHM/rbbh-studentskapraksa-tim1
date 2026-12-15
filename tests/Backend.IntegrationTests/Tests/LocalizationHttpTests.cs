@@ -14,6 +14,7 @@ namespace IntegrationTests.Tests;
 
 public abstract class LocalizationFixture : AuthenticatedApiFixture
 {
+    protected override bool SeedDefaultLanguageBooks => false;
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddOptions<RuntimeLocalizationOptions>(); services.AddSingleton<RuntimeLocalizationCache>();
@@ -60,6 +61,7 @@ public sealed class LocalizationHttpTests : LocalizationFixture
     public async Task MailUsesEditedCodebookLabelsAndEscapesThemAsText()
     {
         await Seed();
+        await Client.PutAsJsonAsync("/api/localization/resources/BS/mail.product", new { label = "Registar povezanih lica" });
         await InDatabase(async db =>
         {
             db.CodeLists.Add(new() { Kategorija = "LANGUAGES", Kod = "FR", Naziv = "Français", KreiraoKorisnik = "fixture" });
@@ -151,6 +153,7 @@ public sealed class LocalizationHttpTests : LocalizationFixture
     [Fact]
     public async Task ExportCanBePreviewedAndImportedWithoutDuplicatingValues()
     {
+        await InDatabase(FixtureLanguageBooks.SeedAsync);
         Assert.Equal(HttpStatusCode.Created, (await Client.PostAsJsonAsync("/api/code-lists", new { kategorija = "Roundtrip", kod = "A", naziv = "One" })).StatusCode);
         var exported = await Client.GetAsync("/api/code-lists/Roundtrip/export"); Assert.Equal(HttpStatusCode.OK, exported.StatusCode);
         var bytes = await exported.Content.ReadAsByteArrayAsync();

@@ -25,6 +25,8 @@ using RBBH.ConnectedParties.IoC.Extensions.Authentication;
 using RBBH.ConnectedParties.IoC.Extensions.ExceptionHandling;
 using RBBH.RelatedPartiesRegister.Web.Api;
 using RBI.ApiCore;
+using IntegrationTests.Infrastructure;
+using RBBH.ConnectedParties.IoC.Extensions.Controllers;
 
 namespace Web.Blazor.BrowserHost;
 
@@ -62,6 +64,7 @@ internal static partial class BrowserHostProgram
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing", ApplicationName = typeof(RelatedPersonController).Assembly.FullName });
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
+        builder.Services.AddControllersExtension();
         builder.Services.AddControllers().AddApplicationPart(typeof(RelatedPersonController).Assembly);
         builder.Services.AddExceptionHandlingExtension(builder.Environment);
         builder.Services.AddSingleton(user);
@@ -159,6 +162,7 @@ internal static partial class BrowserHostProgram
     {
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
+        await FixtureLanguageBooks.SeedAsync(db);
         await DevelopmentDataSeeder.EnsureApplicationRolesAsync(db);
         var dbUser = new AppUser { Username = user.Email, Email = user.Email, KeycloakSubjectConfirmed = true, KeycloakId = "fixture-user" };
         db.AppUsers.Add(dbUser);
@@ -253,6 +257,7 @@ internal static partial class BrowserHostProgram
                 services.RemoveAll<ICodeListsApi>();
                 services.RemoveAll<IRoleCatalogApi>();
                 services.RemoveAll<IReleaseNotesApi>();
+                services.RemoveAll<ILocalizationApi>();
                 services.AddRbiApiClient<IProfileApi, ProfileApi>("BrowserProfile", options => options.BaseUrl = new("http://backend.fixture/"))
                     .AddHttpMessageHandler<ApplicationCultureHandler>()
                     .ConfigurePrimaryHttpMessageHandler(() => backend.GetTestServer().CreateHandler());

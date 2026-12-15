@@ -389,14 +389,6 @@ internal static partial class BrowserHostProgram
                             await using (var scope = backend.Services.CreateAsyncScope())
                             {
                                 var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
-                                var languages = new CodeListDefinition { Name = "LANGUAGES", CreatedBy = "fixture" };
-                                var packs = new CodeListDefinition { Name = "LANGUAGE_PACKS", CreatedBy = "fixture" };
-                                db.CodeListDefinitions.AddRange(languages, packs);
-                                db.Entry(packs).Property("ColumnName13").CurrentValue = "RESOURCE_KEY";
-                                db.Entry(packs).Property("ColumnDescription13").CurrentValue = "Stable resource key used by the application.";
-                                db.CodeLists.AddRange(
-                                    new CodeList { Kategorija = "LANGUAGES", Kod = "BS", Naziv = "Bosanski", KreiraoKorisnik = "fixture" },
-                                    new CodeList { Kategorija = "LANGUAGES", Kod = "EN", Naziv = "English", KreiraoKorisnik = "fixture" });
                                 foreach (var (language, key, label) in new[] {
                                     ("BS", "notifications.fixture.title", "Rola dodijeljena"), ("BS", "notifications.fixture.body", "Odobrena rola {role}."),
                                     ("EN", "notifications.fixture.title", "Role granted"), ("EN", "notifications.fixture.body", "Role {role} was approved.") })

@@ -116,10 +116,10 @@ public sealed class LocalHostTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = await response.Content.ReadAsStringAsync();
         Assert.Contains("lang=\"bs\"", html);
-        Assert.Contains("Autentifikacija nije", WebUtility.HtmlDecode(html));
+        Assert.Contains("profile.unconfigured", WebUtility.HtmlDecode(html));
         Assert.DoesNotContain("admin@localhost", html);
         Assert.DoesNotContain("/authentication/login", html);
-        Assert.Contains("<option value=\"de\">Deutsch</option>", html);
+        Assert.DoesNotContain("<option value=\"de\">Deutsch</option>", html);
         var stylesheet = System.Text.RegularExpressions.Regex.Match(html, """href="(?<url>_content/RBI\.DesignSystem/rbi-design-system\.[a-z0-9]+\.css)""");
         Assert.True(stylesheet.Success, "The shell should reference a fingerprinted stylesheet.");
         using var css = await client.GetAsync("/" + stylesheet.Groups["url"].Value);

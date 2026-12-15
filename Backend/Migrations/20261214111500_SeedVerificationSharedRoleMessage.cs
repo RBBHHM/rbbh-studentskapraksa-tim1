@@ -19,7 +19,7 @@ public sealed class SeedVerificationSharedRoleMessage : Migration
         ) AS label(LanguageCode, Text)
         WHERE @packs IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM dbo.CODELIST_VALUES WHERE DEFINITION_ID = @packs
-                AND ID12 = label.LanguageCode AND ID13 = N'errors.verification.shared.role.required');
+                AND ID12 = label.LanguageCode COLLATE Latin1_General_100_CI_AS AND ID13 = N'errors.verification.shared.role.required');
         IF @@ROWCOUNT > 0
             UPDATE dbo.CODELIST_DEFINITIONS SET MODIFIED_AT = SYSUTCDATETIME() WHERE ID = @packs;
         """);

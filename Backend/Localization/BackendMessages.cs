@@ -30,7 +30,7 @@ public static class BackendMessages
 
     public static string Message(string key, params object?[] parameters)
     {
-        if (Current.Value?.TryGetValue(key, out var template) != true) return key;
+        if (Current.Value?.TryGetValue(key, out var template) != true || template is null) return key;
         if (parameters.Length == 0) return template;
         try { return string.Format(System.Globalization.CultureInfo.InvariantCulture, template, parameters); }
         catch (FormatException) { return key; }

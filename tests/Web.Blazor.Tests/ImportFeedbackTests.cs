@@ -1,3 +1,4 @@
+using RBBH.RelatedPartiesRegister.Web.Api;
 using Moq;
 using RBI.Localization;
 using RBBH.RelatedPartiesRegister.Web.Components;
@@ -9,12 +10,25 @@ public sealed class ImportFeedbackTests
 {
     private static AppText Text(IReadOnlyDictionary<string, string>? labels = null)
     {
-        var localizer = new Mock<IRbiLocalizer>();
-        localizer.Setup(item => item[It.IsAny<string>()])
-            .Returns((string key) => labels?.GetValueOrDefault(key) ?? key);
-        localizer.Setup(item => item[It.IsAny<string>(), It.IsAny<object?[]>()])
-            .Returns((string key, object?[] arguments) => key + ":" + string.Join("|", arguments));
-        return new(localizer.Object);
+        var values = new Dictionary<string, string>
+        {
+            ["import.row-limit"] = "import.row-limit:{0}|{1}",
+            ["import.column-count"] = "import.column-count:{0}|{1}",
+            ["import.header-error"] = "import.header-error:{0}|{1}",
+            ["import.row-field-error"] = "import.row-field-error:{0}|{1}|{2}",
+            ["import.row-error"] = "import.row-error:{0}"
+        };
+        if (labels is not null)
+            foreach (var (key, label) in labels) values[key] = label;
+        var api = new Mock<ILocalizationApi>();
+        api.Setup(item => item.LanguagesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RuntimeLanguages([new("BS", "Bosanski")]));
+        api.Setup(item => item.ResourcesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RuntimeResourcePack("BS", "BS", "fixture",
+                values.Select(item => new RuntimeResource(item.Key, item.Value, null, null)).ToArray()));
+        var runtime = new RuntimeResources(api.Object);
+        runtime.EnsureAsync().GetAwaiter().GetResult();
+        return new(Mock.Of<IRbiLocalizer>(), runtime);
     }
 
     [Theory]
@@ -35,7 +49,7 @@ public sealed class ImportFeedbackTests
 
         Assert.Equal((label, $"Obriši ({residency})."), ImportFeedback.Describe(issue, Text(labels)));
 
-        labels["import.clear-identifier"] = "Obrišite vrijednost.";
+        labels["import.clear-identifier"] = "import.clear-identifier:{0}";
         Assert.Equal((label, $"import.clear-identifier:{residency}"), ImportFeedback.Describe(issue, Text(labels)));
     }
 

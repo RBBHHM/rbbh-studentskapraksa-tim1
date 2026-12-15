@@ -32,6 +32,7 @@ public abstract class AuthenticatedApiFixture : IAsyncLifetime
     protected WebApplication App = null!;
     protected HttpClient Client = null!;
     protected virtual bool UseSql => false;
+    protected virtual bool SeedDefaultLanguageBooks => true;
     protected virtual IReadOnlyList<string> ExtraFixtureRoles => [];
     private readonly string _database = "RBBH_FINALIZATION_" + Guid.NewGuid().ToString("N");
     private string? _connection;
@@ -84,7 +85,7 @@ public abstract class AuthenticatedApiFixture : IAsyncLifetime
         await InDatabase(async db =>
         {
             if (_connection is not null) await db.Database.MigrateAsync();
-            else await FixtureLanguageBooks.SeedAsync(db);
+            else if (SeedDefaultLanguageBooks) await FixtureLanguageBooks.SeedAsync(db);
             await DevelopmentDataSeeder.EnsureApplicationRolesAsync(db);
             foreach (var subject in new[] { "creator", "reviewer", "admin2" })
             {

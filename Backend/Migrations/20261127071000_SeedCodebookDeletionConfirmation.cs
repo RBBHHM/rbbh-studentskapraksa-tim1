@@ -22,8 +22,8 @@ public sealed class SeedCodebookDeletionConfirmation : Migration
             ) AS seed(LanguageCode, ResourceKey, Label)
             WHERE @packs IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM dbo.CODELIST_VALUES existing
-                WHERE existing.DEFINITION_ID = @packs AND existing.ID12 = seed.LanguageCode
-                    AND existing.ID13 = seed.ResourceKey
+                WHERE existing.DEFINITION_ID = @packs AND existing.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS
+                    AND existing.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
             );
 
             IF @@ROWCOUNT > 0

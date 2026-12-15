@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RBBH.ConnectedParties.DL.Entities.Sifarnici;
 using RBBH.ConnectedParties.DL.Persistence;
@@ -5,27 +6,44 @@ using RBBH.ConnectedParties.Localization;
 
 namespace IntegrationTests.Infrastructure;
 
-// Test-only initial data. All runtime reads still go through the real codebook catalog.
+// Test-only initial data, using the same migration seed as a new SQL database.
+// No runtime translations are resolved from this file.
 internal static class FixtureLanguageBooks
 {
+    private sealed record SeedRow(string l, string k, string v);
+    private static readonly SeedRow[] Seed = Load();
+
+    private static SeedRow[] Load()
+    {
+        using var stream = typeof(BackendMessages).Assembly.GetManifestResourceStream("DatabaseOnlyLanguagePacks.json")
+            ?? throw new InvalidOperationException("Database language seed is missing.");
+        var rows = JsonSerializer.Deserialize<SeedRow[]>(stream)!;
+        var keys = rows.Where(row => row.l == "BS").Select(row => row.k).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return rows.Concat(BackendMessages.All.Where(item => !keys.Contains(item.Key))
+            .Select(item => new SeedRow("BS", item.Key, item.Value))).ToArray();
+    }
+
     internal static async Task SeedAsync(ConnectedPartiesDbContext db)
     {
         if (await db.CodeListDefinitions.AnyAsync(x => x.Name == LanguageBooks.Packs)) return;
-        var languages = new CodeListDefinition { Name = LanguageBooks.Languages, CreatedBy = "fixture" };
-        var packs = new CodeListDefinition { Name = LanguageBooks.Packs, CreatedBy = "fixture" };
+        var languages = new CodeListDefinition { Name = LanguageBooks.Languages, CreatedBy = "fixture", IsSystemRequired = true };
+        var packs = new CodeListDefinition { Name = LanguageBooks.Packs, CreatedBy = "fixture", IsSystemRequired = true };
         db.CodeListDefinitions.AddRange(languages, packs);
+        db.Entry(packs).Property("ColumnName13").CurrentValue = "RESOURCE_KEY";
+        db.Entry(packs).Property("ColumnDescription13").CurrentValue = "Stable resource key used by the application.";
         await db.SaveChangesAsync();
-        db.CodeLists.Add(new CodeList
-        {
-            Definition = languages, DefinitionId = languages.Id, Kategorija = languages.Name, Kod = "BS", Naziv = "Bosanski",
-            Localization = new CodeListLocalization { LanguageCode = "BS", ResourceKey = "Bosanski" },
-            KreiraoKorisnik = "fixture", KreiranDatum = DateTime.UtcNow
-        });
-        foreach (var (key, label) in BackendMessages.All)
+        foreach (var (code, name) in new[] { ("BS", "Bosanski"), ("EN", "English"), ("DE", "Deutsch") })
             db.CodeLists.Add(new CodeList
             {
-                Definition = packs, DefinitionId = packs.Id, Kategorija = packs.Name, Kod = Guid.NewGuid().ToString("N"), Naziv = key,
-                Localization = new CodeListLocalization { LanguageCode = "BS", ResourceKey = key, ResourceLabel = label },
+                Definition = languages, DefinitionId = languages.Id, Kategorija = languages.Name, Kod = code, Naziv = name,
+                Localization = new CodeListLocalization { LanguageCode = code, ResourceKey = name },
+                KreiraoKorisnik = "fixture", KreiranDatum = DateTime.UtcNow
+            });
+        foreach (var row in Seed)
+            db.CodeLists.Add(new CodeList
+            {
+                Definition = packs, DefinitionId = packs.Id, Kategorija = packs.Name,
+                Localization = new CodeListLocalization { LanguageCode = row.l, ResourceKey = row.k, ResourceLabel = row.v },
                 KreiraoKorisnik = "fixture", KreiranDatum = DateTime.UtcNow
             });
         await db.SaveChangesAsync();

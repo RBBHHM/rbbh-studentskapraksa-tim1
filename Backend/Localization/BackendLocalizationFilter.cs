@@ -19,7 +19,18 @@ public sealed class BackendLocalizationFilter(ILogger<BackendLocalizationFilter>
             if (catalog is not null)
             {
                 var pack = await catalog.ForRequest(context.HttpContext.Request.Headers.AcceptLanguage.ToString(), context.HttpContext.RequestAborted);
-                if (pack is not null) labels = ValidatedLabels.GetValue(pack, ValidateLabels);
+                if (pack is not null)
+                {
+                    labels = ValidatedLabels.GetValue(pack, ValidateLabels);
+                    if (!pack.Language.Equals(pack.FallbackLanguage, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Invalid templates may fall back only to another persisted language pack.
+                        var fallback = await catalog.Resources(pack.FallbackLanguage, context.HttpContext.RequestAborted);
+                        var defaults = ValidatedLabels.GetValue(fallback, ValidateLabels);
+                        labels = defaults.Concat(labels).GroupBy(row => row.Key, StringComparer.OrdinalIgnoreCase)
+                            .ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.OrdinalIgnoreCase);
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (context.HttpContext.RequestAborted.IsCancellationRequested)

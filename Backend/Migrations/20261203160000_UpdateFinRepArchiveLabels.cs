@@ -22,7 +22,7 @@ public sealed class UpdateFinRepArchiveLabels : Migration
             (N'DE', N'errors.finance.period.not.configured', N'Für den ausgewählten Monat ist kein FinRep-Datenstand eingerichtet.', N'Für den ausgewählten Monat ist kein FinRep-Datenstand verfügbar.'),
             (N'DE', N'reports.fba-configured-periods', N'Für die FBA-Excel-Datei eingerichtete Monate (Jahr-Monat): {0}.', N'Verfügbare FinRep-Datenstände für die FBA-Excel-Datei (Jahr-Monat): {0}.')
         ) AS seed (LanguageCode, ResourceKey, PreviousLabel, Label)
-            ON entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey
+            ON entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
         WHERE entry.DEFINITION_ID = @packs AND entry.ID16 = seed.PreviousLabel;
 
         IF @@ROWCOUNT > 0

@@ -47,7 +47,7 @@ public sealed class AddHrRelationshipNotices : Migration
 
             UPDATE entry SET ID16 = seed.Label, MODIFIED_AT = SYSUTCDATETIME(), MODIFIED_BY = 'migration'
             FROM dbo.CODELIST_VALUES AS entry INNER JOIN @labels AS seed
-              ON entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey
+              ON entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
             WHERE entry.DEFINITION_ID = @packs AND (seed.ResourceKey = 'rolecatalog.delete-blocked'
                 OR (seed.ResourceKey = 'users.role.fl' AND entry.ID16 IN (N'Natural persons', N'FL')));
 
@@ -55,7 +55,7 @@ public sealed class AddHrRelationshipNotices : Migration
             SELECT @packs, 1, seed.LanguageCode, seed.ResourceKey, N'HR', N'', seed.Label, N'', 'migration', SYSUTCDATETIME()
             FROM @labels AS seed WHERE NOT EXISTS (
                 SELECT 1 FROM dbo.CODELIST_VALUES AS entry WHERE entry.DEFINITION_ID = @packs
-                AND entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey);
+                AND entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS);
             UPDATE dbo.CODELIST_DEFINITIONS SET MODIFIED_AT = SYSUTCDATETIME() WHERE ID = @packs;
             """);
     }

@@ -77,7 +77,7 @@ public sealed class CompleteGuideAndWorkbookLanguagePacks : Migration
 
         UPDATE entry SET ID16 = seed.Label, MODIFIED_AT = SYSUTCDATETIME(), MODIFIED_BY = N'migration'
         FROM dbo.CODELIST_VALUES AS entry
-        JOIN @labels AS seed ON entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey
+        JOIN @labels AS seed ON entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
         WHERE entry.DEFINITION_ID = @packs AND entry.ID16 = seed.PreviousLabel AND entry.ID16 <> seed.Label;
 
         INSERT dbo.CODELIST_VALUES (DEFINITION_ID, ID1, ID12, ID13, ID14, ID15, ID16, ID17, CREATED_BY, CREATED_AT)
@@ -87,7 +87,7 @@ public sealed class CompleteGuideAndWorkbookLanguagePacks : Migration
         FROM @labels AS seed
         WHERE NOT EXISTS (
             SELECT 1 FROM dbo.CODELIST_VALUES AS entry
-            WHERE entry.DEFINITION_ID = @packs AND entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey);
+            WHERE entry.DEFINITION_ID = @packs AND entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS);
 
         UPDATE dbo.CODELIST_DEFINITIONS SET MODIFIED_AT = SYSUTCDATETIME() WHERE ID = @packs;
         """);

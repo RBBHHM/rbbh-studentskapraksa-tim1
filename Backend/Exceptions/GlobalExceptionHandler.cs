@@ -74,7 +74,21 @@ namespace RBBH.ConnectedParties.Exceptions
                     if (rule is not null && resourceKey is not null)
                     {
                         var translated = catalog.Text(resourceKey, pack);
-                        if (translated != resourceKey) problem.Detail = string.Format(System.Globalization.CultureInfo.InvariantCulture, translated, rule.Parameters.ToArray());
+                        if (translated != resourceKey)
+                        {
+                            try { problem.Detail = string.Format(System.Globalization.CultureInfo.InvariantCulture, translated, rule.Parameters.ToArray()); }
+                            catch (FormatException)
+                            {
+                                if (pack is not null && pack.Language != pack.FallbackLanguage)
+                                {
+                                    var fallback = await catalog.Resources(pack.FallbackLanguage, cancellationToken);
+                                    var baseline = catalog.Text(resourceKey, fallback);
+                                    try { problem.Detail = string.Format(System.Globalization.CultureInfo.InvariantCulture, baseline, rule.Parameters.ToArray()); }
+                                    catch (FormatException) { problem.Detail = resourceKey; }
+                                }
+                                else problem.Detail = resourceKey;
+                            }
+                        }
                         else if (!string.IsNullOrWhiteSpace(language) && !language.StartsWith("BS", StringComparison.OrdinalIgnoreCase))
                         {
                             var genericDetail = catalog.Text(detailKey, pack);

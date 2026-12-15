@@ -20,7 +20,7 @@ public sealed class ClarifySharedRoleVerificationMessage : Migration
 
         UPDATE entry SET ID16 = seed.Label, MODIFIED_AT = SYSUTCDATETIME()
         FROM dbo.CODELIST_VALUES AS entry
-        JOIN @labels AS seed ON entry.ID12 = seed.LanguageCode
+        JOIN @labels AS seed ON entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS
         WHERE entry.DEFINITION_ID = @packs AND entry.ID13 = @key
             AND (entry.ID16 = seed.PreviousLabel OR entry.ID16 = @key OR NULLIF(LTRIM(RTRIM(entry.ID16)), N'') IS NULL);
 
@@ -28,7 +28,7 @@ public sealed class ClarifySharedRoleVerificationMessage : Migration
         SELECT @packs, 1, seed.LanguageCode, @key, N'Verification', N'', seed.Label, N'', N'migration', SYSUTCDATETIME()
         FROM @labels AS seed
         WHERE NOT EXISTS (
-            SELECT 1 FROM dbo.CODELIST_VALUES WHERE DEFINITION_ID = @packs AND ID12 = seed.LanguageCode AND ID13 = @key);
+            SELECT 1 FROM dbo.CODELIST_VALUES WHERE DEFINITION_ID = @packs AND ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND ID13 = @key);
 
         UPDATE dbo.CODELIST_DEFINITIONS SET MODIFIED_AT = SYSUTCDATETIME() WHERE ID = @packs;
         """);

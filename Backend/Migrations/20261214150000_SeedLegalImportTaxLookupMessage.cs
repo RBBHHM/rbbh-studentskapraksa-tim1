@@ -26,7 +26,7 @@ public sealed class SeedLegalImportTaxLookupMessage : Migration
 
         UPDATE entry SET ID16 = seed.Label, MODIFIED_AT = SYSUTCDATETIME()
         FROM dbo.CODELIST_VALUES AS entry
-        JOIN @labels AS seed ON entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey
+        JOIN @labels AS seed ON entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
         WHERE entry.DEFINITION_ID = @packs
             AND (entry.ID16 = seed.ResourceKey OR NULLIF(LTRIM(RTRIM(entry.ID16)), N'') IS NULL);
         DECLARE @updated int = @@ROWCOUNT;
@@ -36,7 +36,7 @@ public sealed class SeedLegalImportTaxLookupMessage : Migration
         FROM @labels AS seed
         WHERE NOT EXISTS (
             SELECT 1 FROM dbo.CODELIST_VALUES
-            WHERE DEFINITION_ID = @packs AND ID12 = seed.LanguageCode AND ID13 = seed.ResourceKey
+            WHERE DEFINITION_ID = @packs AND ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
         );
 
         IF @@ROWCOUNT > 0 OR @updated > 0

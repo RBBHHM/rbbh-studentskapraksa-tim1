@@ -20,7 +20,7 @@ public sealed class RefreshReportingGuide : Migration
             (N'DE', N'guide.reports.point7', N'In der FBA-Datei wird ID / FBA für Gebietsfremde ausgefüllt. DPD zeigt die überfälligen Tage an, sofern die Quelle einen Wert liefert. Ein leeres DPD-Feld bedeutet, dass für diesen Kunden kein Wert verfügbar ist. Eine Person ohne Eintrag im verfügbaren Monatsbestand wird mit einem Risikobetrag von 0 ausgewiesen.'),
             (N'DE', N'guide.reports.point8', N'Prüfen Sie unter Berichte im Archiv Datum und Datenquelle und klicken Sie Herunterladen für den gespeicherten Tages-, internen Monats- oder FBA-Bericht. Schlägt der sofortige Download fehl, verwenden Sie denselben Archiveintrag.')
         ) AS seed (LanguageCode, ResourceKey, Label)
-          ON entry.ID12 = seed.LanguageCode AND entry.ID13 = seed.ResourceKey
+          ON entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
         WHERE entry.DEFINITION_ID = @packs;
 
         IF @@ROWCOUNT > 0
