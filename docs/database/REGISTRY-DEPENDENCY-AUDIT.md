@@ -10,7 +10,7 @@ Companion to TARGET-DATABASE-DESIGN.md. Source: development branch, static inspe
 | Backend/DL/Entities/RelatedPersons/FamilyMemberConfiguration.cs | Separate active filter, nonunique JMBG index, restrictive root and parent FKs | Preserve root and immediate parent separately; resolve cross-table identity conflicts before backfill |
 | Backend/DL/Entities/LegalEntity/LegalEntityConfiguration.cs | Tax/FBA unique across all nonnull rows; FBA max length explicitly 50 | Preserve uniqueness scope; EF fluent configuration resolves earlier annotation concern at mapping level; check DTO validation separately |
 | Backend/BL/Services/RelatedPersonService.cs:292–384 | Create draft; codebook checks; immediate-family policy; duplicate and link validation; audit; HR staging | Atomic identity/link writes, preserve validation order and error keys |
-| Same:386–423 | Soft-delete person; detach active self-linked children, audit each | Preserve children as register entries; do not cascade identity deletion |
+| Same:386–423 | Soft-delete person; detach active self-linked children, audit each | Target HARD DELETE; preserve children as register entries; do not cascade identity deletion |
 | Same:425–460 | Active record verification; reject already verified/self; require shared role and edit permission | Verify register link, preserve original author and audit |
 | Same:566–695 | Separate family CRUD; declaration gate; same-root parent validation; reject deletion with active children | Preserve legacy family endpoint behavior, even if UI does not use it |
 | Same:697–1016 | Excel import, parent resolution by identifiers, same-file parent resolution, family tree projection | Preserve workbook columns, row errors, fixed values, parent resolution and tree ordering |
@@ -31,8 +31,8 @@ Companion to TARGET-DATABASE-DESIGN.md. Source: development branch, static inspe
 ## Corrections to initial design
 
 1. DECLARATION_NO_FAMILY_MEMBERS should remain on register link in compatibility phase, because ImmediateFamilyPolicy sets it based on relation context. Moving to identity requires business approval.
-2. Legal FBA_ID EF fluent mapping is 50, consistent with SQL. Annotation alone does not establish a runtime mismatch.
-3. Physical register deletion and legacy family deletion have different rules. Legal hard delete has another rule. Do not unify deletion behavior.
+2. Source Legal FBA_ID EF mapping is 50; approved target is 10 digits for FL and PL.
+3. Approved FL and PL register deletion is HARD DELETE. Preserve dependency protections and reconcile legacy family endpoint rules.
 4. Multiple active relationships per identity are a proposed capability, not current API behavior. Current duplicate checks reject duplicate active identities. Do not expose new behavior during compatibility migration.
 5. Existing FBA report rejects duplicate finance keys. Any future multi-link reporting requires an approved basis-selection or representation rule; generic DISTINCT is insufficient.
 6. Existing Update methods do not explicitly reset verified status. Preserve current behavior during compatibility migration; re-verification policy is separate business change.
@@ -50,3 +50,10 @@ Add migration-specific tests for active/inactive mapping, source ID collisions, 
 ## Remaining gate
 
 Before executable migration: inspect complete DTO validators, EF migration snapshot, FINREP and finance projections, raw SQL references, notification triggers and external consumers; obtain read-only preflight results; settle link direction/root representation and declaration scope; agree future multi-link verification/reporting semantics. No schema or application code changed in this audit.
+
+
+## Approved target requirements — 2026-12-15
+
+- FL and PL register deletion must be HARD DELETE, not soft delete. Preserve audit history, existing historical report snapshots and unrelated persons. Explicitly detach/reconcile dependent links transactionally; preserve existing limit protection for PL. Do not physically remove shared identities still required by other records. Legacy family endpoint dependency rules must be reconciled before implementation.
+- FBA_ID for FL, PL and migrated family identities: nullable NVARCHAR(10), maximum ten ASCII digits, preserve leading zeroes. Apply consistent database constraints, EF mappings, DTO/server validators, frontend and Excel import validation. Preflight existing values; block migration on invalid values, never truncate or silently repair. Existing finance keys are distinct from FBA_ID and must not be narrowed automatically.
+- Historical schema inventory and observed current behavior above describe the source, not the approved target. These requirements supersede conflicting earlier recommendations. No runtime changes yet.
