@@ -6,13 +6,18 @@ namespace RBBH.ConnectedParties.DL.Persistence;
 // Staged configuration; invoke only with the coordinated schema migration.
 internal static class RegistryModelConfiguration
 {
-    internal static void Configure(ModelBuilder model)
+    internal static void Configure(ModelBuilder model, bool isSqlServer)
     {
         var i = model.Entity<Individual>();
         i.ToTable("INDIVIDUALS", "dbo", t => t.HasCheckConstraint("CK_INDIVIDUALS_FBA",
             "FBA_ID IS NULL OR (DATALENGTH(FBA_ID) BETWEEN 2 AND 20 AND FBA_ID COLLATE Latin1_General_100_BIN2 NOT LIKE N'%[^0-9]%' AND DATALENGTH(FBA_ID)=DATALENGTH(RTRIM(FBA_ID)))"));
         i.HasKey(x => x.Id).HasName("PK_INDIVIDUALS");
-        i.Property(x => x.Id).HasColumnName("ID").ValueGeneratedNever();
+        i.Property(x => x.Id).HasColumnName("ID");
+        if (isSqlServer)
+        {
+            model.HasSequence<long>("IndividualsIdSequence", "dbo").IncrementsBy(1);
+            i.Property(x => x.Id).UseHiLo("IndividualsIdSequence", "dbo");
+        }
         i.Property(x => x.FirstName).HasColumnName("FIRST_NAME").HasMaxLength(100).IsRequired();
         i.Property(x => x.LastName).HasColumnName("LAST_NAME").HasMaxLength(100).IsRequired();
         i.Property(x => x.Residency).HasColumnName("RESIDENCY").HasMaxLength(20).IsRequired();
@@ -30,7 +35,12 @@ internal static class RegistryModelConfiguration
             t.HasCheckConstraint("CK_RPL_SELF", "ID<>PARENT_LINK_ID AND ID<>ROOT_LINK_ID");
         });
         l.HasKey(x => x.Id).HasName("PK_RELATED_PARTY_LINKS");
-        l.Property(x => x.Id).HasColumnName("ID").ValueGeneratedNever();
+        l.Property(x => x.Id).HasColumnName("ID");
+        if (isSqlServer)
+        {
+            model.HasSequence<long>("RelatedPartyLinksIdSequence", "dbo").IncrementsBy(1);
+            l.Property(x => x.Id).UseHiLo("RelatedPartyLinksIdSequence", "dbo");
+        }
         l.Property(x => x.LinkKind).HasColumnName("LINK_KIND").HasMaxLength(20).IsRequired();
         l.Property(x => x.IndividualId).HasColumnName("INDIVIDUAL_ID");
         l.Property(x => x.LegalEntityId).HasColumnName("LEGAL_ENTITY_ID");
