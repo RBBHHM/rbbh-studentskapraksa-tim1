@@ -21,6 +21,9 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
                 row.NextAttemptAt <= now && (row.LeaseUntil == null || row.LeaseUntil < now))
             .OrderBy(row => row.NextAttemptAt).ThenBy(row => row.Id).Select(row => row.Id).Take(50).ToListAsync(ct);
         var delivered = 0;
+        // One consistent persisted language pack per delivery batch; a missing or
+        // unsuccessful lookup is not cached and remains retryable.
+        RuntimeResourcePack? batchPack = null;
         foreach (var id in ids)
         {
             var lease = Guid.NewGuid();
@@ -32,11 +35,16 @@ public sealed class NotificationDispatcher(ConnectedPartiesDbContext db, IEmailS
             {
                 var titleKey = row.Notification.TitleKey.Replace('_', '.');
                 var bodyKey = row.Notification.BodyKey.Replace('_', '.');
-                var pack = await localization.ForRequest(null, ct);
+                var pack = batchPack ?? await localization.ForRequest(null, ct);
                 var title = localization.Text(titleKey, pack);
                 var text = localization.Text(bodyKey, pack);
                 // Missing setup/templates is retryable; sending raw keys would falsely mark delivery as successful.
-                if (title == titleKey || text == bodyKey) throw new InvalidOperationException("Notification resources unavailable.");
+                if (title == titleKey || text == bodyKey)
+                {
+                    batchPack = null;
+                    throw new InvalidOperationException("Notification resources unavailable.");
+                }
+                batchPack = pack;
                 var roleStatus = titleKey switch
                 {
                     "notifications.role.request.submitted.title" => "submitted",

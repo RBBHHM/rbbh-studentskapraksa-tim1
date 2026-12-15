@@ -16,6 +16,23 @@ public sealed class RelationshipTreeContractTests
         db, Mock.Of<IEmailService>(), Options.Create(new EmailSettings()));
 
     [Fact]
+    public async Task DuplicateLookupPreservesFieldPrecedenceAndExcludedRecord()
+    {
+        await using var db = InMemoryContextFactory.Create();
+        var jmbg = new RelatedPerson { FirstName = "J", JMBG = "2801984175000" };
+        var passport = new RelatedPerson { FirstName = "P", PassportNumber = "ABC123" };
+        var fba = new RelatedPerson { FirstName = "F", FBAId = "1234567890" };
+        db.RelatedPersons.AddRange(jmbg, passport, fba);
+        await db.SaveChangesAsync();
+        var service = Service(db);
+        Assert.Equal("jmbg", (await service.CheckDuplicateIdentity(jmbg.JMBG, "abc123", fba.FBAId)).Field);
+        Assert.Equal("passportNumber", (await service.CheckDuplicateIdentity(jmbg.JMBG, "abc123", fba.FBAId, jmbg.Id)).Field);
+        Assert.Equal("fbaId", (await service.CheckDuplicateIdentity(null, null, fba.FBAId)).Field);
+        Assert.False((await service.CheckDuplicateIdentity(null, null, fba.FBAId, fba.Id)).Exists);
+        Assert.False((await service.CheckDuplicateIdentity(null, null, null)).Exists);
+    }
+
+    [Fact]
     public async Task SelectedDescendantReturnsAncestorAndOrderedActiveBranches()
     {
         await using var db = InMemoryContextFactory.Create();

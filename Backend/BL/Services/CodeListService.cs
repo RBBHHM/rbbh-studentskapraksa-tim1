@@ -32,7 +32,7 @@ public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAc
         if (string.IsNullOrWhiteSpace(kategorija))
             return Result<List<CodeListDropdownDTO>>.ValidationError(BackendMessages.Message("validation.codelist.category.required"));
 
-        var items = await _dbContext.CodeLists
+        var items = await _dbContext.CodeLists.AsNoTracking()
             .Where(x => x.Definition!.Name == kategorija && x.Aktivan && !_dbContext.CodeListDefinitions.Any(definition => definition.Name == x.Definition!.Name && !definition.IsActive))
             .OrderBy(x => x.Naziv).ThenBy(x => x.ID)
             .ProjectToType<CodeListDropdownDTO>()
@@ -47,7 +47,7 @@ public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAc
         if (string.IsNullOrWhiteSpace(kategorija))
             return Result<List<CodeListResponseDTO>>.ValidationError(BackendMessages.Message("validation.codelist.category.required"));
 
-        var items = await _dbContext.CodeLists
+        var items = await _dbContext.CodeLists.AsNoTrackingWithIdentityResolution()
             // Administrators must be able to see the complete history, including
             // soft-deactivated values. Dropdowns intentionally use the filtered query above.
             .IgnoreQueryFilters()
@@ -65,7 +65,7 @@ public class CodeListService(ConnectedPartiesDbContext dbContext, IHttpContextAc
         if (id < 1)
             return Result<CodeListResponseDTO>.ValidationError(BackendMessages.Message("validation.identifier.invalid"));
 
-        var item = await _dbContext.CodeLists
+        var item = await _dbContext.CodeLists.AsNoTracking()
             .IgnoreQueryFilters()
             .Include(row => row.Definition)
             .FirstOrDefaultAsync(x => x.ID == id);

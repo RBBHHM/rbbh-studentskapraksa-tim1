@@ -21,6 +21,19 @@ namespace UnitTests.Services.ReportServiceTests
     /// </summary>
     public class ReportGenerationTests
     {
+        [Fact]
+        public void InternalFinanceAmountTotalPreservesSignsPrecisionAndBounds()
+        {
+            Assert.Equal(0m, ReportService.SnapshotAmountTotal([]));
+            Assert.Equal(10.25m, ReportService.SnapshotAmountTotal([12.50m, -2.25m]));
+            Assert.Equal(9_999_999_999_999_999.99m, ReportService.SnapshotAmountTotal([9_999_999_999_999_999.99m]));
+            foreach (var amounts in new[] { new[] { 1.001m }, new[] { 9_999_999_999_999_999.99m, 0.01m }, new[] { decimal.MinValue } })
+            {
+                var error = Assert.Throws<RBBH.ConnectedParties.Exceptions.BusinessRuleException>(() => ReportService.SnapshotAmountTotal(amounts));
+                Assert.Equal("report.amount_out_of_range", error.Code);
+            }
+        }
+
         private static ReportService NewService(out ConnectedPartiesDbContext ctx)
         {
             ctx = InMemoryContextFactory.Create();

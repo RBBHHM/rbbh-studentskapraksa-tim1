@@ -80,12 +80,16 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         var languages = Settings.LanguagesCodebook;
         var packs = Settings.LanguagePacksCodebook;
         var matchingLanguages = MatchingLanguageRows(language);
+        var defaultLanguage = DefaultLanguage;
+        var matchingDefault = MatchingLanguageRows(defaultLanguage);
         var versions = await db.CodeListDefinitions.AsNoTracking()
             .Where(row => row.Name == languages || row.Name == packs).OrderBy(row => row.Name)
             .Select(row => new
             {
                 row.Id, row.ModifiedAt, row.IsActive,
                 SupportsLanguage = row.Name == languages && row.IsActive && matchingLanguages.Any(value =>
+                    value.DefinitionId == row.Id),
+                SupportsDefault = row.Name == languages && row.IsActive && matchingDefault.Any(value =>
                     value.DefinitionId == row.Id)
             }).ToListAsync(ct);
         if (!versions.Any(row => row.SupportsLanguage))
@@ -93,7 +97,7 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         var version = string.Join(':', versions.Select(row => $"{row.Id}.{row.ModifiedAt?.Ticks}.{row.IsActive}"));
         var cacheKey = $"pack:{Settings.LanguagesCodebook}:{Settings.LanguagePacksCodebook}:{language}:{DefaultLanguage}:{version}";
         if (cache.Values.TryGetValue(cacheKey, out RuntimeResourcePack? existing)) return existing!;
-        var fallback = await Supported(DefaultLanguage, ct) ? DefaultLanguage : language;
+        var fallback = versions.Any(row => row.SupportsDefault) ? defaultLanguage : language;
         var rows = await db.CodeLists.AsNoTracking()
             .Where(row => row.Definition!.Name == packs && row.Definition.IsActive &&
                 row.Localization != null && row.Localization.ResourceKey != null &&

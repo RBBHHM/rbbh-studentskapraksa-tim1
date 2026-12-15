@@ -260,6 +260,43 @@ public sealed class LegalImportValidationTests
         bank.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task ImportReusesSuccessfulGccWithinWorkbookButNotAcrossImports()
+    {
+        using var db = InMemoryContextFactory.Create();
+        var bank = new Mock<IBankReferenceSource>(MockBehavior.Strict);
+        bank.SetupGet(source => source.IsConfigured).Returns(true);
+        bank.Setup(source => source.Group("000409", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BankGroup("000409", "Fixture GCC"));
+        var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance, bank: bank.Object);
+
+        async Task Import(string firstFba, string secondFba)
+        {
+            using var workbook = new XLWorkbook(new MemoryStream(LegalEntityService.CreateImportTemplate(
+                new Dictionary<string, IReadOnlyList<string>>())));
+            var sheet = workbook.Worksheet(1);
+            for (var row = 0; row < 2; row++)
+            {
+                string[] values = [$"Fixture {row}", "Nerezident", "", row == 0 ? firstFba : secondFba,
+                    "", "000409", "Ne", "VL", "Da", "01.01.2026", ""];
+                for (var column = 0; column < values.Length; column++)
+                    sheet.Cell(row + 3, column + 1).Value = values[column];
+            }
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream); stream.Position = 0;
+            var result = await service.ImportFromExcelAsync(stream, "fixture");
+            Assert.Equal(2, result.Imported);
+            Assert.Equal(0, result.Failed);
+        }
+
+        await Import("101", "102");
+        bank.Verify(source => source.Group("000409", It.IsAny<CancellationToken>()), Times.Once);
+        await Import("103", "104");
+        bank.Verify(source => source.Group("000409", It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.Equal(4, db.LegalEntities.Count());
+        Assert.All(db.LegalEntities, entity => Assert.Equal("000409", entity.GccNumber));
+    }
+
     private static CreateLegalEntityDTO Valid() => new()
     {
         Name = "Kompanija Ž", IsResident = false, FbaId = "123", Matbroj = "456",

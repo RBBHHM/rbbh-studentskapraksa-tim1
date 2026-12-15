@@ -126,5 +126,22 @@ public sealed class BankReferenceSqlTests : IAsyncLifetime
         Assert.Equal(2, groups.Items.Count);
     }
 
+    [SqlServerFact]
+    public async Task LegalImportLookupIncludesInactiveMatchesAndExcludesUnrelatedRecords()
+    {
+        var historical = new RBBH.ConnectedParties.DL.Entities.LegalEntity.LegalEntity
+        { Name = "Historical fixture", FbaId = "000001", IsResident = false, IsActive = false, BasisOfConnection = "VL", CreatedBy = "fixture" };
+        var unrelated = new RBBH.ConnectedParties.DL.Entities.LegalEntity.LegalEntity
+        { Name = "Unrelated fixture", FbaId = "000002", IsResident = false, IsActive = true, BasisOfConnection = "VL", CreatedBy = "fixture" };
+        _db.LegalEntities.AddRange(historical, unrelated);
+        await _db.SaveChangesAsync();
+        var source = _db.LegalEntities.IgnoreQueryFilters().AsNoTracking();
+        var matches = await LegalEntityService.ImportIdentifierLookup(source, [], ["000001"]).ToListAsync();
+        Assert.Equal(historical.Id, Assert.Single(matches).Id);
+        Assert.False(matches[0].IsActive);
+        Assert.Empty(await LegalEntityService.ImportIdentifierLookup(source, [], []).ToListAsync());
+        Assert.Equal(2, await LegalEntityService.ImportIdentifierLookup(source, [], ["non-ascii-ž"]).CountAsync());
+    }
+
     public async Task DisposeAsync() { if (_db is not null) { await _db.Database.EnsureDeletedAsync(); await _db.DisposeAsync(); } }
 }

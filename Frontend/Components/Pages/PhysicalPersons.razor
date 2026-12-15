@@ -116,8 +116,8 @@ else
             @if (_familyPickerOpen)
             {
                 <ul id="family-options" class="app-typeahead__list" role="listbox" aria-label="@T["family.person"]">
-                    @{ var choices = FamilyChoices.ToArray(); }
-                    @for (var index = 0; index < choices.Length; index++)
+                    @{ var choices = FamilyChoices; }
+                    @for (var index = 0; index < choices.Count; index++)
                     {
                         var person = choices[index];
                         var position = index;
@@ -130,7 +130,7 @@ else
                     }
                     @if (_familySearchError is not null) { <li class="app-typeahead__note" role="presentation">@T[_familySearchError]</li> }
                     else if (_familySearching) { <li class="app-typeahead__note" role="presentation">@T["state.loading"]</li> }
-                    else if (choices.Length == 0) { <li class="app-typeahead__note" role="presentation">@T["state.no-match"]</li> }
+                    else if (choices.Count == 0) { <li class="app-typeahead__note" role="presentation">@T["state.no-match"]</li> }
                     @if (string.IsNullOrWhiteSpace(_familySearch) ? HasMorePeople : _familyResults.Count < _familyTotal)
                     {
                         <li class="app-typeahead__option" role="presentation" @onmousedown:preventDefault>
@@ -325,18 +325,18 @@ else
 
     private async Task FamilyKeyAsync(KeyboardEventArgs args)
     {
-        var choices = FamilyChoices.ToArray();
+        var choices = FamilyChoices;
         switch (args.Key)
         {
             case "ArrowDown":
                 _familyPickerOpen = true;
-                if (choices.Length > 0) _familyActive = (_familyActive + 1) % choices.Length;
+                if (choices.Count > 0) _familyActive = (_familyActive + 1) % choices.Count;
                 break;
             case "ArrowUp":
-                if (choices.Length > 0) _familyActive = _familyActive <= 0 ? choices.Length - 1 : _familyActive - 1;
+                if (choices.Count > 0) _familyActive = _familyActive <= 0 ? choices.Count - 1 : _familyActive - 1;
                 break;
             case "Enter":
-                if (_familyPickerOpen && _familyActive >= 0 && _familyActive < choices.Length)
+                if (_familyPickerOpen && _familyActive >= 0 && _familyActive < choices.Count)
                     await SelectFamilyAsync(choices[_familyActive]);
                 break;
             case "Escape":
@@ -357,11 +357,18 @@ else
     }
     private RelatedPerson? _familySelection;
 
-    private IEnumerable<RelatedPerson> FamilyChoices =>
-        (string.IsNullOrWhiteSpace(_familySearch) ? _people : _familyResults)
-            .Concat(_familySelection is { } selected && selected.Id == _treePerson
-                ? new[] { selected } : Array.Empty<RelatedPerson>())
-            .DistinctBy(person => person.Id);
+    private IReadOnlyList<RelatedPerson> FamilyChoices
+    {
+        get
+        {
+            // Both paged sources are already deduplicated. Avoid rebuilding a hash
+            // set and array on every render/keyboard event.
+            var choices = string.IsNullOrWhiteSpace(_familySearch) ? _people : _familyResults;
+            return _familySelection is { } selected && selected.Id == _treePerson &&
+                !choices.Any(person => person.Id == selected.Id)
+                ? [.. choices, selected] : choices;
+        }
+    }
 
     private Task SearchFamilyAsync()
     {
@@ -405,7 +412,11 @@ else
     private async Task IncludeSelectedPersonAsync(long id)
     {
         if (_people.Any(person => person.Id == id)) return;
-        try { _people = [.. _people, await Api.GetAsync(id, _token)]; }
+        try
+        {
+            var person = await Api.GetAsync(id, _token);
+            if (!_people.Any(item => item.Id == id)) _people = [.. _people, person];
+        }
         catch (RegistryApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound) { }
     }
 

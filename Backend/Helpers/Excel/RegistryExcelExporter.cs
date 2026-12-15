@@ -47,10 +47,16 @@ public static class RegistryExcelExporter
             sheet.Cell(headerRow, column + 1).Value = headers[column];
 
         var rowNumber = headerRow + 1;
+        var dateColumns = new bool[headers.Count];
         foreach (var row in rows)
         {
             for (var column = 0; column < headers.Count; column++)
-                SetValue(sheet.Cell(rowNumber, column + 1), column < row.Count ? row[column] : null);
+            {
+                var value = column < row.Count ? row[column] : null;
+                var cell = sheet.Cell(rowNumber, column + 1);
+                SetValue(cell, value);
+                dateColumns[column] |= cell.DataType == XLDataType.DateTime;
+            }
             rowNumber++;
         }
 
@@ -66,8 +72,7 @@ public static class RegistryExcelExporter
         for (var index = 0; index < headers.Count; index++)
         {
             var column = sheet.Column(index + 1);
-            var dateColumn = column.CellsUsed().Any(cell => cell.DataType == XLDataType.DateTime);
-            var minimum = dateColumn ? 25 : 18;
+            var minimum = dateColumns[index] ? 25 : 18;
             column.Width = Math.Clamp(Math.Max(column.Width, headers[index].Length + 5), minimum, 54);
         }
 

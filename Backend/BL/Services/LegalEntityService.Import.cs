@@ -154,14 +154,17 @@ public partial class LegalEntityService
         if (candidates.Count == 0) return result;
 
         var choices = await Helpers.CodebookChoices.Load(_context, _actor?.HttpContext?.RequestAborted ?? default, "OSNOV_POVEZANOSTI");
-        // Stream just the identifiers in one SQL query instead of materializing
-        // two complete lists with two round-trips. Keep inactive rows included
-        // so historical identifiers cannot be silently reused.
+        // Only relevant identifiers are needed on SQL Server. Keep inactive rows and
+        // the exact existing .NET duplicate comparer; SQL is a candidate prefilter.
         var usedTaxNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var usedFbaIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var cancellation = _actor?.HttpContext?.RequestAborted ?? default;
-        await foreach (var item in _context.LegalEntities.IgnoreQueryFilters().AsNoTracking()
-            .Where(entity => entity.TaxNumber != null || entity.FbaId != null)
+        var source = _context.LegalEntities.IgnoreQueryFilters().AsNoTracking();
+        if (_context.Database.IsSqlServer())
+            source = ImportIdentifierLookup(source,
+                candidates.Where(item => item.Dto.IsResident).Select(item => item.Dto.TaxNumber!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                candidates.Where(item => !item.Dto.IsResident).Select(item => item.Dto.FbaId!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+        await foreach (var item in source.Where(entity => entity.TaxNumber != null || entity.FbaId != null)
             .Select(entity => new { entity.TaxNumber, entity.FbaId })
             .AsAsyncEnumerable().WithCancellation(cancellation))
         {
@@ -169,6 +172,9 @@ public partial class LegalEntityService
             if (!string.IsNullOrEmpty(item.FbaId)) usedFbaIds.Add(item.FbaId);
         }
 
+        // A successful, validated GCC lookup is reusable only within this import.
+        // Never cache failed lookups, or customer-specific validation results.
+        var gccByNumber = new Dictionary<string, BankGroup>(StringComparer.Ordinal);
         foreach (var (row, dto) in candidates)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -184,7 +190,16 @@ public partial class LegalEntityService
             if (issues.Reject()) continue;
 
             BankGroup? gcc = null;
-            try { gcc = await ResolveGcc(dto.GccNumber); }
+            try
+            {
+                if (dto.GccNumber is not null && gccByNumber.TryGetValue(dto.GccNumber, out var cached))
+                    gcc = cached;
+                else
+                {
+                    gcc = await ResolveGcc(dto.GccNumber);
+                    if (gcc is not null) gccByNumber.Add(gcc.Number, gcc);
+                }
+            }
             catch (BusinessRuleException exception) when (exception.Status < 500)
             {
                 issues.Add("gccNumber", exception.Message, exception.Code);
@@ -245,5 +260,24 @@ public partial class LegalEntityService
         : value.Equals("DA", StringComparison.OrdinalIgnoreCase) || value.Equals("YES", StringComparison.OrdinalIgnoreCase) ? true
         : value.Equals("NE", StringComparison.OrdinalIgnoreCase) || value.Equals("NO", StringComparison.OrdinalIgnoreCase) ? false
         : throw new ValidationException("isLargeExposure", BackendMessages.Message("validation.registry.exposure.import"));
+
+
+    internal static IQueryable<LegalEntity> ImportIdentifierLookup(IQueryable<LegalEntity> source, string[] taxNumbers, string[] fbaIds)
+    {
+        if (taxNumbers.Length == 0 && fbaIds.Length == 0) return source.Where(_ => false);
+        // Nonstandard legacy identifiers retain the original full lookup. For ASCII
+        // candidates include unusual stored values too, then compare exactly in .NET.
+        if (taxNumbers.Concat(fbaIds).Any(value => value.Any(ch => !char.IsAsciiLetterOrDigit(ch))))
+            return source;
+
+        const string insensitive = "Latin1_General_100_CI_AS";
+        const string binary = "Latin1_General_100_BIN2";
+        const string unusual = "%[^0-9A-Za-z]%";
+        return source.Where(entity =>
+            (entity.TaxNumber != null && (taxNumbers.Contains(EF.Functions.Collate(entity.TaxNumber, insensitive)) ||
+                EF.Functions.Like(EF.Functions.Collate(entity.TaxNumber, binary), unusual))) ||
+            (entity.FbaId != null && (fbaIds.Contains(EF.Functions.Collate(entity.FbaId, insensitive)) ||
+                EF.Functions.Like(EF.Functions.Collate(entity.FbaId, binary), unusual))));
+    }
 
 }
