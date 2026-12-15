@@ -22,8 +22,10 @@ internal static class FixtureLanguageBooks
         var rows = JsonSerializer.Deserialize<SeedRow[]>(stream)!
             .Concat(JsonSerializer.Deserialize<SeedRow[]>(completion)!).ToArray();
         var keys = rows.Where(row => row.l == "BS").Select(row => row.k).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return rows.Concat(BackendMessages.All.Where(item => !keys.Contains(item.Key))
-            .Select(item => new SeedRow("BS", item.Key, item.Value))).ToArray();
+        var missing = BackendMessages.All.Keys.Where(key => !keys.Contains(key)).ToArray();
+        if (missing.Length != 0)
+            throw new InvalidOperationException("Database language seed is incomplete: " + string.Join(", ", missing));
+        return rows;
     }
 
     internal static async Task SeedAsync(ConnectedPartiesDbContext db)

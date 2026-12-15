@@ -97,7 +97,8 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         var rows = await db.CodeLists.AsNoTracking()
             .Where(row => row.Definition!.Name == packs && row.Definition.IsActive &&
                 row.Localization != null && row.Localization.ResourceKey != null &&
-                (row.Localization.LanguageCode == language || row.Localization.LanguageCode == fallback))
+                row.Localization.LanguageCode != null &&
+                (row.Localization.LanguageCode.ToUpper() == language || row.Localization.LanguageCode.ToUpper() == fallback))
             .Select(row => new
             {
                 row.Localization!.LanguageCode,
@@ -105,9 +106,9 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
                     row.Localization.ResourceHelper, row.Localization.ResourcePlaceholder, row.Localization.ContextInfo)
             }).Take(10_001).ToListAsync(ct);
         if (rows.Count > 10_000) throw new BusinessRuleException(503, "localization.catalog_limit");
-        var defaults = rows.Where(row => row.LanguageCode == fallback)
+        var defaults = rows.Where(row => string.Equals(row.LanguageCode, fallback, StringComparison.OrdinalIgnoreCase))
             .ToDictionary(row => row.Resource.ResourceKey, row => row.Resource, StringComparer.OrdinalIgnoreCase);
-        var requested = rows.Where(row => row.LanguageCode == language)
+        var requested = rows.Where(row => string.Equals(row.LanguageCode, language, StringComparison.OrdinalIgnoreCase))
             .ToDictionary(row => row.Resource.ResourceKey, row => row.Resource, StringComparer.OrdinalIgnoreCase);
         var keys = defaults.Keys.Concat(requested.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
         var items = keys.Select(key =>
@@ -165,7 +166,7 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
             ?? throw new BusinessRuleException(503, "localization.setup_required");
         var normalized = key.ToUpperInvariant();
         var row = await db.CodeLists.IgnoreQueryFilters().SingleOrDefaultAsync(row => row.Definition!.Name == Settings.LanguagePacksCodebook &&
-            row.Localization != null && row.Localization.LanguageCode == language && row.Localization.ResourceKey != null && row.Localization.ResourceKey.ToUpper() == normalized, ct);
+            row.Localization != null && row.Localization.LanguageCode != null && row.Localization.LanguageCode.ToUpper() == language && row.Localization.ResourceKey != null && row.Localization.ResourceKey.ToUpper() == normalized, ct);
         if (row is null && !Regex.IsMatch(key, "^[a-z][a-z0-9]*(?:[.-][a-z][a-z0-9]*)+$", RegexOptions.CultureInvariant))
             throw new BusinessRuleException(400, "localization.invalid_key");
         if (row is not null && definition.IsSystemRequired && !input.IsActive)

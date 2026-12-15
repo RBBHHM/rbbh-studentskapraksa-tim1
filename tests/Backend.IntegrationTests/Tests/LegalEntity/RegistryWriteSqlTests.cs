@@ -24,7 +24,7 @@ public sealed class RegistryWriteSqlTests : AuthenticatedApiFixture
     }
     private async Task<long> Create(bool legal)
     {
-        var response = await Client.PostAsJsonAsync(legal ? "/api/legal-entities" : "/api/related-persons", legal ? RegistryVerificationHttpTests.Legal() : RegistryVerificationHttpTests.Physical());
+        var response = await Client.PostAsJsonAsync(legal ? "/api/legal-entities" : "/api/related-persons", legal ? RegistryVerificationHttpTests.Legal(currentCodebook: true) : RegistryVerificationHttpTests.Physical(currentCodebook: true));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode); return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
     }
     [SqlServerFact]
@@ -32,15 +32,15 @@ public sealed class RegistryWriteSqlTests : AuthenticatedApiFixture
     {
         await RejectAudit("INSERT");
         foreach (var legal in new[] { true, false })
-            Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PostAsJsonAsync(legal ? "/api/legal-entities" : "/api/related-persons", legal ? RegistryVerificationHttpTests.Legal() : RegistryVerificationHttpTests.Physical())).StatusCode);
+            Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PostAsJsonAsync(legal ? "/api/legal-entities" : "/api/related-persons", legal ? RegistryVerificationHttpTests.Legal(currentCodebook: true) : RegistryVerificationHttpTests.Physical(currentCodebook: true))).StatusCode);
         await InDatabase(async db => { Assert.Empty(db.LegalEntities); Assert.Empty(db.RelatedPersons); Assert.Empty(await db.AuditLogs.ToListAsync()); });
     }
     [SqlServerFact]
     public async Task FailedUpdateAuditRetainsOriginalDataAndMetadata()
     {
         var legalId = await Create(true); var physicalId = await Create(false); await RejectAudit("UPDATE");
-        Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PutAsJsonAsync($"/api/legal-entities/{legalId}", RegistryVerificationHttpTests.Legal())).StatusCode);
-        Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PutAsJsonAsync($"/api/related-persons/{physicalId}", RegistryVerificationHttpTests.Physical())).StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PutAsJsonAsync($"/api/legal-entities/{legalId}", RegistryVerificationHttpTests.Legal(currentCodebook: true))).StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PutAsJsonAsync($"/api/related-persons/{physicalId}", RegistryVerificationHttpTests.Physical(currentCodebook: true))).StatusCode);
         await InDatabase(async db => { Assert.Null((await db.LegalEntities.SingleAsync()).ModifiedAt); Assert.Null((await db.RelatedPersons.SingleAsync()).ModifiedAt); Assert.Equal(2, await db.AuditLogs.CountAsync()); });
     }
     [SqlServerFact]
@@ -109,7 +109,7 @@ public sealed class RegistryWriteSqlTests : AuthenticatedApiFixture
     [SqlServerFact]
     public async Task ConcurrentDuplicateLegalCreationCommitsOneRecordAndOneAudit()
     {
-        var responses = await Task.WhenAll(Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal()), Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal()));
+        var responses = await Task.WhenAll(Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal(currentCodebook: true)), Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal(currentCodebook: true)));
         Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
         Assert.All(responses.Where(response => response.StatusCode != HttpStatusCode.Created), response => Assert.Contains(response.StatusCode, new[] { HttpStatusCode.BadRequest, HttpStatusCode.Conflict }));
         await InDatabase(async db => { Assert.Single(db.LegalEntities); Assert.Single(db.AuditLogs); });

@@ -98,8 +98,12 @@ public sealed class RegistryAdditiveMigrationSqlTests
 
             var lookupMatches = await RelatedPersonService.ImportLookupQuery(
                 compatible.RelatedPersons.AsNoTracking(), ["2:0000000001"]).ToListAsync();
-            Assert.Equal(2, lookupMatches.Count);
-            Assert.Contains(lookupMatches, p => !p.IsActive);
+            Assert.Single(lookupMatches);
+            Assert.All(lookupMatches, p => Assert.True(p.IsActive));
+            var historicalMatches = await RelatedPersonService.ImportLookupQuery(
+                compatible.RelatedPersons.IgnoreQueryFilters().AsNoTracking(), ["2:0000000001"]).ToListAsync();
+            Assert.Equal(2, historicalMatches.Count);
+            Assert.Contains(historicalMatches, p => !p.IsActive);
             var physical = await compatible.RelatedPersons.SingleAsync(p => p.Id == root.Id);
             physical.LastName = "Changed";
             physical.ModifiedAt = now.AddDays(1);
@@ -111,7 +115,7 @@ public sealed class RegistryAdditiveMigrationSqlTests
             await compatible.SaveChangesAsync();
             var filtered = await RelatedPersonService.ImportLookupQuery(
                 compatible.RelatedPersons.AsNoTracking(), ["2:0000000001"]).ToListAsync();
-            Assert.Equal(2, filtered.Count);
+            Assert.Single(filtered);
             Assert.DoesNotContain(filtered, p => p.Id == newPerson.Id);
             var newMap = await target.Set<RegistryMigrationMap>().AsNoTracking().SingleAsync(m =>
                 m.SourceTable == "RELATED_PERSONS" && m.SourceId == newPerson.Id);

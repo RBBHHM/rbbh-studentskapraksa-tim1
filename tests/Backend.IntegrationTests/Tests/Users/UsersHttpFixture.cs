@@ -1,4 +1,7 @@
 using RBBH.ConnectedParties.IoC.Extensions.ExceptionHandling;
+using IntegrationTests.Infrastructure;
+using RBBH.ConnectedParties.IoC.Extensions.Controllers;
+using RBBH.ConnectedParties.Localization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -56,6 +59,11 @@ public abstract class UsersHttpFixture : IAsyncLifetime
         if (EnableUnconfiguredIdentityLookup) builder.Configuration["KeycloakSettings:AdminClientSecret"] = "";
         builder.Services.AddExceptionHandlingExtension(builder.Environment);
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddControllersExtension();
+        builder.Services.AddOptions<RuntimeLocalizationOptions>();
+        builder.Services.AddSingleton<RuntimeLocalizationCache>();
+        builder.Services.AddScoped<RuntimeLocalizationCatalog>();
+        builder.Services.AddScoped<BackendLocalizationFilter>();
         builder.Services.AddControllers().AddApplicationPart(typeof(UsersController).Assembly);
         builder.Services.AddDbContext<ConnectedPartiesDbContext>(ConfigureDatabase);
         builder.Services.AddAuthentication("UsersFixture")
@@ -87,6 +95,7 @@ public abstract class UsersHttpFixture : IAsyncLifetime
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
         await PrepareDatabaseAsync(db);
+        await FixtureLanguageBooks.SeedAsync(db);
         await DevelopmentDataSeeder.EnsureApplicationRolesAsync(db);
         var admin = await db.Roles.SingleAsync(role => role.Name == ApplicationAccessRoles.Administrator);
         db.AppUsers.Add(new AppUser

@@ -102,6 +102,11 @@ namespace RBBH.ConnectedParties.Exceptions
                     }
                     var title = catalog.Text(titleKey, pack);
                     if (title != titleKey) problem.Title = title;
+                    if (exception is ValidationException { Field: { Length: > 0 } validationField })
+                        problem.Extensions["errors"] = new Dictionary<string, string[]>
+                        {
+                            [validationField] = [catalog.Text(detailKey, pack)]
+                        };
                 }
                 catch (Exception localizationFailure) when (localizationFailure is not OperationCanceledException)
                 {

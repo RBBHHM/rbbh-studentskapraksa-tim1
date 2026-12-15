@@ -25,7 +25,7 @@ public sealed class RegistryWorkbookSqlRoundtripTests : AuthenticatedApiFixture
     private async Task Roundtrip(bool legal)
     {
         var route = legal ? "/api/legal-entities" : "/api/related-persons";
-        var payload = legal ? RegistryVerificationHttpTests.Legal() : RegistryVerificationHttpTests.Physical();
+        var payload = legal ? RegistryVerificationHttpTests.Legal(currentCodebook: true) : RegistryVerificationHttpTests.Physical(currentCodebook: true);
         var response = await Client.PostAsJsonAsync(route, payload);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
@@ -34,7 +34,7 @@ public sealed class RegistryWorkbookSqlRoundtripTests : AuthenticatedApiFixture
         using (var workbook = new ClosedXML.Excel.XLWorkbook(stream))
         {
             var worksheet = workbook.Worksheet(1);
-            Assert.Equal(legal ? 19 : 26, worksheet.LastColumnUsed()!.ColumnNumber());
+            Assert.Equal(legal ? 20 : 29, worksheet.LastColumnUsed()!.ColumnNumber());
             Assert.Equal(2, worksheet.LastRowUsed()!.RowNumber());
         }
 

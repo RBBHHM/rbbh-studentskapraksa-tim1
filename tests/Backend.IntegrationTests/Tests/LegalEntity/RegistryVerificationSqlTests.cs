@@ -23,7 +23,7 @@ public sealed class RegistryVerificationSqlTests : AuthenticatedApiFixture
 
     private async Task<long> CreateLegal()
     {
-        var response = await Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal());
+        var response = await Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal(currentCodebook: true));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
     }

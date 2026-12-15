@@ -11,17 +11,17 @@ public class RegistryVerificationHttpTests : AuthenticatedApiFixture
 {
     protected override IReadOnlyList<string> ExtraFixtureRoles => ["FL", "PL"];
 
-    internal static object Legal(string status = "Draft") => new
+    internal static object Legal(string status = "Draft", bool currentCodebook = false) => new
     {
-        name = "Fixture company", isResident = false, fbaId = "12345", basisOfConnection = "VL",
+        name = "Fixture company", isResident = false, fbaId = "12345", basisOfConnection = currentCodebook ? "ZOB-2-V-5" : "VL",
         connectionDescription = "Fixture relationship", connectedWithBank = true, dateFrom = "2026-01-01", status,
         creatorSubject = "forged-creator"
     };
 
-    internal static object Physical() => new
+    internal static object Physical(bool currentCodebook = false) => new
     {
         firstName = "Fixture", lastName = "Person", residency = 1, jmbg = "2801984175000",
-        relationBasis = "VL", specialRelationBasis = "GOV",
+        relationBasis = currentCodebook ? "ZOB-2-V-5" : "VL", specialRelationBasis = currentCodebook ? "UPRAVA" : "GOV",
         isIdentifiedStaff = true, dateFrom = "2026-01-01", dateTo = "2027-12-31", creatorSubject = "forged-creator"
     };
 

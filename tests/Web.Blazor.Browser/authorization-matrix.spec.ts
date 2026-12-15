@@ -14,7 +14,7 @@ test("actual protected controller matrix rejects cross-module and forged-provide
     if (role === "admin" || role === owner) expect([400, 404], `${role}/${area} reaches real validation`).toContain(result[area]);
     else expect(result[area], `${role}/${area} is forbidden`).toBe(403);
   }
-  expect(result.reportRead).toBe(200); expect(result.periodRead).toBe(200); expect(result.codesRead).toBe(200);
+  expect(result.reportRead).toBe(200); expect(result.periodRead).toBe(200); expect(result.codesRead).toBe(role === "admin" ? 200 : 403);
   expect(result.usersRead).toBe(role === "admin" ? 200 : 403); expect(result.auditRead).toBe(role === "admin" ? 200 : 403);
   const afterCounts = await (await request.get("/__fixtures/counts", { headers })).json(); expect(afterCounts.persons).toBe(beforeCounts.persons); expect(afterCounts.audit).toBe(beforeCounts.audit);
   expect(await (await request.get("/__fixtures/users-state", { headers })).json()).toEqual(beforeUsers);

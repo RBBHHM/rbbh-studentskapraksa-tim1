@@ -102,9 +102,11 @@ public sealed class LocalizationHttpTests : LocalizationFixture
         {
             var definition = await db.CodeListDefinitions.SingleAsync(row => row.Name == "LANGUAGE_PACKS");
             db.CodeLists.Add(new() { Kategorija = definition.Name, Kod = "LEGACY", Naziv = "LegacyKey",
-                Localization = new() { LanguageCode = "BS", ResourceKey = "LegacyKey", ResourceLabel = "Before" }, KreiraoKorisnik = "fixture" });
+                Localization = new() { LanguageCode = "bs", ResourceKey = "LegacyKey", ResourceLabel = "Before" }, KreiraoKorisnik = "fixture" });
             await db.SaveChangesAsync();
         });
+        Assert.Equal("Before", (await Pack("BS")).GetProperty("items")[0].GetProperty("label").GetString());
+        Assert.Equal("Before", (await Pack("DE")).GetProperty("items")[0].GetProperty("label").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await Client.PutAsJsonAsync("/api/localization/resources/BS/legacykey", new { label = "After" })).StatusCode);
         Assert.Equal("After", (await Pack("BS")).GetProperty("items")[0].GetProperty("label").GetString());
         await InDatabase(async db =>

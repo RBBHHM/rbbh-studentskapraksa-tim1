@@ -1,3 +1,6 @@
+using IntegrationTests.Infrastructure;
+using RBBH.ConnectedParties.IoC.Extensions.Controllers;
+using RBBH.ConnectedParties.Localization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -40,6 +43,11 @@ public sealed class UnlockResponseHttpTests : IAsyncLifetime
             ApplicationName = typeof(PeriodLockController).Assembly.FullName
         });
         builder.WebHost.UseTestServer(); builder.Logging.ClearProviders();
+        builder.Services.AddControllersExtension();
+        builder.Services.AddOptions<RuntimeLocalizationOptions>();
+        builder.Services.AddSingleton<RuntimeLocalizationCache>();
+        builder.Services.AddScoped<RuntimeLocalizationCatalog>();
+        builder.Services.AddScoped<BackendLocalizationFilter>();
         builder.Services.AddControllers().AddApplicationPart(typeof(PeriodLockController).Assembly);
         var database = "unlock-response-storage-discovery-" + Guid.NewGuid();
         builder.Services.AddDbContext<ConnectedPartiesDbContext>(options => options.UseInMemoryDatabase(database));
@@ -62,6 +70,7 @@ public sealed class UnlockResponseHttpTests : IAsyncLifetime
         await _app.StartAsync(); _client = _app.GetTestClient();
         await using var scope = _app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
+        await FixtureLanguageBooks.SeedAsync(db);
         await DevelopmentDataSeeder.EnsureApplicationRolesAsync(db);
         var user = new AppUser { Email = "period-fixture@example.test", Username = "period-fixture", KeycloakSubjectConfirmed = true, KeycloakId = "period-fixture-subject" };
         db.AppUsers.Add(user);
