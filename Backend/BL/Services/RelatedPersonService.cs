@@ -862,7 +862,13 @@ public class RelatedPersonService(
         if (candidates.Count == 0) return result;
 
         var choices = await Helpers.CodebookChoices.Load(_dbContext, actor?.HttpContext?.RequestAborted ?? default, "OSNOV_POVEZANOSTI", "OSNOV_POSEBNOG_ODNOSA");
-        var existing = await _dbContext.RelatedPersons.AsNoTracking().Select(person => new { person.Id, person.JMBG, person.PassportNumber, person.FBAId, person.IsActive }).ToListAsync(actor?.HttpContext?.RequestAborted ?? default);
+        var lookupKeys = candidates.Values.SelectMany(item =>
+            WorkbookRelationships.Keys(item.Dto.JMBG, item.Dto.PassportNumber, item.Dto.FBAId).Concat(item.Links))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var lookup = _dbContext.RelatedPersons.AsNoTracking();
+        if (_dbContext.Database.IsSqlServer())
+            lookup = ImportLookupQuery(lookup, lookupKeys);
+        var existing = await lookup.Select(person => new { person.Id, person.JMBG, person.PassportNumber, person.FBAId, person.IsActive }).ToListAsync(actor?.HttpContext?.RequestAborted ?? default);
         var usedJmbgs = existing.Where(person => person.JMBG != null).Select(person => person.JMBG!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var usedPassports = existing.Where(person => person.PassportNumber != null).Select(person => person.PassportNumber!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var usedFbaIds = existing.Where(person => person.FBAId != null).Select(person => person.FBAId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -964,6 +970,28 @@ public class RelatedPersonService(
             BackendMessages.Message("workbook.column.boolean.invalid", field));
 
     // ─── Privatne pomoćne metode ─────────────────────────────────────────────
+
+    // Keep original duplicate and parent resolution in .NET. SQL only eliminates definitely
+    // unrelated rows; unusual legacy identity values remain candidates for exact ordinal checks.
+    internal static IQueryable<RelatedPerson> ImportLookupQuery(IQueryable<RelatedPerson> source, string[] keys)
+    {
+        if (keys.Length == 0) return source.Where(_ => false);
+        if (keys.Any(key => key.Skip(2).Any(character => !char.IsAsciiLetterOrDigit(character))))
+            return source; // Preserve Unicode/punctuation and legacy normalization behavior.
+        var jmbgs = keys.Where(key => key.StartsWith("0:", StringComparison.Ordinal)).Select(key => key[2..]).ToArray();
+        var passports = keys.Where(key => key.StartsWith("1:", StringComparison.Ordinal)).Select(key => key[2..]).ToArray();
+        var fbaIds = keys.Where(key => key.StartsWith("2:", StringComparison.Ordinal)).Select(key => key[2..]).ToArray();
+        const string caseInsensitive = "Latin1_General_100_CI_AS";
+        const string binary = "Latin1_General_100_BIN2";
+        const string unusual = "%[^0-9A-Za-z]%";
+        return source.Where(person =>
+            (person.JMBG != null && (jmbgs.Contains(EF.Functions.Collate(person.JMBG, caseInsensitive)) ||
+                EF.Functions.Like(EF.Functions.Collate(person.JMBG, binary), unusual))) ||
+            (person.PassportNumber != null && (passports.Contains(EF.Functions.Collate(person.PassportNumber, caseInsensitive)) ||
+                EF.Functions.Like(EF.Functions.Collate(person.PassportNumber, binary), unusual))) ||
+            (person.FBAId != null && (fbaIds.Contains(EF.Functions.Collate(person.FBAId, caseInsensitive)) ||
+                EF.Functions.Like(EF.Functions.Collate(person.FBAId, binary), unusual))));
+    }
 
     private async Task<bool> RelatedPersonExists(long relatedPersonId)
     {

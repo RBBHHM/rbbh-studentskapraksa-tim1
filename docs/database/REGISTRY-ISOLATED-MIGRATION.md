@@ -4,8 +4,7 @@ The rehearsed payload is embedded in the backend and exposed as an EF migration
 for RegistryMigrationContext only. The main ConnectedPartiesDbContext and its
 snapshot are unchanged. The migration has its own dbo.__RegistryMigrationHistory
 and cannot be rolled back via destructive EF Down. Never run this on an active
-registry: the old services still write legacy tables. The context is not registered
-in application DI. The explicit design-time connection variable is
+registry: the old services still write legacy tables. The migration context is not used to apply migrations at application startup. The explicit design-time connection variable is
 REGISTRY_MIGRATION_CONNECTION_STRING. This migration is not approved for production
 deployment until the service cutover and regression suite are complete.
 
@@ -14,8 +13,7 @@ nested families, inactive historical duplicates, legal link mapping, stable IDs,
 and actual sequence allocation. The model snapshot test checks for pending
 changes independently of SQL connectivity. Both must pass before cutover.
 
-The application still uses legacy storage; import/export, reports, HR, frontend
-and all other legacy write/read paths have not been switched. No cleanup of legacy
+The default application configuration still uses legacy storage; the optional compatibility mode routes existing registry entities to normalized views. Full import/export, reports, HR and browser parity must still be verified before deployment. No cleanup of legacy
 tables, data, codebooks or columns is included. Do not treat this commit as final
 approval or as evidence that the new EF migration has been executed.
 
@@ -37,3 +35,18 @@ and activation require successful SQL CRUD, report and API/browser regression
 results.
 
 The CI SQL Server collation is explicitly Latin1_General_100_CI_AS to match the existing localization migration comparison assumptions; this does not alter existing codebooks or production database collation. Verify other target collations separately.
+
+## Write optimization and readiness (third isolated migration)
+
+The new migration only alters the three compatibility write triggers. Physical and family relationship validation still runs on inserts, deletes, parent/root changes, active-state changes and physical special-relation changes. Identity and audit-only edits no longer invoke the recursive whole-graph procedure. Legal links cannot participate in that hierarchy and skip it. Existing transaction locks, FK constraints, source-ID mapping and freeze triggers remain in force. No new index, timeout, or financial calculation change is introduced.
+
+Readiness requires all three tables, both sequences, compatibility views, graph procedure, complete migration history and six enabled triggers. The expanded disposable SQL test exercises CRUD, cycle rejection, legal limit dependencies, rollback and freeze behavior. This is test coverage, not a statement that migration or tests have passed in UAT.
+
+## Remaining rollout gates
+
+1. On a restored SQL Server copy, apply the current main migrations first, stop all legacy writers, run all three isolated registry migrations with the explicitly approved connection, and reconcile fields and relationship IDs.
+2. Enable normalized configuration only after migrations succeed. Run SQL, API and browser regression, including FBA, daily/monthly reports, limits, import/export, permissions and HR.
+3. Compare actual execution plans, logical reads and elapsed time for representative small and large queries and writes against the same data (including unassigned financial balances). No measured production speedup can be claimed until then.
+4. Establish and test rollback/restore-replay before scheduling production cutover. Do not drop old tables or columns; do not merely switch the flag back after normalized writes.
+
+Physical workbook imports now limit SQL result rows to candidate identity/parent identifiers for standard alphanumeric input; the existing ordinal duplicate and parent resolution remain authoritative. Unusual legacy values are retained for exact checks, and Unicode/punctuation input or non-SQL providers retain the original lookup. No import rule is changed.

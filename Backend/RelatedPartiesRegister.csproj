@@ -21,6 +21,7 @@
     <EmbeddedResource Include="Migrations/Resources/CompleteDatabaseLanguagePacks.json" LogicalName="CompleteDatabaseLanguagePacks.json" />
     <EmbeddedResource Include="Migrations/Resources/RegistryAdditive20261215.sql" LogicalName="RegistryAdditive20261215.sql" />
     <EmbeddedResource Include="Migrations/Resources/RegistryCompatibility20261215.sql" LogicalName="RegistryCompatibility20261215.sql" />
+    <EmbeddedResource Include="Migrations/Resources/RegistryWriteOptimization20261215.sql" LogicalName="RegistryWriteOptimization20261215.sql" />
     <Compile Remove="UnitTests\**\*.cs;IntegrationTests\**\*.cs" />
     <Content Remove="UnitTests\**;IntegrationTests\**" />
     <EmbeddedResource Remove="UnitTests\**;IntegrationTests\**" />
