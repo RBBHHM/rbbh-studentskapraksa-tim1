@@ -795,3 +795,7 @@ h1[tabindex="-1"]:focus, h1:focus-visible { outline: none; }
 }
 .codebook-delete-target small { display: block; margin-block-start: .2rem; color: var(--text-secondary); }
 .codebook-delete-reasons ul { padding-inline-start: 1.25rem; margin-block: .45rem .75rem; }
+
+/* Keep data transfer actions visually paired, without competing with the primary create action. */
+.registry-transfer-group { display: inline-flex; align-items: center; gap: .25rem; padding: .1875rem; border: 1px solid var(--border-strong, var(--border-subtle)); border-radius: var(--radii-sm, .25rem); max-width: 100%; }
+.registry-transfer-group > .rbi-button, .registry-transfer-group > .registry-file-button { flex-shrink: 0; }

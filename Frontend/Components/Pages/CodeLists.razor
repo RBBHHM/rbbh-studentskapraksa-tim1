@@ -17,12 +17,12 @@
 
             @if (_canWrite)
             {
-                <RbiButton Disabled="@(_busy || Refreshing)" OnClick="NewDefinition" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Plus" />@T["codes.definition-create"]</RbiButton>
                 @if (_category.Length > 0)
                 {
-                    <RbiButton Disabled="@(_busy || Refreshing || CategoryInactive)" OnClick="DownloadTemplateAsync" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["codes.csv.template"]</RbiButton>
-                    <label class="registry-file-button"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["codes.csv.import"]</span><InputFile @key="_fileKey" id="code-file" aria-label="@T["codes.csv.import"]" accept=".csv,text/csv" OnChange="PreviewAsync" disabled="@(_busy || Refreshing || CategoryInactive)" /></label>
+                    <label class="registry-file-button registry-file-button--secondary"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["codes.csv.import"]</span><InputFile @key="_fileKey" id="code-file" aria-label="@T["codes.csv.import"]" accept=".csv,text/csv" OnChange="PreviewAsync" disabled="@(_busy || Refreshing || CategoryInactive)" /></label>
+                    <RbiButton Disabled="@(_busy || Refreshing || CategoryInactive)" OnClick="DownloadTemplateAsync" Variant="RbiButtonVariant.Ghost"><RbiIcon Name="RbiIconName.FileText" />@T["codes.csv.template"]</RbiButton>
                 }
+                <RbiButton Disabled="@(_busy || Refreshing)" OnClick="NewDefinition" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Plus" />@T["codes.definition-create"]</RbiButton>
                 <RbiButton Disabled="@(_busy || Refreshing || _category.Length == 0 || CategoryInactive)" OnClick="NewValue"><RbiIcon Name="RbiIconName.Plus" />@T["codes.create"]</RbiButton>
             }
         }

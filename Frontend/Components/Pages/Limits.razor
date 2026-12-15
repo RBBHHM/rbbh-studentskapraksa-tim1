@@ -16,12 +16,14 @@
         @if (_authenticated && _canRead && !_loading && _error is null)
         {
 
-            <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync()" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["common.export"]</RbiButton>
+            <div class="registry-transfer-group" role="group" aria-label="@($"{T["common.export"]} / {T["common.import"]}")">
+                <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync()" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["common.export"]</RbiButton>
+                @if (_canCreate) { <label class="registry-file-button registry-file-button--secondary"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["common.import"]</span><InputFile @key="_fileKey" id="limit-import" accept=".xlsx" OnChange="ChooseImport" disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" /></label> }
+            </div>
             @if (_canCreate)
             {
-                <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync(template: true)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["import.download-template"]</RbiButton>
+                <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync(template: true)" Variant="RbiButtonVariant.Ghost"><RbiIcon Name="RbiIconName.FileText" />@T["import.download-template"]</RbiButton>
             }
-            @if (_canCreate) { <label class="registry-file-button registry-file-button--secondary"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["common.import"]</span><InputFile @key="_fileKey" id="limit-import" accept=".xlsx" OnChange="ChooseImport" disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" /></label> }
             @if (_canCreate) { <RbiButton Disabled="@(_busy || _refreshing || _periodLocked)" Loading="@(_openingEditor && _draft is null)" LoadingLabel="@T["state.loading"]" OnClick="() => Edit(null)"><RbiIcon Name="RbiIconName.Plus" />@T["common.new"]</RbiButton> }
         }
     </Actions>
