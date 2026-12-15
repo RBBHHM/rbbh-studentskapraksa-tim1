@@ -131,9 +131,15 @@ BEGIN TRY
         SELECT r.MigrationId AS MISSING_BASELINE_MIGRATION FROM @RequiredMain r WHERE NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory h WHERE h.MigrationId = r.MigrationId);
         THROW 51205, 'Missing prior migration(s); complete baseline before this release.', 1;
     END;
-    IF EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory h WHERE NOT EXISTS (SELECT 1 FROM @RequiredMain r WHERE r.MigrationId=h.MigrationId)
-        AND h.MigrationId NOT IN (N'20260820150000_AddUniqueAppUserEmail', N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks'))
-        THROW 51206, 'Unexpected main migration history; use the matching application release.', 1;
+    DECLARE @UnexpectedMain TABLE(MigrationId nvarchar(150) PRIMARY KEY);
+    INSERT @UnexpectedMain
+    SELECT h.MigrationId FROM dbo.__EFMigrationsHistory h WHERE NOT EXISTS (SELECT 1 FROM @RequiredMain r WHERE r.MigrationId=h.MigrationId)
+        AND h.MigrationId NOT IN (N'20260820150000_AddUniqueAppUserEmail', N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks');
+    IF EXISTS (SELECT 1 FROM @UnexpectedMain)
+    BEGIN
+        SELECT MigrationId AS UNEXPECTED_MAIN_MIGRATION FROM @UnexpectedMain ORDER BY MigrationId;
+        THROW 51206, 'Unexpected main migration history; see Results for exact IDs; use the matching application release.', 1;
+    END;
     -- The old AddUniqueAppUserEmail source has no EF migration metadata/designer.
     -- Its intent is already covered by the registered 20261124101000 migration.
     -- Verify the current schema rather than inventing a history entry or creating a redundant index.
@@ -1287,7 +1293,10 @@ ALTER TABLE dbo.FAMILY_MEMBERS WITH CHECK ADD CONSTRAINT CK_FAMILY_MEMBERS_NoSel
         );
     END;
     IF EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId NOT IN (N'20261215160000_AddRegistrySchema', N'20261215161000_AddRegistryCompatibility', N'20261215163000_OptimizeRegistryWrites'))
-        THROW 51208, 'Unexpected registry migration history; use the matching release.', 1;
+    BEGIN
+        SELECT MigrationId AS UNEXPECTED_REGISTRY_MIGRATION FROM dbo.__RegistryMigrationHistory WHERE MigrationId NOT IN (N'20261215160000_AddRegistrySchema', N'20261215161000_AddRegistryCompatibility', N'20261215163000_OptimizeRegistryWrites') ORDER BY MigrationId;
+        THROW 51208, 'Unexpected registry migration history; see Results for exact IDs; use the matching release.', 1;
+    END;
     IF (EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215161000_AddRegistryCompatibility')
         AND NOT EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215160000_AddRegistrySchema'))
         OR (EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215163000_OptimizeRegistryWrites')
