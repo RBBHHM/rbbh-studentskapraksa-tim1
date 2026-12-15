@@ -42,7 +42,7 @@ public sealed class SubjectLinkSqlServerTests
             var audit = Assert.Single(await fresh.AuditLogs.ToListAsync());
             Assert.Equal("SUBJECT_LINK", audit.Action);
 
-            Assert.Equal("real-fixture-subject", audit.Username); // No display-name claim: opaque subject is the safe fallback.
+            Assert.Equal("fixture", audit.Username); // The linked local application account supplies the audit username.
             Assert.Contains(placeholder, audit.OldValues);
             Assert.Contains("real-fixture-subject", audit.NewValues);
         }

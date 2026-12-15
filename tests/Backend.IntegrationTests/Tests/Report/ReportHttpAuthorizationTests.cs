@@ -121,7 +121,7 @@ public sealed class ReportHttpAuthorizationTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
         var persisted = await db.Reports.AsNoTracking().SingleAsync(report => report.Id == id);
         Assert.Equal(type.ToUpperInvariant(), persisted.ReportType);
-        Assert.Equal(role + "@example.test", persisted.CreatedBy);
+        Assert.Equal(role, persisted.CreatedBy); // Authenticated application username, not the email claim.
         Assert.False(string.IsNullOrWhiteSpace(persisted.DataSnapshot));
         Assert.Equal(2, await db.Reports.CountAsync());
     }

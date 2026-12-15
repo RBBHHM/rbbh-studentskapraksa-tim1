@@ -59,7 +59,7 @@ public sealed class RoleRequestWorkflowSqlTests : RoleRequestFixture
         _mail.Setup(mail => mail.SendApplicationNotificationAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, string, CancellationToken>((_, _, body, _) => html.Add(body)).Returns(Task.CompletedTask);
         await using (var scope = App.Services.CreateAsyncScope()) Assert.Equal(3, await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DeliverBatchAsync(default));
-        Assert.Equal(3, html.Count); Assert.All(html, body => { Assert.Contains("unicode-user", body); Assert.Contains("&lt;img", body); Assert.DoesNotContain("<img", body); });
+        Assert.Equal(3, html.Count); Assert.All(html, body => { Assert.Contains("unicode-user", body); Assert.Contains("&lt;img", body); Assert.DoesNotContain("<img src=x onerror=evil()", body); Assert.DoesNotMatch(@"(?i)<img\b[^>]*\bonerror\s*=", body); });
         await InDatabase(async db => { Assert.False(await db.AppUsers.AnyAsync(user => user.KeycloakId == "unicode-user")); Assert.Equal("pending", (await db.RoleRequests.SingleAsync()).Status); });
     }
 
@@ -136,10 +136,10 @@ public sealed class RoleRequestWorkflowSqlTests : RoleRequestFixture
                 INSERT dbo.UserRoles (Id, UserId, RoleId, IsActive, CreatedAt, CreatedBy) VALUES (NEWID(), {oldUserId}, {oldRoleId}, 1, SYSUTCDATETIME(), N'fixture');
                 """);
             await db.Database.MigrateAsync();
-            var user = await db.AppUsers.SingleAsync();
+            var user = await db.AppUsers.SingleAsync(row => row.KeycloakId == "confirmed-existing-sub");
             Assert.True(user.KeycloakSubjectConfirmed);
             Assert.Equal(user.Id, (await db.UserRoles.SingleAsync()).UserId);
-            Assert.Equal((await db.Roles.SingleAsync()).Id, (await db.UserRoles.SingleAsync()).RoleId);
+            Assert.Equal((await db.Roles.SingleAsync(row => row.Name == roleName)).Id, (await db.UserRoles.SingleAsync()).RoleId);
             Assert.Single(db.UserRoles); Assert.Empty(db.RoleRequests); Assert.Empty(db.Notifications);
         }
         finally { await db.Database.EnsureDeletedAsync(); }

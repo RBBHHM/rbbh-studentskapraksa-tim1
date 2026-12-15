@@ -41,11 +41,11 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
         var fallback = await safe.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Naziv je obavezan.", fallback.GetProperty("errors").GetProperty("name")[0].GetString());
         Client.DefaultRequestHeaders.Remove("Accept-Language"); Client.DefaultRequestHeaders.Add("Accept-Language", "de");
-        var generic = await Client.PostAsJsonAsync("/api/role-catalog", new { name = "valid-role", displayName = "", permissionIds = Array.Empty<long>() });
+        var generic = await Client.PostAsJsonAsync("/api/role-catalog", new { name = "", displayName = "valid-role", permissionIds = Array.Empty<long>() });
         Assert.Equal(HttpStatusCode.BadRequest, generic.StatusCode);
         var german = await generic.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Die eingegebenen Daten sind ungültig.", german.GetProperty("title").GetString());
-        Assert.Contains("erforderlich", german.GetProperty("errors").GetProperty("displayName")[0].GetString());
+        Assert.Contains("erforderlich", german.GetProperty("errors").GetProperty("name")[0].GetString());
         await InDatabase(async db =>
         {
             var legacy = await db.CodeLists.SingleAsync(row => row.Localization!.LanguageCode == "DE" && row.Localization!.ResourceKey == "validation.registry.name.required");
@@ -80,7 +80,7 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
         await Task.WhenAll(languages.Select(async language =>
         {
             using var client = NewClient("creator"); client.DefaultRequestHeaders.Add("Accept-Language", language);
-            var response = await client.PostAsJsonAsync("/api/role-catalog", new { name = "isolated-role", displayName = "", permissionIds = Array.Empty<long>() });
+            var response = await client.PostAsJsonAsync("/api/role-catalog", new { name = "", displayName = "isolated-role", permissionIds = Array.Empty<long>() });
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             var body = await response.Content.ReadFromJsonAsync<JsonElement>();
             var expected = language switch { "EN" => "The submitted data is invalid.", "DE" => "Die eingegebenen Daten sind ungültig.", _ => "Uneseni podaci nisu ispravni." };

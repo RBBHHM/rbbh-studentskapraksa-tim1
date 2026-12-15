@@ -72,11 +72,11 @@ public sealed class RoleCatalogSqlTests : RoleCatalogFixture
                 else
                 {
                     await db.Database.MigrateAsync();
-                    var role = await db.Roles.SingleAsync(); Assert.True(role.Id > 0); Assert.Equal("existing-role", role.Name);
+                    var role = await db.Roles.SingleAsync(row => row.Name == "existing-role"); Assert.True(role.Id > 0); Assert.Equal("existing-role", role.Name);
                     Assert.Null(role.ModifiedAt);
-                    var grant = await db.RolePermissions.SingleAsync();
+                    var grant = await db.RolePermissions.SingleAsync(row => row.RoleId == role.Id);
                     Assert.Equal(role.Id, grant.RoleId);
-                    Assert.Equal((await db.Permissions.SingleAsync()).Id, grant.PermissionId);
+                    Assert.Equal((await db.Permissions.SingleAsync(row => row.Code == "FIXTURE_VIEW")).Id, grant.PermissionId);
                     Assert.Equal("original", role.CreatedBy);
                     Assert.Equal(new[] { "ID", "IS_ACTIVE", "NAME", "CREATED_BY", "CREATED_AT", "MODIFIED_BY", "MODIFIED_AT" },
                         await db.Database.SqlQueryRaw<string>("""

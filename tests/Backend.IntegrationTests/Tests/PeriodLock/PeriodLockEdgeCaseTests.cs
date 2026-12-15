@@ -73,7 +73,7 @@ namespace IntegrationTests.Tests.PeriodLock
             // Assert
             var bad = secondResult.Should().BeOfType<BadRequestObjectResult>().Subject;
             var json = System.Text.Json.JsonSerializer.Serialize(bad.Value);
-            json.Should().Contain("Period je već zaključan");
+            json.Should().Contain("period.already_locked").And.Contain("errors.period.already.locked");
         }
 
         // ─────────────────────────────────────────────────────────────
@@ -98,7 +98,7 @@ namespace IntegrationTests.Tests.PeriodLock
             // Assert
             var bad = secondUnlock.Should().BeOfType<BadRequestObjectResult>().Subject;
             var json = System.Text.Json.JsonSerializer.Serialize(bad.Value);
-            json.Should().Contain("Period nije zaključan");
+            json.Should().Contain("period.not_locked").And.Contain("errors.period.not.locked");
         }
 
         // ─────────────────────────────────────────────────────────────

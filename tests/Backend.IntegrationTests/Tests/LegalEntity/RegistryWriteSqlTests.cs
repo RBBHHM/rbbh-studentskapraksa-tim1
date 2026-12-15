@@ -100,7 +100,7 @@ public sealed class RegistryWriteSqlTests : AuthenticatedApiFixture
     {
         await Create(true);
         using var source = new MemoryStream(await Client.GetByteArrayAsync("/api/legal-entities/export")); using var workbook = new ClosedXML.Excel.XLWorkbook(source);
-        var sheet = workbook.Worksheet(1); sheet.Cell(2, 4).Value = "67890"; sheet.Row(2).CopyTo(sheet.Row(3)); sheet.Cell(3, 4).Value = "67891";
+        var sheet = workbook.Worksheet(1); sheet.Cell(3, 4).Value = "67890"; sheet.Row(3).CopyTo(sheet.Row(4)); sheet.Cell(4, 4).Value = "67891";
         using var stream = new MemoryStream(); workbook.SaveAs(stream); await RejectAudit("IMPORT");
         using var form = new MultipartFormDataContent(); form.Add(new ByteArrayContent(stream.ToArray()), "file", "fixture.xlsx");
         Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PostAsync("/api/legal-entities/import", form)).StatusCode);

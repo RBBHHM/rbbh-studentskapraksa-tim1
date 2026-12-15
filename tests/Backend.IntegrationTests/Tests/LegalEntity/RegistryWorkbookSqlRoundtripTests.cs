@@ -35,7 +35,8 @@ public sealed class RegistryWorkbookSqlRoundtripTests : AuthenticatedApiFixture
         {
             var worksheet = workbook.Worksheet(1);
             Assert.Equal(legal ? 20 : 29, worksheet.LastColumnUsed()!.ColumnNumber());
-            Assert.Equal(2, worksheet.LastRowUsed()!.RowNumber());
+            Assert.Equal(3, worksheet.LastRowUsed()!.RowNumber());
+            Assert.Equal(legal ? "Pravna lica" : "Fizička lica", worksheet.Cell(1, 1).GetString());
         }
 
         var target = new RegistryWorkbookSqlRoundtripTests();

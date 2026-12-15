@@ -28,9 +28,10 @@ public sealed class PeriodAtomicSqlTests : PeriodAtomicFixture
     public async Task UnlockAuditFailureRetainsLockPendingRequestsAndExistingOutbox()
     {
         await Client.PostAsJsonAsync("/api/period-lock/lock", new { year = 2026, month = 10 }); await Request();
+        var before = Array.Empty<long>(); await InDatabase(async db => before = await db.Notifications.OrderBy(row => row.Id).Select(row => row.Id).ToArrayAsync());
         await InDatabase(db => db.Database.ExecuteSqlRawAsync("CREATE TRIGGER FixturePeriodAuditFailure ON AUDIT_LOGS AFTER INSERT AS BEGIN IF EXISTS(SELECT 1 FROM inserted WHERE Action = 'PERIOD_UNLOCK') THROW 51000, 'fixture failure', 1; END"));
         Assert.Equal(HttpStatusCode.InternalServerError, (await Client.PostAsJsonAsync("/api/period-lock/unlock", new { year = 2026, month = 10 })).StatusCode);
-        await InDatabase(async db => { Assert.True((await db.PeriodLocks.SingleAsync(row => row.Year == 2026 && row.Month == 10)).IsLocked); Assert.Equal("PENDING", (await db.UnlockRequests.SingleAsync()).Status); Assert.Equal(2, await db.AuditLogs.CountAsync()); Assert.Equal(4, await db.Notifications.CountAsync()); });
+        await InDatabase(async db => { Assert.True((await db.PeriodLocks.SingleAsync(row => row.Year == 2026 && row.Month == 10)).IsLocked); Assert.Equal("PENDING", (await db.UnlockRequests.SingleAsync()).Status); Assert.Equal(2, await db.AuditLogs.CountAsync()); Assert.Equal(before, await db.Notifications.OrderBy(row => row.Id).Select(row => row.Id).ToArrayAsync()); });
     }
     [SqlServerFact]
     public async Task RequestAuditFailureDoesNotLeaveARequestOrEmailQueued()
@@ -43,11 +44,12 @@ public sealed class PeriodAtomicSqlTests : PeriodAtomicFixture
     public async Task ConcurrentRejectAndInfoCommitOnlyOneTransitionAuditAndOwnerNotice()
     {
         var id = await Request(); using var other = NewClient("reviewer");
+        var before = Array.Empty<long>(); await InDatabase(async db => before = await db.Notifications.Select(row => row.Id).ToArrayAsync());
         var responses = await Task.WhenAll(Client.PostAsJsonAsync($"/api/period-lock/unlock-requests/{id}/reject", new { note = "Reject after review" }),
             other.PostAsJsonAsync($"/api/period-lock/unlock-requests/{id}/request-info", new { note = "More information needed" }));
         Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
         Assert.All(responses.Where(response => response.StatusCode != HttpStatusCode.OK), response => Assert.Contains(response.StatusCode, new[] { HttpStatusCode.Conflict, HttpStatusCode.NotFound }));
-        await InDatabase(async db => { Assert.Contains((await db.UnlockRequests.SingleAsync()).Status, new[] { "REJECTED", "NEEDS_INFO" }); Assert.Equal(2, await db.AuditLogs.CountAsync()); Assert.Equal(2, await db.Notifications.CountAsync()); });
+        await InDatabase(async db => { Assert.Contains((await db.UnlockRequests.SingleAsync()).Status, new[] { "REJECTED", "NEEDS_INFO" }); Assert.Equal(2, await db.AuditLogs.CountAsync()); Assert.Equal(before.Length + 1, await db.Notifications.CountAsync()); Assert.Single(await db.Notifications.Where(row => !before.Contains(row.Id)).ToListAsync()); Assert.Equal(before.Length, await db.Notifications.CountAsync(row => before.Contains(row.Id))); });
     }
     [SqlServerFact]
     public async Task RepeatedSystemCheckDoesNotDuplicateStateAuditOrBroadcast()

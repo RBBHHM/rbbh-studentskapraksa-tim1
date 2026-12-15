@@ -32,12 +32,13 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
             basisOfConnection = "VL", connectionDescription = "Real description", connectedWithBank = true, dateFrom = "2026-03-11", dateTo = "2026-12-05", isLargeExposure = true };
         Assert.Equal(HttpStatusCode.Created, (await Client.PostAsJsonAsync("/api/legal-entities", request)).StatusCode);
         using var original = new MemoryStream(await Export(true)); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);
-        Assert.Equal(19, sheet.LastColumnUsed()!.ColumnNumber());
-        Assert.Equal(new[] { "Datum od", "Datum do" }, Enumerable.Range(9, 2).Select(column => sheet.Cell(1, column).GetString()));
-        Assert.Equal(new[] { "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno" }, Enumerable.Range(16, 4).Select(column => sheet.Cell(1, column).GetString()));
-        Assert.Equal("creator", sheet.Cell(2, 16).GetString());
-        sheet.Cell(2, 13).Value = "Forged GCC name";
-        sheet.Cell(2, 15).Value = "Verified"; sheet.Cell(2, 16).Value = "Forged creator"; sheet.Cell(2, 17).Value = new DateTime(2000, 1, 1);
+        Assert.Equal(20, sheet.LastColumnUsed()!.ColumnNumber());
+        Assert.DoesNotContain("Matični broj registracije", Enumerable.Range(1, 20).Select(column => sheet.Cell(2, column).GetString()));
+        Assert.Equal(new[] { "Datum od", "Datum do" }, Enumerable.Range(12, 2).Select(column => sheet.Cell(2, column).GetString()));
+        Assert.Equal(new[] { "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno" }, Enumerable.Range(15, 4).Select(column => sheet.Cell(2, column).GetString()));
+        Assert.Equal("creator", sheet.Cell(3, 15).GetString());
+        sheet.Cell(3, 7).Value = "Forged GCC name";
+        sheet.Cell(3, 14).Value = "Verified"; sheet.Cell(3, 15).Value = "Forged creator"; sheet.Cell(3, 16).Value = new DateTime(2000, 1, 1);
         using var edited = new MemoryStream(); workbook.SaveAs(edited);
         var target = new RegistryWorkbookHttpTests(); await target.InitializeAsync();
         try
@@ -45,7 +46,7 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
             var result = await target.Import(true, edited.ToArray()); Assert.Equal(1, result.GetProperty("imported").GetInt32()); Assert.Equal(0, result.GetProperty("failed").GetInt32());
             await target.InDatabase(async db =>
             {
-                var row = await db.LegalEntities.SingleAsync(); Assert.Equal("000123", row.Matbroj); Assert.Equal("000456", row.MaticniBroj);
+                var row = await db.LegalEntities.SingleAsync(); Assert.Equal("000123", row.Matbroj); Assert.Null(row.MaticniBroj);
                 Assert.Equal(new DateTime(2026, 3, 11), row.DateFrom); Assert.Equal(new DateTime(2026, 12, 5), row.DateTo);
                 Assert.True(row.IsLargeExposure); Assert.Null(row.GccName); Assert.Equal("Draft", row.Status);
                 Assert.Equal("creator", row.CreatedBy); Assert.False(await db.AuditLogs.IgnoreQueryFilters().AnyAsync(log => log.Action == "VERIFICATION_ORIGIN")); Assert.NotEqual(2000, row.CreatedAt.Year);
@@ -69,14 +70,14 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
             await db.SaveChangesAsync();
         });
         using var original = new MemoryStream(await Export(false)); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);
-        Assert.Equal(27, sheet.LastColumnUsed()!.ColumnNumber());
-        Assert.Equal("Ime i prezime povezanog lica", sheet.Cell(1, 26).GetString());
-        Assert.Equal("Opis zakona za osnov povezanosti", sheet.Cell(1, 27).GetString());
-        var child = sheet.Cell(2, 1).GetString() == "Child" ? 2 : 3; Assert.Equal("2801984175000", sheet.Cell(child, 17).GetString());
-        Assert.Equal("Fixture Person", sheet.Cell(child, 26).GetString());
-        Assert.Equal("Approved legal description", sheet.Cell(child, 27).GetString());
+        Assert.Equal(29, sheet.LastColumnUsed()!.ColumnNumber());
+        Assert.Equal("Ime i prezime povezanog lica", sheet.Cell(2, 11).GetString());
+        Assert.Equal("Opis zakona za osnov povezanosti", sheet.Cell(2, 8).GetString());
+        var child = sheet.Cell(3, 1).GetString() == "Child" ? 3 : 4; Assert.Equal("2801984175000", sheet.Cell(child, 12).GetString());
+        Assert.Equal("Fixture Person", sheet.Cell(child, 11).GetString());
+        Assert.Equal("Approved legal description", sheet.Cell(child, 8).GetString());
         // Order is intentionally reversed; import must resolve the graph, not rely on export sort.
-        if (child == 3) for (var column = 1; column <= 27; column++) { var value = sheet.Cell(2, column).Value; sheet.Cell(2, column).Value = sheet.Cell(3, column).Value; sheet.Cell(3, column).Value = value; }
+        if (child == 4) for (var column = 1; column <= 29; column++) { var value = sheet.Cell(3, column).Value; sheet.Cell(3, column).Value = sheet.Cell(4, column).Value; sheet.Cell(4, column).Value = value; }
         using var edited = new MemoryStream(); workbook.SaveAs(edited);
         var target = new RegistryWorkbookHttpTests(); await target.InitializeAsync();
         try
@@ -102,11 +103,18 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         using var stream = new MemoryStream(await Export(false));
         using var workbook = new XLWorkbook(stream);
-        var sheet = workbook.Worksheet(1);
-        Assert.Equal("Opis osnova posebnog odnosa", sheet.Cell(1, 25).GetString());
-        sheet.Column(27).Delete();
-        sheet.Column(26).Delete();
-        sheet.Column(25).Delete();
+        var current = workbook.Worksheet(1);
+        Assert.Equal("Opis osnova posebnog odnosa", current.Cell(2, 10).GetString());
+        using var legacy = new XLWorkbook();
+        var sheet = legacy.Worksheets.Add("Fizicka lica");
+        // Reconstruct the historical flat workbook independently of the current grouped layout.
+        var originalOrder = new[] { 1, 2, 3, 4, 5, 6, 7, 27, 8, 25, 26, 17, 18, 19, 16, 12, 13, 14, 15, 9, 10, 11, 20, 21, 22, 23, 24, 28, 29 };
+        for (var column = 1; column <= 24; column++)
+        {
+            var position = Array.IndexOf(originalOrder, column) + 1;
+            sheet.Cell(1, column).Value = current.Cell(2, position).Value;
+            sheet.Cell(2, column).Value = current.Cell(3, position).Value;
+        }
         if (legacyDescription)
         {
             sheet.Column(16).InsertColumnsBefore(1);
@@ -115,7 +123,7 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
         }
         Assert.Equal(legacyDescription ? 25 : 24, sheet.LastColumnUsed()!.ColumnNumber());
         using var buffer = new MemoryStream();
-        workbook.SaveAs(buffer);
+        legacy.SaveAs(buffer);
 
         var target = new RegistryWorkbookHttpTests();
         await target.InitializeAsync();
@@ -136,18 +144,26 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
     {
         var parent = await Client.PostAsJsonAsync("/api/related-persons", RegistryVerificationHttpTests.Physical());
         var id = (await parent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
-        await Client.PostAsJsonAsync("/api/related-persons", new { firstName = "Child", lastName = "Fixture", residency = 2, passportNumber = "CHILD01", fbaId = "12345",
-            relationBasis = "VL", specialRelationBasis = "UZA_PORODICA", relatedToPersonId = id, dateFrom = "2026-01-01", dateTo = "2027-12-31" });
+        Assert.Equal(HttpStatusCode.Created, (await Client.PostAsJsonAsync("/api/related-persons", new { firstName = "Child", lastName = "Fixture", residency = 2, passportNumber = "CHILD01", fbaId = "12345",
+            relationBasis = "VL", specialRelationBasis = "UZA_PORODICA", relatedToPersonId = id, dateFrom = "2026-01-01", dateTo = "2027-12-31" })).StatusCode);
         using var source = new MemoryStream(await Export(false)); using var workbook = new XLWorkbook(source); var sheet = workbook.Worksheet(1);
-        var parentRow = sheet.Cell(2, 1).GetString() == "Fixture" ? 2 : 3;
-        if (cycle) { sheet.Cell(parentRow, 18).Value = "CHILD01"; sheet.Cell(parentRow, 19).Value = "12345"; }
+        var parentRow = sheet.Cell(3, 1).GetString() == "Fixture" ? 3 : 4;
+        if (cycle)
+        {
+            var childRow = parentRow == 3 ? 4 : 3;
+            sheet.Cell(parentRow, 9).Value = "UZA_PORODICA";
+            sheet.Cell(parentRow, 13).Value = "CHILD01";
+            sheet.Cell(parentRow, 14).Value = "12345";
+            foreach (var column in new[] { 15, 16, 17, 18, 19, 22 })
+                sheet.Cell(parentRow, column).Value = sheet.Cell(childRow, column).Value;
+        }
         else sheet.Cell(parentRow, 1).Value = new string('X', 101);
         using var output = new MemoryStream(); workbook.SaveAs(output);
         var target = new RegistryWorkbookHttpTests(); await target.InitializeAsync();
         try
         {
             var result = await target.Import(false, output.ToArray()); Assert.Equal(0, result.GetProperty("imported").GetInt32()); Assert.Equal(2, result.GetProperty("failed").GetInt32());
-            Assert.Equal(2, result.GetProperty("details").GetArrayLength());
+            Assert.Equal(new[] { 3, 4 }, result.GetProperty("details").EnumerateArray().Select(detail => detail.GetProperty("row").GetInt32()).Distinct().OrderBy(row => row));
             await target.InDatabase(async db => { Assert.Empty(await db.RelatedPersons.ToListAsync()); Assert.Empty(await db.AuditLogs.ToListAsync()); });
         }
         finally { await target.DisposeAsync(); }
@@ -158,13 +174,13 @@ public sealed class RegistryWorkbookHttpTests : AuthenticatedApiFixture
     {
         Assert.Equal(HttpStatusCode.Created, (await Client.PostAsJsonAsync("/api/legal-entities", RegistryVerificationHttpTests.Legal())).StatusCode);
         using var original = new MemoryStream(await Export(true)); using var workbook = new XLWorkbook(original); var sheet = workbook.Worksheet(1);
-        sheet.Row(2).CopyTo(sheet.Row(3)); sheet.Cell(3, 1).Value = new string('X', 101); sheet.Cell(3, 4).Value = "67890";
+        sheet.Row(3).CopyTo(sheet.Row(4)); sheet.Cell(4, 1).Value = new string('X', 101); sheet.Cell(4, 4).Value = "67890";
         using var edited = new MemoryStream(); workbook.SaveAs(edited);
         var target = new RegistryWorkbookHttpTests(); await target.InitializeAsync();
         try
         {
             var result = await target.Import(true, edited.ToArray()); Assert.Equal(1, result.GetProperty("imported").GetInt32()); Assert.Equal(1, result.GetProperty("failed").GetInt32());
-            Assert.Equal(3, result.GetProperty("details")[0].GetProperty("row").GetInt32()); Assert.Single(result.GetProperty("errors").EnumerateArray());
+            Assert.Equal(4, result.GetProperty("details")[0].GetProperty("row").GetInt32()); Assert.Single(result.GetProperty("errors").EnumerateArray());
             await target.InDatabase(async db => { Assert.Single(db.LegalEntities); Assert.Single(db.AuditLogs); });
         }
         finally { await target.DisposeAsync(); }

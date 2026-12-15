@@ -26,7 +26,8 @@ test("native two-step form keeps explicit choices and saves through real backend
   await expect(dialog.getByLabel("Opis povezanosti", { exact: false })).toHaveValue("Fixture relationship description");
   await dialog.getByLabel("Osnov posebnog odnosa", { exact: false }).selectOption("UPRAVA");
   for (const label of ["Identifikovani zaposlenik", "Povezan s bankom"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Da", exact: true }).check();
-  for (const label of ["U posebnom odnosu s bankom", "Poseban ugovor", "Malus & Clawback", "Nema članova porodice"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Ne", exact: true }).check();
+  for (const label of ["U posebnom odnosu s bankom", "Poseban ugovor", "Malus & Clawback"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Ne", exact: true }).check();
+  await dialog.getByRole("radiogroup", { name: "Članovi porodice", exact: true }).getByRole("radio", { name: "Da", exact: true }).check();
   await dialog.getByLabel("Datum od", { exact: false }).fill("2026-01-01");
   await dialog.getByLabel("Datum do", { exact: false }).fill("2026-12-31");
   await dialog.getByRole("button", { name: "Sačuvaj", exact: true }).click();
@@ -135,10 +136,12 @@ test("unified family form locks required flags and backend relationship tree sur
   await dialog.getByLabel("Datum do", { exact: false }).fill("2026-12-31");
   await dialog.getByRole("button", { name: "Sačuvaj", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await page.getByLabel("Fizičko lice", { exact: true }).selectOption({ label: "Parent Fixture — Zaposlenik" });
+  await page.getByRole("combobox", { name: "Fizičko lice", exact: true }).fill("Parent Fixture");
+  await page.getByRole("option", { name: "Parent Fixture — Zaposlenik", exact: true }).click();
   await expect(page.locator(".app-tree strong").filter({ hasText: "Family Fixture" })).toBeVisible();
   await page.reload(); await interactive(page);
-  await page.getByLabel("Fizičko lice", { exact: true }).selectOption({ label: "Parent Fixture — Zaposlenik" });
+  await page.getByRole("combobox", { name: "Fizičko lice", exact: true }).fill("Parent Fixture");
+  await page.getByRole("option", { name: "Parent Fixture — Zaposlenik", exact: true }).click();
   await expect(page.locator(".app-tree strong").filter({ hasText: "Family Fixture" })).toBeVisible();
   await page.getByRole("row", { name: /Family Fixture/ }).getByRole("button", { name: "Uredi", exact: true }).click();
   await dialog.getByLabel(/^Ime/).fill("FamilyUpdated");
@@ -281,7 +284,8 @@ async function fillBusiness(dialog: import("@playwright/test").Locator) {
   await dialog.getByLabel("Osnov povezanosti", { exact: false }).selectOption("ZOB-2-V-5");
   await dialog.getByLabel("Osnov posebnog odnosa", { exact: false }).selectOption("UPRAVA");
   for (const label of ["Identifikovani zaposlenik", "Povezan s bankom"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Da", exact: true }).check();
-  for (const label of ["U posebnom odnosu s bankom", "Poseban ugovor", "Malus & Clawback", "Nema članova porodice"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Ne", exact: true }).check();
+  for (const label of ["U posebnom odnosu s bankom", "Poseban ugovor", "Malus & Clawback"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Ne", exact: true }).check();
+  await dialog.getByRole("radiogroup", { name: "Članovi porodice", exact: true }).getByRole("radio", { name: "Da", exact: true }).check();
   await dialog.getByLabel("Datum od", { exact: false }).fill("2026-01-01");
   await dialog.getByLabel("Datum do", { exact: false }).fill("2026-12-31");
 }
@@ -298,8 +302,9 @@ test("physical registry pages and tree selector reach records beyond the initial
   await openPhysical(page);
   await expect(page.getByRole("row", { name: /Person 00/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Person 30/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "Učitaj još lica", exact: true }).click();
-  await expect(page.locator("#family-person option").filter({ hasText: /Person 30/ })).toHaveCount(1);
+  await page.getByRole("combobox", { name: "Fizičko lice", exact: true }).fill("Person 30");
+  await expect(page.getByRole("option", { name: /Person 30/ })).toHaveCount(1);
+  await page.getByRole("option", { name: /Person 30/ }).click();
   await page.getByLabel("Pretraži zapise", { exact: true }).fill("Person 30");
   await expect(page.getByRole("row", { name: /Person 30/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Person 00/ })).toHaveCount(0);
