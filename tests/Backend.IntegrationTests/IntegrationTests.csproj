@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Backend\RelatedPartiesRegister.csproj" />
+    <EmbeddedResource Include="../../docs/database/changes/20261215-registry-complete-cutover.sql" LogicalName="RegistryCompleteCutover.sql" />
   </ItemGroup>
 
   <ItemGroup>

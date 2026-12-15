@@ -50,3 +50,7 @@ Readiness requires all three tables, both sequences, compatibility views, graph 
 4. Establish and test rollback/restore-replay before scheduling production cutover. Do not drop old tables or columns; do not merely switch the flag back after normalized writes.
 
 Physical workbook imports now limit SQL result rows to candidate identity/parent identifiers for standard alphanumeric input; the existing ordinal duplicate and parent resolution remain authoritative. Unusual legacy values are retained for exact checks, and Unicode/punctuation input or non-SQL providers retain the original lookup. No import rule is changed.
+
+## Single-file DBA release
+
+Use [20261215-registry-complete-cutover.sql](changes/20261215-registry-complete-cutover.sql) for the coordinated release from the main EF baseline through 20261211180000_SeedReportCoverage. It includes 15 recent main-context migrations (including both language-pack seeds) and all three registry migrations. The default is rollback rehearsal; set the explicit database name, confirm writers are stopped and a restorable backup exists, then execute the entire file. Only set `@Apply=1` after review and successful rehearsal. The script writes both EF migration histories in the same transaction, rejects missing baseline or unexpected newer migrations, and does not drop legacy storage. The SQL Server integration test covers rollback, commit, re-execution, EF migration history and normalized readiness. Do not apply parallel EF migrations while running this file.
