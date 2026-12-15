@@ -67,6 +67,9 @@ public sealed class RegistryConsolidatedReleaseSqlTests
             }
             Assert.NotEmpty(await legacy.Database.GetPendingMigrationsAsync());
 
+            // Simulate the two local historical records observed on an existing database.
+            // The release must preserve them without replaying their unavailable source.
+            await Run("INSERT dbo.__EFMigrationsHistory (MigrationId, ProductVersion) VALUES (N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'10.0.3'), (N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns', N'10.0.3');");
             var apply = script.Replace("DECLARE @Apply bit = 0;", "DECLARE @Apply bit = 1;");
             await Run(apply);
             Assert.Empty(await legacy.Database.GetPendingMigrationsAsync());
@@ -80,6 +83,11 @@ public sealed class RegistryConsolidatedReleaseSqlTests
             Assert.Equal("Release", (await compatible.RelatedPersons.AsNoTracking().SingleAsync()).FirstName);
 
             await Run(apply);
+            await using (var check = sql.CreateCommand())
+            {
+                check.CommandText = "SELECT COUNT(*) FROM dbo.__EFMigrationsHistory WHERE MigrationId IN (N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns')";
+                Assert.Equal(2, (int)(await check.ExecuteScalarAsync())!);
+            }
             Assert.Equal(1, await compatible.RelatedPersons.CountAsync());
             Assert.Equal(HealthStatus.Healthy, (await health.CheckHealthAsync(new HealthCheckContext())).Status);
         }

@@ -5,6 +5,8 @@
     Prerequisite: standard EF main migration history complete through 20261211180000_SeedReportCoverage.
     The unregistered 20260820150000_AddUniqueAppUserEmail source is not an EF migration ID;
     its effect is enforced by 20261124101000 and checked on APP_USERS.EMAIL below.
+    Two observed local December 8 status-codebook history IDs are tolerated only as historical records;
+    their source is not in the development history. The current status schema is checked before proceeding.
     If an older migration is missing, this script reports it and stops; use the approved EF/SQL deployment workflow for that baseline.
     One SQL Server batch. Execute the whole file in SSMS on the selected target database.
     Default @Apply = 0: run all checks and DDL/DML in a transaction, then ROLLBACK.
@@ -134,11 +136,37 @@ BEGIN TRY
     DECLARE @UnexpectedMain TABLE(MigrationId nvarchar(150) PRIMARY KEY);
     INSERT @UnexpectedMain
     SELECT h.MigrationId FROM dbo.__EFMigrationsHistory h WHERE NOT EXISTS (SELECT 1 FROM @RequiredMain r WHERE r.MigrationId=h.MigrationId)
-        AND h.MigrationId NOT IN (N'20260820150000_AddUniqueAppUserEmail', N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks');
+        AND h.MigrationId NOT IN (N'20260820150000_AddUniqueAppUserEmail', N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns', N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks');
     IF EXISTS (SELECT 1 FROM @UnexpectedMain)
     BEGIN
         SELECT MigrationId AS UNEXPECTED_MAIN_MIGRATION FROM @UnexpectedMain ORDER BY MigrationId;
         THROW 51206, 'Unexpected main migration history; see Results for exact IDs; use the matching application release.', 1;
+    END;
+    -- Exact historical local IDs observed on the existing SQL Server database.
+    -- Do not replay, insert, delete or rename these history records. Their migration source
+    -- is unavailable in this repository; validate the current application status schema instead.
+    IF EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId IN (N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns'))
+    BEGIN
+        DECLARE @StatusColumns TABLE(TableName sysname PRIMARY KEY, MinBytes smallint);
+        INSERT @StatusColumns VALUES (N'UNLOCK_REQUESTS',40), (N'RELATED_PERSONS',40), (N'LEGAL_ENTITIES',100);
+        IF EXISTS (
+            SELECT 1 FROM @StatusColumns expected
+            WHERE NOT EXISTS (
+                SELECT 1 FROM sys.tables t
+                JOIN sys.schemas sch ON sch.schema_id=t.schema_id
+                JOIN sys.columns c ON c.object_id=t.object_id
+                WHERE sch.name=N'dbo' AND t.name=expected.TableName AND c.name=N'STATUS'
+                  AND c.system_type_id=231 AND (c.max_length=-1 OR c.max_length>=expected.MinBytes)
+                  AND c.is_nullable=0
+            )
+        )
+        BEGIN
+            SELECT expected.TableName, c.name AS ACTUAL_COLUMN, c.max_length AS ACTUAL_MAX_BYTES, c.is_nullable AS ACTUAL_NULLABLE
+            FROM @StatusColumns expected
+            LEFT JOIN sys.columns c ON c.object_id=OBJECT_ID(N'dbo.'+expected.TableName,N'U') AND c.name=N'STATUS';
+            THROW 51216, 'Historical status-codebook migrations detected but current status column schema is incompatible.', 1;
+        END;
+        PRINT N'Recognized historical status-codebook IDs; current status columns are compatible.';
     END;
     -- The old AddUniqueAppUserEmail source has no EF migration metadata/designer.
     -- Its intent is already covered by the registered 20261124101000 migration.
