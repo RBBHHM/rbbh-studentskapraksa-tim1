@@ -34,7 +34,7 @@ namespace UnitTests.Controllers
             var badRequestResult = Assert.IsType<BadRequestObjectResult>(actionResult.Result);
             var problemDetails = Assert.IsType<ProblemDetails>(badRequestResult.Value);
             Assert.Equal(StatusCodes.Status400BadRequest, problemDetails.Status);
-            Assert.Equal("Validation Exception", problemDetails.Title);
+            Assert.Equal("errors.result.validation.title", problemDetails.Title);
             Assert.Equal("Validation failed", problemDetails.Detail);
             Assert.Equal("test-correlation-id", problemDetails.Extensions[AppConstants.CORRELATION_ID]);
         }
@@ -58,7 +58,7 @@ namespace UnitTests.Controllers
             var notFoundResult = Assert.IsType<NotFoundObjectResult>(actionResult.Result);
             var problemDetails = Assert.IsType<ProblemDetails>(notFoundResult.Value);
             Assert.Equal(StatusCodes.Status404NotFound, problemDetails.Status);
-            Assert.Equal("Not Found Exception", problemDetails.Title);
+            Assert.Equal("errors.result.not.found.title", problemDetails.Title);
             Assert.Equal("Resource not found", problemDetails.Detail);
             Assert.Equal("test-correlation-id", problemDetails.Extensions[AppConstants.CORRELATION_ID]);
         }
@@ -81,7 +81,7 @@ namespace UnitTests.Controllers
             var internalServerErrorResult = Assert.IsType<ObjectResult>(actionResult.Result);
             Assert.Equal(StatusCodes.Status500InternalServerError, internalServerErrorResult.StatusCode);
             var problemDetails = Assert.IsType<ProblemDetails>(internalServerErrorResult.Value);
-            Assert.Equal("Internal Server Exception", problemDetails.Title);
+            Assert.Equal("errors.result.internal.title", problemDetails.Title);
             Assert.Equal("An internal error occurred", problemDetails.Detail);
             Assert.Equal("test-correlation-id", problemDetails.Extensions[AppConstants.CORRELATION_ID]);
         }
@@ -108,7 +108,7 @@ namespace UnitTests.Controllers
             var badRequestResult = Assert.IsType<BadRequestObjectResult>(actionResult.Result);
             var problemDetails = Assert.IsType<ProblemDetails>(badRequestResult.Value);
             Assert.Equal(StatusCodes.Status400BadRequest, problemDetails.Status);
-            Assert.Equal("Validation Exception", problemDetails.Title);
+            Assert.Equal("errors.result.validation.title", problemDetails.Title);
             Assert.Equal("Validation failed", problemDetails.Detail);
             Assert.Equal("test-correlation-id", problemDetails.Extensions[AppConstants.CORRELATION_ID]);
         }
@@ -132,7 +132,7 @@ namespace UnitTests.Controllers
             var notFoundResult = Assert.IsType<NotFoundObjectResult>(actionResult.Result);
             var problemDetails = Assert.IsType<ProblemDetails>(notFoundResult.Value);
             Assert.Equal(StatusCodes.Status404NotFound, problemDetails.Status);
-            Assert.Equal("Not Found Exception", problemDetails.Title);
+            Assert.Equal("errors.result.not.found.title", problemDetails.Title);
             Assert.Equal("Resource not found", problemDetails.Detail);
             Assert.Equal("test-correlation-id", problemDetails.Extensions[AppConstants.CORRELATION_ID]);
         }
@@ -155,7 +155,7 @@ namespace UnitTests.Controllers
             var internalServerErrorResult = Assert.IsType<ObjectResult>(actionResult.Result);
             Assert.Equal(StatusCodes.Status500InternalServerError, internalServerErrorResult.StatusCode);
             var problemDetails = Assert.IsType<ProblemDetails>(internalServerErrorResult.Value);
-            Assert.Equal("Internal Server Exception", problemDetails.Title);
+            Assert.Equal("errors.result.internal.title", problemDetails.Title);
             Assert.Equal("An internal error occurred", problemDetails.Detail);
             Assert.Equal("test-correlation-id", problemDetails.Extensions[AppConstants.CORRELATION_ID]);
         }

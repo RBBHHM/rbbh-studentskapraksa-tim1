@@ -91,7 +91,7 @@ namespace UnitTests.RelatedPersons
                 ResidencyType.Resident, "2801984175009", null, null);
 
             error.Should().NotBeNullOrEmpty("JMBG s neispravnom kontrolnom cifrom mora biti odbijen");
-            error!.ToLower().Should().Contain("kontrolna");
+            error.Should().Be("validation.jmbg.checksum");
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -144,7 +144,7 @@ namespace UnitTests.RelatedPersons
                 ResidencyType.NonResident, null, null, null);
 
             error.Should().NotBeNullOrEmpty("nerezident bez pasoša i FBA ID mora biti odbijen");
-            error!.ToLower().Should().Contain("pasoš");
+            error.Should().Be("validation.person.nonresident.identity");
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -244,7 +244,7 @@ namespace UnitTests.RelatedPersons
             var error = RelatedPersonValidator.ValidateCanAddFamilyMember(relatedPerson);
 
             error.Should().NotBeNullOrEmpty("izjava DA mora blokirati unos člana porodice");
-            error!.ToLower().Should().Contain("izjava");
+            error.Should().Be("validation.family.declaration");
         }
 
         // ─────────────────────────────────────────────────────────────────────

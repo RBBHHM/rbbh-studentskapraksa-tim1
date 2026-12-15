@@ -54,7 +54,7 @@ namespace UnitTests.Helpers.Validators
 
             // Assert
             act.Should().Throw<ValidationException>()
-                .WithMessage("*13-cifreni broj*");
+                .WithMessage("*validation.jmbg.format*");
         }
 
         [Fact]
@@ -68,7 +68,7 @@ namespace UnitTests.Helpers.Validators
 
             // Assert
             act.Should().Throw<ValidationException>()
-                .WithMessage("*kontrolna cifra*");
+                .WithMessage("*validation.jmbg.checksum*");
         }
     }
 }

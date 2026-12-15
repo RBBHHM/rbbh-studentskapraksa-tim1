@@ -47,7 +47,7 @@ public sealed class ExcelImportSchemaTests
 
         var errors = ExcelImportSchema.Validate(worksheet, Columns);
 
-        errors.Should().Contain(error => error.Contains("neispravno zaglavlje"));
+        errors.Should().Contain(error => error == "workbook.schema.header");
     }
 
     [Fact]
@@ -72,6 +72,6 @@ public sealed class ExcelImportSchemaTests
         worksheet.Cell(1, 2).Value = "Tip";
 
         ExcelImportSchema.Validate(worksheet, Columns)
-            .Should().Contain(error => error.Contains("nema nijedan red podataka"));
+            .Should().Contain(error => error == "workbook.data.empty");
     }
 }

@@ -31,7 +31,7 @@ public sealed class RelationshipTreeContractTests
         var node = Assert.Single(result.Value);
         Assert.Equal(root.Id, node.Id);
         Assert.Equal("Employee", node.PersonType);
-        Assert.Equal("Zaposlenik", node.PersonTypeLabel);
+        Assert.Equal("labels.person.type.employee", node.PersonTypeLabel);
         Assert.Equal(new[] { first.Id, last.Id }, node.Children.Select(child => child.Id));
         Assert.All(node.Children, child => Assert.Equal("FamilyMember", child.PersonType));
         Assert.Empty(db.ChangeTracker.Entries());

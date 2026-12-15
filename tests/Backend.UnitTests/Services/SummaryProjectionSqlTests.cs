@@ -20,7 +20,7 @@ public sealed class SummaryProjectionSqlTests
     private static ConnectedPartiesDbContext Context()
     {
         var options = new DbContextOptionsBuilder<ConnectedPartiesDbContext>()
-            .UseSqlServer("Server=localhost;Database=QueryProjectionOnly;User Id=test;Password=synthetic-only;TrustServerCertificate=True")
+            .UseSqlServer("Server=localhost;Database=QueryProjectionOnly;User Id=test;Password=test-password;TrustServerCertificate=True")
             .Options;
         return new ConnectedPartiesDbContext(options);
     }

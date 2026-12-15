@@ -118,7 +118,7 @@ namespace UnitTests.Services.CodeListServiceTests
 
             // Assert
             result.IsValidationError.Should().BeTrue();
-            result.ExceptionMessage.Should().Contain("već postoji");
+            result.ExceptionMessage.Should().Be("validation.codelist.value.duplicate");
         }
 
         // ─── Update ─────────────────────────────────────────────────────────────
@@ -316,7 +316,7 @@ namespace UnitTests.Services.CodeListServiceTests
             var result = await new CodeListService(ctx).DeleteCategory(Kategorija, "remover");
 
             result.IsValidationError.Should().BeTrue();
-            result.ExceptionMessage.Should().Contain("ne može obrisati");
+            result.ExceptionMessage.Should().Be("validation.codelist.definition.delete.in.use");
             definition.IsActive.Should().BeTrue();
             value.Aktivan.Should().BeTrue();
         }

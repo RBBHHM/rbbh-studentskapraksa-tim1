@@ -53,7 +53,7 @@ namespace UnitTests.Services.LimitServiceTests
         {
             var result = await _service.GetByID(0);
             Assert.True(result.IsValidationError);
-            Assert.Equal("ID nije validan.", result.ExceptionMessage);
+            Assert.Equal("validation.identifier.invalid", result.ExceptionMessage);
         }
 
         [Fact]
@@ -115,7 +115,7 @@ namespace UnitTests.Services.LimitServiceTests
             var result = await _service.Create(dto, "test.user");
 
             Assert.True(result.IsValidationError);
-            Assert.Equal("Pravno lice je obavezno.", result.ExceptionMessage);
+            Assert.Equal("validation.limits.legal.required", result.ExceptionMessage);
         }
 
         [Fact]
@@ -130,7 +130,7 @@ namespace UnitTests.Services.LimitServiceTests
             var result = await _service.Create(dto, "test.user");
 
             Assert.True(result.IsValidationError);
-            Assert.Equal("Odabrano pravno lice ne postoji.", result.ExceptionMessage);
+            Assert.Equal("validation.limits.legal.missing", result.ExceptionMessage);
         }
 
         [Fact]
@@ -145,7 +145,7 @@ namespace UnitTests.Services.LimitServiceTests
             var result = await _service.Create(dto, "test.user");
 
             Assert.True(result.IsValidationError);
-            Assert.Equal("Tip limita je obavezan.", result.ExceptionMessage);
+            Assert.Equal("validation.limits.type.required", result.ExceptionMessage);
         }
 
         [Fact]
@@ -189,7 +189,7 @@ namespace UnitTests.Services.LimitServiceTests
             var result = await _service.Create(dto, "test.user");
 
             Assert.True(result.IsValidationError);
-            Assert.Equal("Odobreni limit ne može biti negativan.", result.ExceptionMessage);
+            Assert.Equal("validation.limits.approved.negative", result.ExceptionMessage);
         }
 
         [Fact]
@@ -205,7 +205,7 @@ namespace UnitTests.Services.LimitServiceTests
             var result = await _service.Create(dto, "test.user");
 
             Assert.True(result.IsValidationError);
-            Assert.Equal("Maksimalna očekivana utilizacija ne može biti negativna.", result.ExceptionMessage);
+            Assert.Equal("validation.limits.utilization.negative", result.ExceptionMessage);
         }
 
         // Update
@@ -239,7 +239,7 @@ namespace UnitTests.Services.LimitServiceTests
             var result = await _service.Update(0, dto, "test.user");
 
             Assert.True(result.IsValidationError);
-            Assert.Equal("ID nije validan.", result.ExceptionMessage);
+            Assert.Equal("validation.identifier.invalid", result.ExceptionMessage);
         }
 
         [Fact]
@@ -268,7 +268,7 @@ namespace UnitTests.Services.LimitServiceTests
             var result = await _service.Update(_fixture.ValidLimitId, dto, "test.user");
 
             Assert.True(result.IsValidationError);
-            Assert.Equal("Odabrano pravno lice ne postoji.", result.ExceptionMessage);
+            Assert.Equal("validation.limits.legal.missing", result.ExceptionMessage);
         }
 
         // Delete
@@ -298,7 +298,7 @@ namespace UnitTests.Services.LimitServiceTests
         {
             var result = await _service.Delete(-1);
             Assert.True(result.IsValidationError);
-            Assert.Equal("ID nije validan.", result.ExceptionMessage);
+            Assert.Equal("validation.identifier.invalid", result.ExceptionMessage);
         }
 
         [Fact]

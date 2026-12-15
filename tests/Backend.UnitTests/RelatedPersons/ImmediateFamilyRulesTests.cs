@@ -24,7 +24,7 @@ public class ImmediateFamilyRulesTests
         dto.RelatedToPersonId = null;
 
         RelatedPersonValidator.Validate(dto)
-            .Should().Be("Za člana uže porodice odaberite fizičko lice s kojim je povezan.");
+            .Should().Be("validation.person.family.link.required");
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public class ImmediateFamilyRulesTests
         var dto = ValidDto();
         dto.IsIdentifiedStaff = false;
 
-        RelatedPersonValidator.Validate(dto).Should().Contain("mora biti identifikovani zaposlenik");
+        RelatedPersonValidator.Validate(dto).Should().Be("validation.person.staff.required");
     }
 
     [Fact]

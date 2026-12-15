@@ -189,6 +189,7 @@ public sealed class RegistryWorkbookRoundTripTests
     [Fact]
     public void LegalTemplateFormatsTypedTaxNumbersAsTextAndPastedIntegersWithoutAnExponent()
     {
+        using var language = RBBH.ConnectedParties.Localization.BackendMessages.Use(RBBH.ConnectedParties.Localization.BackendMessages.All);
         var bytes = LegalEntityService.CreateImportTemplate(new Dictionary<string, IReadOnlyList<string>>());
         using (var workbook = new XLWorkbook(new MemoryStream(bytes)))
         {

@@ -74,6 +74,7 @@ namespace UnitTests.Services.ReportServiceTests
         [Fact]
         public async Task DailyFinanceExportUsesSavedPartyAmountsAndChecksRegistryPermissions()
         {
+        using var language = RBBH.ConnectedParties.Localization.BackendMessages.Use(RBBH.ConnectedParties.Localization.BackendMessages.All);
             using var db = InMemoryContextFactory.Create();
             var report = new Report
             {
@@ -126,6 +127,7 @@ namespace UnitTests.Services.ReportServiceTests
         [InlineData("MONTHLY", "finance.monthly.parties")]
         public async Task InternalExportsUseTheMappingColumnOrderAndPreserveAccountIdentifiers(string type, string source)
         {
+        using var language = RBBH.ConnectedParties.Localization.BackendMessages.Use(RBBH.ConnectedParties.Localization.BackendMessages.All);
             using var db = InMemoryContextFactory.Create();
             var date = new DateTime(2026, 10, 31);
             var amounts = new decimal[28];

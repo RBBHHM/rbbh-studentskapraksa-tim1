@@ -30,6 +30,7 @@ public sealed class LegalImportValidationTests
     [MemberData(nameof(Fields))]
     public async Task ImportUsesTheSameFieldBoundsAsCreateAndNeverTruncates(string field, string value, bool accepted)
     {
+        using var language = RBBH.ConnectedParties.Localization.BackendMessages.Use(RBBH.ConnectedParties.Localization.BackendMessages.All);
         using var db = InMemoryContextFactory.Create();
         var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance);
         var dto = Valid();
@@ -70,6 +71,7 @@ public sealed class LegalImportValidationTests
     [Fact]
     public async Task IncompleteNamedRowIsCountedAsFailedWhileAnotherValidRowIsPersisted()
     {
+        using var language = RBBH.ConnectedParties.Localization.BackendMessages.Use(RBBH.ConnectedParties.Localization.BackendMessages.All);
         using var db = InMemoryContextFactory.Create();
         var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance);
         var missingName = Valid(); missingName.Name = "";
@@ -85,6 +87,7 @@ public sealed class LegalImportValidationTests
     [Fact]
     public async Task ReportAllInvalidFieldsAndSaveOnlyTheValidRow()
     {
+        using var language = RBBH.ConnectedParties.Localization.BackendMessages.Use(RBBH.ConnectedParties.Localization.BackendMessages.All);
         using var db = InMemoryContextFactory.Create();
         var service = new LegalEntityService(db, NullLogger<LegalEntityService>.Instance);
         var invalid = Valid();

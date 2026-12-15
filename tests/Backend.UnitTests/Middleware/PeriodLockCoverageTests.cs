@@ -43,7 +43,6 @@ public sealed class PeriodLockCoverageTests
         ["POST api/verification/legal-person/{id}"] = (Locked, "changes verification state of reportable legal person"),
 
         // Must stay usable while locked -> OPEN
-        ["POST api/release-events"] = (Open, "release automation only"),
         ["PUT api/release-notes/tracked/{id}"] = (Open, "release documentation only"),
         ["POST api/role-catalog/{id}/transfer"] = (Open, "administrative role reassignment"),
         ["POST api/role-catalog"] = (Open, "administrative role definition, not reportable period data"),
