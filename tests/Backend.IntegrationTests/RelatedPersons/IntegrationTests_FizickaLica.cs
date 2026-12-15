@@ -6,6 +6,7 @@ using RBBH.ConnectedParties.DL.DTO.RelatedPersons;
 using RBBH.ConnectedParties.DL.Entities.RelatedPersons;
 using IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit.Sdk;
@@ -15,7 +16,7 @@ namespace IntegrationTests.Tests.RelatedPersons
     /// <summary>
     /// Integration testovi za modul: Fizička lica i članovi porodice.
     ///
-    /// Testira end-to-end kroz pravi SQL Server (Testcontainers) i pravi kontroler.
+    /// Testira poslovnu logiku kroz EF InMemory i pravi kontroler. SQL Server ograničenja zahtijevaju zasebne testove.
     /// Svaki test radi s čistom bazom (ResetAsync između testova).
     ///
     /// Pokrivenost:
@@ -26,7 +27,7 @@ namespace IntegrationTests.Tests.RelatedPersons
     ///   FAM-TREE-*    — hijerarhijski prikaz
     ///   FAM-NEG-*     — negativni scenariji (izjava DA, nepostojeći zapisi)
     ///
-    /// Napomena: Ako Docker nije dostupan, testovi se graciozno preskaču (SkippableFact).
+    /// Napomena: Ovi testovi ne potvrđuju SQL Server referencijalni integritet.
     /// </summary>
     [Collection(DatabaseCollection.Name)]
     public class IntegrationTests_FizickaLica
@@ -296,6 +297,11 @@ namespace IntegrationTests.Tests.RelatedPersons
             var listResult = await controller.GetAll();
             var lista = ((OkObjectResult)listResult.Result!).Value as List<RelatedPersonSummaryDTO>;
             lista.Should().BeEmpty("obrisani zapis ne smije biti vidljiv u listi");
+            await using var verification = _fixture.CreateContext();
+            (await verification.RelatedPersons.IgnoreQueryFilters().AnyAsync(x => x.Id == created.Id))
+                .Should().BeFalse("HARD DELETE mora ukloniti red, ne samo deaktivirati zapis");
+            (await verification.AuditLogs.AnyAsync(x => x.Action == "DELETE" && x.TableName == "RelatedPerson"))
+                .Should().BeTrue("audit historija mora ostati");
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -536,6 +542,11 @@ namespace IntegrationTests.Tests.RelatedPersons
             var listaAfter = ((OkObjectResult)(await controller.GetFamilyMembers(created.Id)).Result!).Value
                 as List<FamilyMemberResponseDTO>;
             listaAfter.Should().BeEmpty("obrisani član porodice ne smije biti vidljiv");
+            await using var verification = _fixture.CreateContext();
+            (await verification.FamilyMembers.IgnoreQueryFilters().AnyAsync(x => x.Id == famCreated.Id))
+                .Should().BeFalse("član porodice mora biti fizički uklonjen");
+            (await verification.RelatedPersons.AnyAsync(x => x.Id == created.Id))
+                .Should().BeTrue("brisanje člana ne smije obrisati matično lice");
         }
 
         // ─────────────────────────────────────────────────────────────────────
