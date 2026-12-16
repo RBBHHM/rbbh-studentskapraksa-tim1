@@ -89,6 +89,7 @@ test("edit retains hidden Matbroj, verifies and permanently deletes through real
   await dialog.getByRole("button", { name: "Sačuvaj", exact: true }).click(); await expect(dialog).not.toBeVisible();
   let record = (await (await request.get("/__fixtures/legal-record", { headers })).json())[0];
   expect(record.matbroj).toBe("789456123"); expect(record.maticniBroj).toBe("98765");
+  expect((await request.post("/__fixtures/verification-author", { headers })).status()).toBe(204);
   row = page.getByRole("row", { name: /Updated Company/ });
   await row.getByRole("button", { name: "Verificiraj", exact: true }).click();
   await expect(page.getByRole("alertdialog")).not.toBeVisible();
@@ -129,7 +130,7 @@ test("real backend XLSX download and import retain counts and safe schema guidan
   expect((await readFile(target)).subarray(0, 2)).toEqual(Buffer.from([0x50, 0x4b]));
   const dialog = page.getByRole("dialog");
   await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/invalid-physical.xlsx"));
-  await expect(dialog.getByText("Predložak mora imati 10 kolona", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("Excel predložak mora sadržavati tačno 10 kolona, a pronađeno je 1.", { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Zatvori", exact: true }).first().click(); await expect(dialog).not.toBeVisible();
   await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/valid-legal.xlsx"));
   await expect(dialog.getByText("Uvezeno: 1", { exact: false })).toBeVisible();
@@ -165,7 +166,7 @@ test("locked real period rejects persistence with zero records and audit writes"
   expect(await (await request.get("/__fixtures/counts", { headers })).json()).toEqual({ persons: 0, audit: 0, mutations: 1 });
 });
 test("outage remains redacted and retry recovers without synthetic data", async ({ page, request }) => {
-  await request.post("/__fixtures/unavailable", { headers }); await open(page);
+  await request.post("/__fixtures/business-unavailable", { headers }); await open(page);
   await expect(page.getByRole("alert")).toBeVisible(); await expect(page.getByText("private-fixture-detail-not-for-ui")).toHaveCount(0);
   await request.post("/__fixtures/available", { headers }); await page.getByRole("button", { name: "Pokušaj ponovo", exact: true }).click();
   await expect(page.getByRole("button", { name: "Novi zapis", exact: true })).toBeVisible();

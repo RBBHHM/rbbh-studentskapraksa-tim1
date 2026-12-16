@@ -214,7 +214,7 @@ test("invalid CSV shows a header or cell error and cannot write values", async (
   expect(await state()).toEqual(before);
 });
 test("outage recovers honestly without an invented empty list", async ({ page, request }) => {
-  await request.post("/__fixtures/unavailable", { headers }); await visit(page); await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible(); await expect(page.getByText(/Nema definisanih/)).toHaveCount(0); await expect(page.getByText(/private-fixture/)).toHaveCount(0);
+  await request.post("/__fixtures/business-unavailable", { headers }); await visit(page); await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible(); await expect(page.getByText(/Nema definisanih/)).toHaveCount(0); await expect(page.getByText(/private-fixture/)).toHaveCount(0);
   await request.post("/__fixtures/available", { headers }); await page.getByRole("button", { name: "Pokušaj ponovo", exact: true }).click(); await expect(page.getByLabel("Pretraga šifrarnika", { exact: false })).toBeEnabled(); await openFirst(page); await expect(page.getByRole("table")).toBeVisible();
 });
 test("375px editor, focus return and English resources remain usable", async ({ page }, info) => {

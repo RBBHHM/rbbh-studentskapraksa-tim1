@@ -23,7 +23,7 @@ test("native two-step form keeps explicit choices and saves through real backend
   const dialog = await beginNonresident(page, "Native", "NAT12345", "123456");
   await dialog.getByRole("button", { name: "Nastavi", exact: true }).click();
   await dialog.getByLabel("Osnov povezanosti", { exact: false }).selectOption("ZOB-2-V-5");
-  await expect(dialog.getByLabel("Opis povezanosti", { exact: false })).toHaveValue("Fixture relationship description");
+  await expect(dialog.getByLabel("Opis povezanosti", { exact: false })).toHaveValue("Član nadzornog odbora ili uprave banke, nosilac ključne funkcije, prokurista i članovi njihove uže porodice.");
   await dialog.getByLabel("Osnov posebnog odnosa", { exact: false }).selectOption("UPRAVA");
   for (const label of ["Identifikovani zaposlenik", "Povezan s bankom"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Da", exact: true }).check();
   for (const label of ["U posebnom odnosu s bankom", "Poseban ugovor", "Malus & Clawback"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Ne", exact: true }).check();
@@ -103,6 +103,7 @@ test("duplicates block progression, edit excludes self, verification and deactiv
   const own = row.getByRole("button", { name: "Verificiraj", exact: true });
   await own.click();
   await expect(page.getByRole("alert").filter({ hasText: "Ne možete verificirati vlastiti zapis." }).first()).toBeVisible();
+  expect((await request.post("/__fixtures/verification-author", { headers })).status()).toBe(204);
   expect((await request.post("/__fixtures/persons-entered-by-other", { headers })).status()).toBe(204);
   await page.reload(); await interactive(page);
   row = page.getByRole("row", { name: /Lifecycle Fixture/ });
@@ -172,7 +173,7 @@ test("valid backend workbook import refreshes list; invalid schema does not crea
   const dialog = page.getByRole("dialog");
   await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/invalid-physical.xlsx"));
   await expect(dialog.getByText("Uvezeno: 0.", { exact: false })).toBeVisible();
-  await expect(dialog.getByText("Predložak mora imati 15 kolona; pronađeno: 1.", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Excel predložak mora sadržavati tačno 15 kolona, a pronađeno je 1. Nemojte dodavati, uklanjati niti premještati kolone.", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Zatvori", exact: true }).first().click(); await expect(dialog).not.toBeVisible();
   await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/valid-physical.xlsx"));
   await expect(dialog.getByText("Uvezeno: 1. Neuspješno: 0.")).toBeVisible();
@@ -206,7 +207,7 @@ test("actual period middleware rejects persistence with423 and safe inline recov
 });
 
 test("backend unavailable fails safely and recovers, without internal response text", async ({ page, request }) => {
-  expect((await request.post("/__fixtures/unavailable", { headers: { "X-Fixture-Control": "true" } })).status()).toBe(204);
+  expect((await request.post("/__fixtures/business-unavailable", { headers: { "X-Fixture-Control": "true" } })).status()).toBe(204);
   await openPhysical(page);
   await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("private-fixture-detail-not-for-ui", { exact: false })).toHaveCount(0);

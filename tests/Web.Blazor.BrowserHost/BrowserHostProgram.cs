@@ -136,7 +136,7 @@ internal static partial class BrowserHostProgram
                 (context.Request.Path.StartsWithSegments("/api/related-persons") || context.Request.Path.StartsWithSegments("/api/legal-entities") || context.Request.Path.StartsWithSegments("/api/limiti") || context.Request.Path.StartsWithSegments("/api/capital") || context.Request.Path.StartsWithSegments("/api/reports") || context.Request.Path.StartsWithSegments("/api/users") || context.Request.Path.StartsWithSegments("/api/period-lock"))) database.MutationAttempts++;
             if ((HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)) && context.Request.Path.StartsWithSegments("/api/code-lists")) database.MutationAttempts++;
             if (HttpMethods.IsPost(context.Request.Method) && context.Request.Path.StartsWithSegments("/api/reports")) database.ReportGenerationAttempts++;
-            if (database.Unavailable || (database.PeriodUnavailable && context.Request.Path == "/api/period-lock/current") || (database.CodebooksUnavailable && context.Request.Path.StartsWithSegments("/api/code-lists/dropdown")) ||
+            if (database.Unavailable || (database.BusinessUnavailable && !context.Request.Path.StartsWithSegments("/api/localization")) || (database.PeriodUnavailable && context.Request.Path == "/api/period-lock/current") || (database.CodebooksUnavailable && context.Request.Path.StartsWithSegments("/api/code-lists/dropdown")) ||
                 (database.ProfileUnavailable && context.Request.Path == "/api/auth/profile") ||
                 (database.GeneratedDownloadUnavailable && context.Request.Path.StartsWithSegments("/api/reports/export/generated")))
             { context.Response.StatusCode = 503; await context.Response.WriteAsync("private-fixture-detail-not-for-ui"); return; }
@@ -357,6 +357,7 @@ internal static partial class BrowserHostProgram
     {
         public string Name { get; set; } = "browser-" + Random.Shared.NextInt64(1L << 32, 1L << 50);
         public bool Unavailable { get; set; }
+        public bool BusinessUnavailable { get; set; }
         public bool CodebooksUnavailable { get; set; }
         public string LastCulture { get; set; } = "";
         public int MutationAttempts { get; set; }

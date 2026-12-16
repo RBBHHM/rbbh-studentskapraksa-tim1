@@ -62,7 +62,7 @@ test("audit paging reaches records beyond the source first 200", async ({ page, 
   await expect(page.getByRole("button", { name: "Sljedeća stranica", exact: true })).toHaveCount(0);
 });
 test("audit outage fails safely and recovers without synthetic entries", async ({ page, request }) => {
-  await request.post("/__fixtures/unavailable", { headers }); await page.goto("/app/admin/audit"); await interactive(page);
+  await request.post("/__fixtures/business-unavailable", { headers }); await page.goto("/app/admin/audit"); await interactive(page);
   await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible();
   await request.post("/__fixtures/available", { headers }); await page.getByRole("button", { name: "Pokušaj ponovo", exact: true }).click();
   await expect(page.getByText("Nema revizijskih zapisa za prikaz.", { exact: true })).toBeVisible();

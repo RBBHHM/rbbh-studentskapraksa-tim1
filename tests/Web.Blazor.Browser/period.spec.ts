@@ -75,7 +75,7 @@ test("request paging reaches beyond the source first hundred", async ({ page, re
   await expect(page.getByText("Ukupno zapisa: 101", { exact: true })).toBeVisible(); await expect(page.getByRole("row").filter({ hasText: "requester100" })).toBeVisible();
 });
 test("outage never looks like an open period and retry recovers", async ({ page, request }) => {
-  await request.post("/__fixtures/unavailable", { headers }); await visit(page); await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible();
+  await request.post("/__fixtures/business-unavailable", { headers }); await visit(page); await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Period je otvoren", { exact: true })).toHaveCount(0); await expect(page.getByText(/private-fixture/)).toHaveCount(0);
   await request.post("/__fixtures/available", { headers }); await page.getByRole("button", { name: "Pokušaj ponovo", exact: true }).click(); await expect(page.getByText("Period je otvoren", { exact: true })).toBeVisible();
 });

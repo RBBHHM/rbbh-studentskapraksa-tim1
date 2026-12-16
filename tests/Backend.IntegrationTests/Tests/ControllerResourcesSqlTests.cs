@@ -49,7 +49,12 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
         await InDatabase(async db =>
         {
             var legacy = await db.CodeLists.SingleAsync(row => row.Localization!.LanguageCode == "DE" && row.Localization!.ResourceKey == "validation.registry.name.required");
-            legacy.Localization!.ResourceKey = legacy.Localization!.ResourceKey!.ToUpperInvariant(); legacy.Localization!.ResourceLabel = "Legacy-Name erforderlich"; await db.SaveChangesAsync();
+            legacy.Localization!.ResourceKey = legacy.Localization!.ResourceKey!.ToUpperInvariant();
+            legacy.Localization!.ResourceLabel = "Legacy-Name erforderlich";
+            // Direct fixture edits must advance the same catalog version as the runtime API.
+            var definition = await db.CodeListDefinitions.SingleAsync(row => row.Id == legacy.DefinitionId);
+            definition.ModifiedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
         });
         var legacyResponse = await (await Client.PostAsJsonAsync("/api/legal-entities", missingName)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Legacy-Name erforderlich", legacyResponse.GetProperty("errors").GetProperty("name")[0].GetString());

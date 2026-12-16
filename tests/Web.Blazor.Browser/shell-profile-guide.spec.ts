@@ -14,8 +14,8 @@ for (const state of ["inactive"]) test(`Reports denies ${state} authenticated id
   expect(matrix.reportRead).toBe(403);
   await visit(page, "/app"); await expect(page.locator("a[href='/app/reports']")).toHaveCount(0);
   await visit(page, "/app/reports"); await expect(page.locator("nav a[href='/app/reports']")).toHaveCount(0);
-  await expect(page.getByRole("main").getByText("Nemate dozvolu za ovu radnju.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Preuzmi|Generiši|Svi klijenti/ })).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("errors.forbidden", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Preuzmi|Generiši|Svi klijenti|reports\.(download|generate|all-clients)/ })).toHaveCount(0);
   expect((await (await request.get("/__fixtures/reports", { headers })).json()).records).toEqual([]);
   expect((await (await request.get("/__fixtures/counts", { headers })).json()).audit).toBe(0);
 });

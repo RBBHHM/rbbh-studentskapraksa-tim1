@@ -124,7 +124,7 @@ test("empty and populated capital export use real backend XLSX", async ({ page, 
   const target = info.outputPath("capital.xlsx"); await download.saveAs(target); expect((await readFile(target)).subarray(0, 2)).toEqual(Buffer.from([0x50, 0x4b]));
 });
 test("outage stays distinct from empty and retry recovers", async ({ page, request }) => {
-  await request.post("/__fixtures/unavailable", { headers }); await open(page);
+  await request.post("/__fixtures/business-unavailable", { headers }); await open(page);
   await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Kapital nije postavljen.", { exact: true })).toHaveCount(0);
   await expect(page.getByText("private-fixture-detail-not-for-ui", { exact: false })).toHaveCount(0);

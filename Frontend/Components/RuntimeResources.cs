@@ -74,9 +74,19 @@ public sealed class RuntimeResources(ILocalizationApi api)
     public ReferenceOption LocalizeRelationshipBasis(ReferenceOption option)
     {
         var key = "legal.basis." + option.Kod.ToLowerInvariant();
-        return TryGet(key, out var label)
-            ? option with { Naziv = label, Opis = Helper(key) }
-            : option with { Naziv = key, Opis = null };
+        // Administrative resources for custom codebook values take precedence.
+        if (TryGet(key, out var label))
+            return option with { Naziv = label, Opis = Helper(key) };
+
+        // The existing statutory resources use compact keys (e.g. ZOB-2-V-5).
+        var compact = "basis." + string.Concat(option.Kod.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+        if (TryGet(compact + ".label", out label))
+            return option with
+            {
+                Naziv = label,
+                Opis = TryGet(compact + ".description", out var description) ? description : Helper(compact + ".label")
+            };
+        return option with { Naziv = key, Opis = null };
     }
 
     public bool TryGet(string key, out string text)

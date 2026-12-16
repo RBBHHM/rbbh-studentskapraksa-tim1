@@ -53,7 +53,8 @@
     private bool? DisabledAttribute => Href is null && (Disabled || (Loading && Type != RbiButtonType.Button)) ? true : null;
     private string? AriaDisabled => Loading || (Href is not null && Disabled) ? "true" : null;
     private string? AriaBusy => Loading ? "true" : null;
-    private string? ResolvedAccessibleLabel => IconOnly ? AccessibleLabel : null;
+    private string? ResolvedAccessibleLabel => IconOnly ? AccessibleLabel :
+        RBI.DesignSystem.Components.Forms.RbiFormUtilities.Attribute(AdditionalAttributes, "aria-label");
 
     private RenderFragment ButtonControl => _buttonControl ??= BuildControl;
     private void BuildControl(RenderTreeBuilder builder)

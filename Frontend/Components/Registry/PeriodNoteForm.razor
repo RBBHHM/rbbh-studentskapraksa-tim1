@@ -7,10 +7,10 @@
         <legend class="app-visually-hidden">@T[LabelKey]</legend>
         @if (ShowCancel) { <p class="registry-period-dialog__help">@T["period.dialog-help"]</p> }
         <RbiField TValue="string" Id="@_id" Label="@T[LabelKey]" Required For="@(() => Model.Text)">
-            <RbiTextArea Id="@_id" @bind-Value="Model.Text" @oninput="InputChanged" Rows="4" placeholder="@(ShowCancel ? T["period.placeholder"] : null)" minlength="10" maxlength="@Model.Maximum" aria-describedby="@(_id + "-help")" />
+            <RbiTextArea Id="@_id" @bind-Value="Model.Text" UpdateMode="RbiInputUpdateMode.Input" Rows="4" placeholder="@(ShowCancel ? T["period.placeholder"] : null)" minlength="10" maxlength="@Model.Maximum" aria-describedby="@(_id + "-help")" />
         </RbiField>
         <p class="app-visually-hidden" id="@(_id + "-help")">@T[Model.Kind == PeriodNoteKind.Response ? "period.response-range" : "period.note-range"]</p>
-        @if (Model.Kind != PeriodNoteKind.RequestUnlock) { <p class="app-visually-hidden">@T.Format("period.count", Model.Text.Length, Model.Maximum)</p> }
+        @if (Model.Kind != PeriodNoteKind.RequestUnlock) { <p class="app-visually-hidden" aria-live="polite">@T.Format("period.count", Model.Text.Length, Model.Maximum)</p> }
         @if (ShowCancel) { <p class="registry-period-dialog__count" aria-hidden="true">@T.Format("period.min-count", Model.Text.Trim().Length)</p> }
     <FormSummary @ref="_summary" Context="_context" />
         <div class="registry-toolbar">
@@ -33,7 +33,6 @@
     private FormSummary _summary = null!;
     private bool _focusErrors;
     protected override void OnInitialized() { _context = new(Model); _validation = new(_context); }
-    private void InputChanged(ChangeEventArgs args) { Model.Text = args.Value?.ToString() ?? ""; _context.NotifyFieldChanged(new(Model, nameof(Model.Text))); }
     protected override async Task OnAfterRenderAsync(bool firstRender) { if (_focusErrors) { _focusErrors = false; await _summary.FocusAsync(); } }
     private async Task SubmitAsync() => await _submission.SubmitAsync(async () =>
     {

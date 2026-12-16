@@ -78,6 +78,27 @@ public sealed class LocalizationCompletionTests
     }
 
     [Fact]
+    public async Task RelationshipBasisUsesOnlyDatabaseResourcesForStatutoryAndCustomCodes()
+    {
+        var api = new Mock<ILocalizationApi>();
+        api.Setup(client => client.LanguagesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RuntimeLanguages([new("BS", "Bosanski")]));
+        api.Setup(client => client.ResourcesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RuntimeResourcePack("BS", "BS", "1",
+                [new("basis.zob2v5.label", "Statutory basis", null, null),
+                 new("basis.zob2v5.description", "Database statute description", null, null),
+                 new("legal.basis.custom", "Custom basis", "Custom description", null)]));
+        var runtime = new RuntimeResources(api.Object);
+        await runtime.EnsureAsync();
+        Assert.Equal(new ReferenceOption("ZOB-2-V-5", "Statutory basis", "Database statute description"),
+            runtime.LocalizeRelationshipBasis(new("ZOB-2-V-5", "Legacy label", "Legacy description")));
+        Assert.Equal(new ReferenceOption("CUSTOM", "Custom basis", "Custom description"),
+            runtime.LocalizeRelationshipBasis(new("CUSTOM", "Legacy label", "Legacy description")));
+        Assert.Equal(new ReferenceOption("UNKNOWN", "legal.basis.unknown", null),
+            runtime.LocalizeRelationshipBasis(new("UNKNOWN", "Legacy label", "Legacy description")));
+    }
+
+    [Fact]
     public async Task AppTextNeverFallsBackToPlatformTranslations()
     {
         var platform = new Mock<IRbiLocalizer>(MockBehavior.Strict);

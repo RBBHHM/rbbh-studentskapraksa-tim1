@@ -803,3 +803,16 @@ h1[tabindex="-1"]:focus, h1:focus-visible { outline: none; }
 .app-page-header__actions .registry-transfer-action:not(:disabled):not(:has(input:disabled)):hover { background: var(--surface-subtle); }
 .app-page-header__actions .registry-transfer-action:has(input:disabled) { opacity: .5; cursor: not-allowed; }
 .app-page-header__actions .registry-transfer-action input:disabled { cursor: not-allowed; }
+
+/* Keyboard focus remains distinct from mouse focus even on borderless inputs. */
+.registry-search:has(input:focus-visible), .role-catalog-search:has(input:focus-visible) {
+    outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, currentColor);
+    outline-offset: var(--focus-ring-offset, 2px);
+}
+.registry-search input:focus-visible, .role-catalog-search input:focus-visible,
+:is(.rbi-input, .rbi-textarea):focus-visible, .role-request-dialog textarea.role-request-note:focus-visible {
+    outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, currentColor);
+    outline-offset: -2px;
+}
+/* The decorative checkbox must not intercept the native input's pointer events. */
+.role-request-choice .rbi-choice__input { z-index: 1; }

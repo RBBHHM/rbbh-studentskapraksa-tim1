@@ -36,7 +36,7 @@ test("another recipient cannot read or mark someone else's notice", async ({ pag
   await expect(page.getByText("Odobrena rola OTHERS-ONLY.")).toHaveCount(0);
 });
 test("notification outage is redacted and retry recovers", async ({ page, request }) => {
-  await request.post("/__fixtures/unavailable", { headers }); await page.goto("/app/notifications"); await interactive(page);
+  await request.post("/__fixtures/business-unavailable", { headers }); await page.goto("/app/notifications"); await interactive(page);
   await expect(page.getByText("Servis trenutno nije dostupan. Pokušajte ponovo.", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("private-fixture-detail-not-for-ui", { exact: false })).toHaveCount(0);
   await request.post("/__fixtures/available", { headers }); await page.getByRole("button", { name: "Pokušaj ponovo", exact: true }).click();
@@ -70,4 +70,16 @@ test("a language added in the codebook is selectable without a static JSON file"
   await expect(page.getByText("Odobrena rola FL.", { exact: true })).toBeVisible();
   await page.reload(); await interactive(page);
   await expect(page.getByRole("heading", { name: "Mes notifications", exact: true })).toBeVisible();
+});
+
+// A cold circuit has no language pack during a total backend outage. It may
+// expose stable resource keys, never hard-coded alternative translation text.
+test("total outage without a language pack fails safely and reload restores database copy", async ({ page, request }) => {
+  await request.post("/__fixtures/unavailable", { headers });
+  await page.goto("/app/notifications"); await interactive(page);
+  await expect(page.getByText("errors.unavailable", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("private-fixture-detail-not-for-ui", { exact: false })).toHaveCount(0);
+  await request.post("/__fixtures/available", { headers });
+  await page.reload(); await interactive(page);
+  await expect(page.getByText("Nemate obavijesti.", { exact: true })).toBeVisible();
 });

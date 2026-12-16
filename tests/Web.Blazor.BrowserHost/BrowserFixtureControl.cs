@@ -214,7 +214,7 @@ internal static partial class BrowserHostProgram
                     {
                         case "/__fixtures/reset":
                             // Fresh unique InMemory store; never delete an existing database.
-                            database.Name = "browser-" + Guid.NewGuid(); database.Unavailable = database.CodebooksUnavailable = false;
+                            database.Name = "browser-" + Guid.NewGuid(); database.Unavailable = database.BusinessUnavailable = database.CodebooksUnavailable = false;
                             database.ProfileUnavailable = database.GeneratedDownloadUnavailable = database.FailGenerationAudit = database.BankSourceEnabled = false;
                             database.FailPeriodAudit = database.PeriodUnavailable = false;
                             database.DuplicateBarrier?.TrySetResult(); database.DuplicateBarrier = null;
@@ -258,6 +258,7 @@ internal static partial class BrowserHostProgram
                             break;
                         }
                         case "/__fixtures/unavailable": database.Unavailable = true; break;
+                        case "/__fixtures/business-unavailable": database.BusinessUnavailable = true; break;
                         case "/__fixtures/period-unavailable": database.PeriodUnavailable = true; break;
                         case "/__fixtures/period-available": database.PeriodUnavailable = false; break;
                         case "/__fixtures/identity-unknown":
@@ -375,7 +376,7 @@ internal static partial class BrowserHostProgram
                                 await db.SaveChangesAsync();
                             }
                             break;
-                        case "/__fixtures/available": database.Unavailable = false; break;
+                        case "/__fixtures/available": database.Unavailable = database.BusinessUnavailable = false; break;
                         case "/__fixtures/codebooks-unavailable": database.CodebooksUnavailable = true; break;
                         case "/__fixtures/profile-unavailable": database.ProfileUnavailable = true; break;
                         case "/__fixtures/profile-available": database.ProfileUnavailable = false; break;
@@ -581,6 +582,21 @@ internal static partial class BrowserHostProgram
                                     CreatedAt = new DateTime(2026, 1, 1).AddMinutes(index)
                                 });
                                 await db.SaveChangesAsync();
+                            }
+                            break;
+                        case "/__fixtures/verification-author":
+                            await using (var scope = backend.Services.CreateAsyncScope())
+                            {
+                                var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
+                                if (!await db.AppUsers.AnyAsync(row => row.Username == "fixture-author"))
+                                {
+                                    var author = new AppUser { Username = "fixture-author", Email = "fixture-author@fixture.test",
+                                        KeycloakId = "fixture-author", KeycloakSubjectConfirmed = true };
+                                    db.AppUsers.Add(author);
+                                    foreach (var role in await db.Roles.Where(item => item.Name == "FL" || item.Name == "PL").ToArrayAsync())
+                                        db.UserRoles.Add(new UserRole { UserId = author.Id, RoleId = role.Id });
+                                    await db.SaveChangesAsync();
+                                }
                             }
                             break;
                         case "/__fixtures/persons-entered-by-other":
