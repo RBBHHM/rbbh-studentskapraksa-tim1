@@ -1,6 +1,5 @@
 using RBBH.RelatedPartiesRegister.Web.Api;
 using Moq;
-using RBI.Localization;
 using RBBH.RelatedPartiesRegister.Web.Components;
 using RBBH.RelatedPartiesRegister.Web.Components.Registry;
 
@@ -28,7 +27,7 @@ public sealed class ImportFeedbackTests
                 values.Select(item => new RuntimeResource(item.Key, item.Value, null, null)).ToArray()));
         var runtime = new RuntimeResources(api.Object);
         runtime.EnsureAsync().GetAwaiter().GetResult();
-        return new(Mock.Of<IRbiLocalizer>(), runtime);
+        return new(runtime);
     }
 
     [Theory]

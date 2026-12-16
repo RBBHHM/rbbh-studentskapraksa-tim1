@@ -49,7 +49,7 @@ public abstract class RoleRequestFixture : AuthenticatedApiFixture
                 var directory = new DirectoryInfo(AppContext.BaseDirectory);
                 while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "RelatedPartiesRegister.slnx")))
                     directory = directory.Parent;
-                using var catalog = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory!.FullName, "Frontend", "Localization", "bs.json")));
+                using var catalog = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory!.FullName, "tests", "Fixtures", "Localization", "bs.json")));
                 foreach (var entry in catalog.RootElement.GetProperty("translations").EnumerateObject().Where(entry =>
                     entry.Name.StartsWith("notifications.account.") || entry.Name.StartsWith("mail.account.")))
                     db.CodeLists.Add(new() { Kategorija = "LANGUAGE_PACKS", Naziv = entry.Name,

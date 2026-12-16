@@ -13,7 +13,7 @@ Everything a new developer needs, in order. The README holds the reference detai
 | A screen | `Frontend/Components/Pages` |
 | A form or shared control | `Frontend/Components/Registry` (`LiveValidation`, `FormSummary`, `LimitEntityPicker` ...) |
 | Calls to the API | `Frontend/Api` (clients) and `Frontend/Security` (permissions) |
-| Visible text | `Frontend/Localization/bs.json` and `en.json` |
+| Visible text | `LANGUAGES` / `LANGUAGE_PACKS` via the localization API; test fixtures under `tests/Fixtures/Localization` |
 | Styles | `Frontend/wwwroot/app.css` (RBI design tokens) |
 | Business rules, endpoints | `Backend` |
 | Database scripts | `docs/database/changes` |

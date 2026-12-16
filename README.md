@@ -28,7 +28,7 @@ Browser -> Blazor Server (Frontend) -> HTTPS JSON -> ASP.NET Core API (Backend) 
 - **Backend** applies business rules, authorization, period locks and audit. It is the only component that reaches the database.
 - **Keycloak** issues tokens. The frontend sends the bearer token to the API, which validates signature and claims.
 - **Code lists** (`CodeLists`, `CodeListDefinitions`) supply every dropdown and multi-select. Business option lists must not be hardcoded: a guard test fails the build when a literal option or a new static business list appears.
-- **Localization**: all visible text uses resource keys from `Frontend/Localization/bs.json`, `en.json` and `de.json` (608 aligned keys). Three-language parity tests check missing keys, placeholders and literal visible text. Existing `Languages` and `LanguagePacks` codebooks override static resources for approved runtime edits; an unavailable API safely falls back to bundled translations.
+- **Localization**: application text and enabled languages are read exclusively from the `LANGUAGE_PACKS` and `LANGUAGES` database codebooks through the localization API. Missing resources remain keys (or the last successfully loaded pack for the same language is kept on refresh failure). Historical BS/EN/DE contract fixtures live under `tests/Fixtures/Localization` and are not deployed.
 - **Errors** are returned as safe `ProblemDetails` with a trace ID; technical detail goes only to the log. Logs carry correlation IDs and must never contain tokens, passwords or client secrets.
 
 ## Repository layout
@@ -89,7 +89,7 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 | `Database__IntegratedSecurity`, `Database__User`, `Database__Password` | Integrated identity or SQL login. `Encrypt=true` is always on; `TrustServerCertificate` only in Development. |
 | `KeycloakSettings__Enabled`, `__Issuer`, `__PublicIssuer`, `__ClientId`, `__ClientSecret` | Token validation. Disabled only in Development. Issuer must be HTTPS outside local loopback. |
 | `KeycloakSettings__Audience` | Required API access-token audience outside Development (distinct from the OIDC client id). |
-| `Localization__LanguagesCodebook`, `__LanguagePacksCodebook`, `__DefaultLanguage` | Codebook names for runtime localization (defaults `Languages`, `LanguagePacks`, `BS`). |
+| `Localization__LanguagesCodebook`, `__LanguagePacksCodebook`, `__DefaultLanguage` | Canonical codebook identifiers (must match `LANGUAGES` and `LANGUAGE_PACKS`); default language `BS`. |
 | `BankReference__Enabled`, `BankReference__ServerName`, `BankReference__Database` | DataHub defaults are configured in backend appsettings with customer and GCC table mappings. Authentication reuses the `Database__*` settings. |
 | `FinanceMonthly__Enabled`, `__ConnectionString`, `__CustomerKeyColumn`, `__Currency`, `__BalanceColumn`, `__OffBalanceColumn`, `FinanceMonthly:MonthlyTables` | Approved monthly finance source for regulatory reports. Disabled means snapshots are labelled non-authoritative. |
 | `KeycloakSettings__AdminClientId`, `__AdminClientSecret` | Only where the Keycloak administration lookup is used. |

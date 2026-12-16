@@ -15,7 +15,7 @@ public sealed class LocalizationCompletionTests
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "RelatedPartiesRegister.slnx"))) directory = directory.Parent;
-        return Path.Combine(directory!.FullName, "Frontend");
+        return Path.Combine(directory!.FullName, "tests", "Fixtures");
     }
     [Fact]
     public void AllThreeBusinessCatalogsHaveIdenticalKeysAndPlaceholders()
@@ -99,26 +99,40 @@ public sealed class LocalizationCompletionTests
     }
 
     [Fact]
-    public async Task AppTextNeverFallsBackToPlatformTranslations()
+    public async Task AppTextReturnsDatabaseValuesOrUntranslatedKeys()
     {
-        var platform = new Mock<IRbiLocalizer>(MockBehavior.Strict);
         var api = new Mock<ILocalizationApi>();
         api.Setup(client => client.LanguagesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RuntimeLanguages([new("BS", "Bosanski")]));
         api.Setup(client => client.ResourcesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RuntimeResourcePack("BS", "BS", "1", [new("guide.title", "Database title", null, null)]));
         var runtime = new RuntimeResources(api.Object);
-        var text = new AppText(platform.Object, runtime);
+        var text = new AppText(runtime);
         Assert.Equal("guide.title", text["guide.title"]);
         await runtime.EnsureAsync();
         Assert.Equal("Database title", text["guide.title"]);
         Assert.Equal("missing.safe-key", text["missing.safe-key"]);
         Assert.Equal("missing.format", text.Format("missing.format", 1));
-        platform.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public void ActualPlatformCatalogDiscoversOnlyBusinessCulturesWithBosnianDefaultAndSafeMissingKey()
+    public void DatabaseOnlyModeNeverLoadsStaticCatalogsEvenWhenFilesExist()
+    {
+        var services = new ServiceCollection(); services.AddLogging();
+        services.AddSingleton(Mock.Of<IHostEnvironment>(environment => environment.ContentRootPath == Root()));
+        services.AddRbiLocalization(options =>
+        {
+            options.DefaultCulture = "bs";
+            options.DisableStaticResources = true;
+        });
+        using var provider = services.BuildServiceProvider(); using var scope = provider.CreateScope();
+        var localizer = scope.ServiceProvider.GetRequiredService<IRbiLocalizer>();
+        Assert.Equal("guide.title", localizer["guide.title"]);
+        Assert.Equal("state.retry", localizer["state.retry"]);
+    }
+
+    [Fact]
+    public void SharedPlatformCatalogCanReadTestOnlyFixturesWhenExplicitlyEnabled()
     {
         var services = new ServiceCollection(); services.AddLogging();
         services.AddSingleton(Mock.Of<IHostEnvironment>(environment => environment.ContentRootPath == Root()));

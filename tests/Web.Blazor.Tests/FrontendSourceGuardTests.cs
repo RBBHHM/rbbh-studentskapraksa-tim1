@@ -79,7 +79,7 @@ public sealed class FrontendSourceGuardTests
         var keys = new List<HashSet<string>>();
         foreach (var culture in new[] { "bs", "en", "de" })
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(Frontend, "Localization", culture + ".json")));
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(Frontend, "..", "tests", "Fixtures", "Localization", culture + ".json")));
             keys.Add(document.RootElement.GetProperty("translations").EnumerateObject().Select(item => item.Name).ToHashSet());
         }
         var used = new Regex(@"\bT\[""([^""]+)""\]|\bT\.Format\(""([^""]+)""");

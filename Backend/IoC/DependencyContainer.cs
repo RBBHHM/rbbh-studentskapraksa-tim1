@@ -8,7 +8,6 @@ using RBBH.ConnectedParties.IoC.Extensions.CORS;
 using RBBH.ConnectedParties.IoC.Extensions.Databases;
 using RBBH.ConnectedParties.IoC.Extensions.ExceptionHandling;
 using RBBH.ConnectedParties.IoC.Extensions.Health;
-using RBBH.ConnectedParties.IoC.Extensions.HTTP;
 using RBBH.ConnectedParties.IoC.Extensions.Logging;
 using RBBH.ConnectedParties.IoC.Extensions.Swagger;
 
@@ -27,8 +26,9 @@ namespace RBBH.ConnectedParties.IoC
                 .AddHealthCheckExtension(configuration)
                 .AddSwaggerExtension()
                 .AddAuthenticationExtension(configuration, env)
-                .AddDatabaseExtension(configuration, env)
-                .AddHTTPExtension(configuration);
+                .AddDatabaseExtension(configuration, env);
+
+            services.AddHttpContextAccessor();
 
             host.AddSerilogExtension();
 

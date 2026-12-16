@@ -64,10 +64,7 @@ app.AddHTTPMetricsExtension();
 
 app.MapCustomHealthChecks();
 
-//#if (IsAPI)
-// Use CORS for API projects
 app.UseCors();
-//#endif
 
 // Include authentication/authorization short-circuits without logging identity data.
 app.UseMiddleware<RequestOutcomeLoggingMiddleware>();

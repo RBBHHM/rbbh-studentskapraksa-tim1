@@ -19,7 +19,4 @@
     <ProjectReference Include="Platform/RBI.Authorization/RBI.Authorization.csproj" />
     <ProjectReference Include="Platform/RBI.Localization/RBI.Localization.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <Content Update="Localization/**/*.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
-  </ItemGroup>
 </Project>

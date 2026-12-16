@@ -58,7 +58,7 @@ public sealed class LocalizationSqlTests : LocalizationFixture
         foreach (var language in new[] { "BS", "EN", "DE" })
         {
             using var catalog = JsonDocument.Parse(File.ReadAllText(
-                Path.Combine(root.FullName, "Frontend", "Localization", language.ToLowerInvariant() + ".json")));
+                Path.Combine(root.FullName, "tests", "Fixtures", "Localization", language.ToLowerInvariant() + ".json")));
             var expected = catalog.RootElement.GetProperty("translations").EnumerateObject()
                 .Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
             Assert.NotEmpty(expected);

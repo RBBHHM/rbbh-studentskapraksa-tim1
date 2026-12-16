@@ -21,6 +21,8 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Logging
                 (context, options) =>
                     options
                         .ReadFrom.Configuration(context.Configuration)
+                        // Keep the application's existing warning-level policy; specific
+                        // configured categories such as EF Core retain their overrides.
                         .MinimumLevel.Is(LogEventLevel.Warning)
                         .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
                         .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)

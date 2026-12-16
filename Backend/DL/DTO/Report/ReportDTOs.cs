@@ -28,30 +28,6 @@ public class ReportListDTO
     public int PageSize { get; set; }
 }
 
-/// <summary>DTO za red u Excel exportu — podaci o pravnom licu i limitu.</summary>
-public class ExcelExportRowDTO
-{
-    // Podaci o pravnom licu
-    public string Name { get; set; } = string.Empty;
-    public bool IsResident { get; set; }
-    public string? TaxNumber { get; set; }
-    public string? FbaId { get; set; }
-    public string BasisOfConnection { get; set; } = string.Empty;
-    public string Status { get; set; } = string.Empty;
-    public DateTime? DateFrom { get; set; }
-    public DateTime? DateTo { get; set; }
-
-    // Podaci o limitu
-    public decimal ExposureLimit { get; set; }
-    public decimal CurrentExposure { get; set; }
-    public string Currency { get; set; } = "BAM";
-    public bool IsLimitBreached { get; set; }
-
-    // Podaci o kapitalu
-    public decimal RegulatoryCapital { get; set; }
-    public decimal CoreCapital { get; set; }
-}
-
 /// <summary>DTO za globalni (jedinstveni) zapis kapitala — modul Kapital.</summary>
 public class CapitalDTO
 {
