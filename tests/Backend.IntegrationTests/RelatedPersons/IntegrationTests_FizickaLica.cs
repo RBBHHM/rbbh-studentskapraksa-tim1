@@ -549,6 +549,54 @@ namespace IntegrationTests.Tests.RelatedPersons
                 .Should().BeTrue("brisanje člana ne smije obrisati matično lice");
         }
 
+        [SkippableFact]
+        public async Task FamilyParentMustBeActiveAndBelongToTheSameRoot()
+        {
+            Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+            await _fixture.ResetAsync();
+            var controller = NewController();
+            var first = ((CreatedResult)(await controller.Create(RezidentDto(ValidJMBG1))).Result!).Value as RelatedPersonResponseDTO;
+            var second = ((CreatedResult)(await controller.Create(NerezidentDto("ROOT123", "987654"))).Result!).Value as RelatedPersonResponseDTO;
+            var parent = ((CreatedResult)(await controller.AddFamilyMember(first!.Id, FamilyMemberDto(ValidJMBG2))).Result!).Value as FamilyMemberResponseDTO;
+
+            var child = NerezidentFamilyMemberDto("CHILD123");
+            child.ParentFamilyMemberId = parent!.Id;
+            var wrongRoot = await controller.AddFamilyMember(second!.Id, child);
+            wrongRoot.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(400);
+
+            await using (var db = _fixture.CreateContext())
+            {
+                (await db.FamilyMembers.SingleAsync(x => x.Id == parent.Id)).IsActive = false;
+                await db.SaveChangesAsync();
+            }
+            var inactive = await NewController().AddFamilyMember(first.Id, child);
+            inactive.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(400);
+            await using var check = _fixture.CreateContext();
+            (await check.FamilyMembers.IgnoreQueryFilters().CountAsync()).Should().Be(1);
+        }
+
+        [SkippableFact]
+        public async Task InactiveFamilyChildStillPreventsPhysicalDeletion()
+        {
+            Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+            await _fixture.ResetAsync();
+            var controller = NewController();
+            var root = ((CreatedResult)(await controller.Create(RezidentDto(ValidJMBG1))).Result!).Value as RelatedPersonResponseDTO;
+            var parent = ((CreatedResult)(await controller.AddFamilyMember(root!.Id, FamilyMemberDto(ValidJMBG2))).Result!).Value as FamilyMemberResponseDTO;
+            var child = NerezidentFamilyMemberDto("CHILD456");
+            child.ParentFamilyMemberId = parent!.Id;
+            var created = ((CreatedResult)(await controller.AddFamilyMember(root.Id, child)).Result!).Value as FamilyMemberResponseDTO;
+            await using (var db = _fixture.CreateContext())
+            {
+                (await db.FamilyMembers.SingleAsync(x => x.Id == created!.Id)).IsActive = false;
+                await db.SaveChangesAsync();
+            }
+            var denied = await NewController().DeleteFamilyMember(root.Id, parent.Id);
+            denied.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(400);
+            await using var check = _fixture.CreateContext();
+            (await check.FamilyMembers.IgnoreQueryFilters().CountAsync()).Should().Be(2);
+        }
+
         // ─────────────────────────────────────────────────────────────────────
         // Helper metode
         // ─────────────────────────────────────────────────────────────────────

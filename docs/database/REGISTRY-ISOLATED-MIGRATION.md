@@ -87,3 +87,35 @@ failure. Follow the organization's security process for assessing exposure,
 rotating/revoking affected credentials and remediating history as approved.
 Do not suppress the scanner to publish images. CI completion and UAT parity
 are separate release gates.
+
+
+### 2026-12-16 status and retirement gate
+
+Development commit eea2cf3 (CI run 49745885408) passed all 410 backend unit,
+296 Blazor unit and 522 SQL/HTTP integration tests, including normalized
+registry migration/release tests. Browser and historical secret scan still
+failed; image publishing was skipped. This is not a deployment approval.
+
+Use [20261216-registry-cleanup-preflight.sql](changes/20261216-registry-cleanup-preflight.sql)
+for read-only inventory now and again after normalized UAT. A NULL execution
+permission for a procedure not yet created is expected and not a permission
+approval. Ask the DBA to perform the full rehearsal/commit with an authorized
+principal (or arrange an approved temporary permission covering procedure
+creation and execution). Do not grant broad permissions from the script.
+
+**Do not drop FAMILY_MEMBERS or RELATED_PERSONS yet.** The normalized mode
+uses those source names only as stable map discriminators and uses views for
+registry reads/writes; the current health check and consolidated deployment
+script nevertheless require their freeze triggers. Physical removal would
+break both. LEGAL_ENTITIES stays as the legal identity table with the stable
+ID referenced by LIMITS; the current legal write trigger also still populates
+required legacy columns on INSERT.
+
+The separately approved retirement release must update health and deployment
+checks, remove dependencies on the frozen tables, alter the legal compatibility
+write trigger before retiring redundant legal relationship columns, reconcile EF
+models and migrations, preserve identifiers and historical audit/report data,
+and test the entire upgrade and restore/replay path on a restored copy. Do not
+remove family links, historic mapping tags or compatibility views simply because
+no legacy FAMILY_MEMBERS rows exist in the observed test database. No physical
+cleanup is included or authorized for execution by this preflight.

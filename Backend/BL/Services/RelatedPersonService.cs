@@ -486,7 +486,7 @@ public partial class RelatedPersonService(
             .Where(fm => fm.IsActive)
             .OrderBy(fm => fm.RelatedPersonId)
             .ThenBy(fm => fm.CreatedAt)
-            .ToListAsync();
+            .ToListAsync(_actor?.HttpContext?.RequestAborted ?? default);
 
         return Result<List<FamilyMemberResponseDTO>>.Success(
             members.Adapt<List<FamilyMemberResponseDTO>>());
@@ -537,28 +537,30 @@ public partial class RelatedPersonService(
         if (validationError is not null)
             return Result<FamilyMemberResponseDTO>.ValidationError(validationError);
 
-        var relatedPerson = await _dbContext.RelatedPersons
-            .Include(rp => rp.FamilyMembers)
-            .FirstOrDefaultAsync(rp => rp.Id == relatedPersonId);
+        var ct = _actor?.HttpContext?.RequestAborted ?? default;
+        // Check the requested parent with EXISTS rather than materializing the whole family.
+        // Preserve declaration-before-parent validation and the active-root query filter.
+        var root = await _dbContext.RelatedPersons.AsNoTracking()
+            .Where(rp => rp.Id == relatedPersonId)
+            .Select(rp => new
+            {
+                Person = rp,
+                ParentExists = !dto.ParentFamilyMemberId.HasValue ||
+                    rp.FamilyMembers.Any(fm => fm.Id == dto.ParentFamilyMemberId && fm.IsActive)
+            })
+            .FirstOrDefaultAsync(ct);
 
-        if (relatedPerson is null)
+        if (root is null)
             return Result<FamilyMemberResponseDTO>.NotFoundError(
                 BackendMessages.Message("validation.person.id.missing", relatedPersonId));
 
-        var declarationError = RelatedPersonValidator.ValidateCanAddFamilyMember(relatedPerson);
+        var declarationError = RelatedPersonValidator.ValidateCanAddFamilyMember(root.Person);
         if (declarationError is not null)
             return Result<FamilyMemberResponseDTO>.ValidationError(declarationError);
 
-        // Ako je naveden ParentFamilyMemberId, mora pripadati istom matičnom licu
-        if (dto.ParentFamilyMemberId.HasValue)
-        {
-            var parentExists = relatedPerson.FamilyMembers
-                .Any(fm => fm.Id == dto.ParentFamilyMemberId.Value && fm.IsActive);
-
-            if (!parentExists)
-                return Result<FamilyMemberResponseDTO>.ValidationError(
-                    BackendMessages.Message("validation.family.parent.missing"));
-        }
+        if (!root.ParentExists)
+            return Result<FamilyMemberResponseDTO>.ValidationError(
+                BackendMessages.Message("validation.family.parent.missing"));
 
         var entity = dto.Adapt<FamilyMember>();
         entity.RelatedPersonId = relatedPersonId;
@@ -634,20 +636,25 @@ public partial class RelatedPersonService(
     /// <inheritdoc/>
     public async Task<Result<bool>> DeleteFamilyMember(long relatedPersonId, long familyMemberId, string korisnik)
     {
-        var entity = await _dbContext.FamilyMembers
+        var ct = _actor?.HttpContext?.RequestAborted ?? default;
+        // Ignore filters on both parent and children: inactive historical dependants
+        // still block deletion. Track only the entity that can actually be deleted.
+        var candidate = await _dbContext.FamilyMembers
             .IgnoreQueryFilters()
-            .Include(fm => fm.ChildFamilyMembers)
             .AsTracking()
-            .FirstOrDefaultAsync(fm => fm.Id == familyMemberId && fm.RelatedPersonId == relatedPersonId);
+            .Where(fm => fm.Id == familyMemberId && fm.RelatedPersonId == relatedPersonId)
+            .Select(fm => new { Entity = fm, HasChildren = fm.ChildFamilyMembers.Any() })
+            .FirstOrDefaultAsync(ct);
 
-        if (entity is null)
+        if (candidate is null)
             return Result<bool>.NotFoundError(
                 BackendMessages.Message("validation.family.id.missing", familyMemberId, relatedPersonId));
 
-        if (entity.ChildFamilyMembers.Count != 0)
+        if (candidate.HasChildren)
             return Result<bool>.ValidationError(
                 BackendMessages.Message("validation.family.children.delete"));
 
+        var entity = candidate.Entity;
         var before = entity.Adapt<FamilyMemberResponseDTO>();
 
         _dbContext.AuditLogs.Add(Helpers.BusinessAudit.Create("FamilyMember", "DELETE", korisnik, _actor,
