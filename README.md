@@ -9,6 +9,9 @@ Start with the local setup and deployment sections below.
 ## Contents
 - [Architecture](#architecture)
 - [Repository layout](#repository-layout)
+- [Service and endpoint inventory](#service-and-endpoint-inventory)
+- [Business rules](#business-rules)
+- [Keycloak, 3scale and IIS request flow](#keycloak-3scale-and-iis-request-flow)
 - [Running locally](#running-locally)
 - [Configuration](#configuration)
 - [Authorization](#authorization)
@@ -20,13 +23,16 @@ Start with the local setup and deployment sections below.
 
 ## Architecture
 ```text
-Browser -> Blazor Server (RelatedPartiesRegisterPortal) -> HTTPS JSON -> ASP.NET Core API (RelatedPartiesRegister) -> EF Core -> SQL Server
-                |                                          |
-                +------------- Keycloak (OIDC) ------------+
+Browser <-- HTTPS / SignalR --> IIS / Blazor Server (RelatedPartiesRegisterPortal)
+                                 |---- OIDC --> Keycloak
+                                 +---- HTTPS Bearer --> 3scale --> OCP / ASP.NET Core API
+                                                                    |---- EF Core --> SQL Server
+                                                                    |---- DataHub / finance sources
+                                                                    +---- HTTP email
 ```
 - **Portal** renders the screens and tracks UI state. Business rules are validated again by the API; hiding a menu entry is never a security control.
 - **API** applies business rules, authorization, period locks and audit. It is the only component that reaches the database.
-- **Keycloak** issues tokens. The frontend sends the bearer token to the API, which validates signature and claims.
+- **Keycloak** issues tokens. The frontend sends the current user bearer token via 3scale, and the API independently validates signature, issuer, expiry and configured audience.
 - **Account linkage** matches a unique active local record on a verified Keycloak email for its first subject link; later email changes never rebind it. Reconcile production identities and rotate any previously exposed credentials before granting access.
 - **Code lists** (`CodeLists`, `CodeListDefinitions`) supply every dropdown and multi-select. Business option lists must not be hardcoded: a guard test fails the build when a literal option or a new static business list appears.
 - **Localization**: application text and enabled languages are read exclusively from the `LANGUAGE_PACKS` and `LANGUAGES` database codebooks through the localization API. Missing resources remain keys (or the last successfully loaded pack for the same language is kept on refresh failure). Historical BS/EN/DE contract fixtures live under `RelatedPartiesRegisterPortal/Tests/Fixtures/Localization` and are not deployed.
@@ -39,6 +45,10 @@ RelatedPartiesRegister/        RelatedPartiesRegister.csproj and .slnx: API, ser
   Tests/                  unit and integration test projects
   Tools/                  security, release-notes and reporting utilities
 RelatedPartiesRegisterPortal/  RelatedPartiesRegisterPortal.csproj and .slnx: screens and API clients
+  Api/                    typed API clients and permission adapters
+  Components/             Razor pages, layout, forms and scoped UI state
+  Security/               host identity configuration
+  Tools/                  IIS publish utility
   Platform/               vendored RBI runtime libraries
   Tests/                  unit and browser tests, fixtures and performance tools
 requirements/ original binary specifications (including explicitly superseded material)
@@ -47,9 +57,70 @@ requirements/ original binary specifications (including explicitly superseded ma
 The RBI libraries are tracked source under `RelatedPartiesRegisterPortal/Platform` and referenced through `ProjectReference`; no RBI package feed is needed.
 Vendored source revision and integrity receipts remain in `RelatedPartiesRegisterPortal/Platform/SOURCE.md` and `SOURCE-MANIFEST.json`; retain third-party notices when packaging or modifying the runtime.
 
+## Service and endpoint inventory
+
+### Technology and responsibilities
+
+- Backend: ASP.NET Core 10 controllers, dependency injection, EF Core SQL Server, Mapster mappings, ClosedXML import/export, Serilog, Prometheus metrics and Swagger outside Production. DTOs in `DL/DTO` define the API boundary; entities, mapping and persistence live in `DL`. Scoped business services enforce the domain rules, authorization, validation and audit independently of the UI.
+- Frontend: Blazor Interactive Server, Razor components and source-referenced RBI libraries: DesignSystem (UI), Hosting (health/forwarded headers), ApiCore (transport/results), Authentication (OIDC/cookie/token sessions), Authorization (permissions), Forms (form validation) and Localization (culture). The application does not access SQL, DataHub or Keycloak Admin directly. Both application hosts use Serilog; never log credentials, token payloads, request bodies or registry PII.
+- The 15 typed clients share the configured gateway base URI, scoped bearer token handler and current UI culture. Reports and CodeLists retain the existing 30-second request deadline; others retain 15 seconds. Redirects and upstream cookies are disabled. Profile reads coalesce only while overlapping; completed reads are refreshed so changed permissions are not permanently cached.
+- Runtime translation packs are loaded per circuit (two-minute freshness and 30-second retry); backend cache keys include the database codebook definition version. API failures use safe structured error information and trace IDs.
+
+| Module | Portal API client | Backend route prefix | Business service(s) |
+| --- | --- | --- | --- |
+| Identity and profile | ProfileApi | api/auth/profile, api/auth/modules | ApplicationIdentityResolver, RoleClaimsTransformation, KeycloakAdminService |
+| Physical persons and family | RelatedPersonsApi | api/related-persons, api/verification/physical-person | RelatedPersonService, ImmediateFamilyPolicy |
+| Legal persons, GCC and customers | LegalEntitiesApi | api/legal-entities, api/bank-reference, api/verification/legal-person | LegalEntityService, SqlBankReferenceSource |
+| Limits | LimitsApi | api/limiti | LimitService, LegalEntityService |
+| Capital | CapitalApi | api/capital | CapitalService, CapitalHistory |
+| Reports | ReportsApi | api/reports | ReportService (FBA, FINREP, workbooks), SqlFinanceMonthlySource |
+| Users and assignments | UsersApi | api/users, api/roles | AppUserService, RoleService, UsersMutationBoundary |
+| Role catalogue | RoleCatalogApi | api/role-catalog | RoleCatalogService, AdministrationGrants |
+| Access requests | RoleRequestsApi | api/role-requests | RoleRequestService, RoleRequestMail |
+| Periods | PeriodApi | api/period-lock | PeriodLockService, PeriodWorkflow, PeriodLockRepository, UnlockRequestRepository |
+| Codebooks | CodeListsApi | api/code-lists | CodeListService, CodebookDefinitions, CodebookCsv |
+| Runtime localization | LocalizationApi | api/localization | RuntimeLocalizationCatalog, BackendLocalizationFilter |
+| Audit | AuditApi | api/audit-logs | AuditService, BusinessAudit |
+| Notices | NotificationsApi | api/notifications | NotificationDispatcher, HttpApiEmailService, UserAccountNotices, HrRelationshipNotices |
+| Release notes | ReleaseNotesApi | api/release-notes | TrackedReleaseService, GitHubReleaseNotesService |
+
+The API retains backend authentication, modules and email-log endpoints. A missing portal consumer does not make a published API endpoint unused; check external consumers before removal.
+
+### Background services
+
+- **AutoLockHostedService:** performs the 08:00 server-local check for the last working day of the month; no retroactive missed check on restart. Align the timezone to Europe/Sarajevo.
+- **NotificationDeliveryWorker:** 30-second loop for lifecycle staging, queued email/in-app notifications, expired relationships and backlog metrics. Lifecycle staging requires approved SQL EXECUTE permission on the corresponding procedure; queued deliveries continue if staging fails.
+- **DeploymentReleaseWorker:** optionally consumes `ReleaseNotes:DeploymentPayload` (compressed base64 JSON), validates environment, then retries transient database failures. See release-note configuration below.
+
+## Business rules
+
+- **Physical persons:** validate residency-specific JMBG/passport/FBA IDs, duplicate checks, relationship tree and family links. Immediate-family rules constrain dependent field values and reject invalid relationships. Imports apply backend rules, not just Excel validation.
+- **Legal persons:** enforce residency-specific tax/FBA identifiers, uniqueness and GCC requirements; verify bank customer identifiers and name using the approved DataHub reference mapping. Missing/ambiguous customers and source outages are distinct errors; deletion checks dependent records.
+- **Limits:** linked legal entity/customer identifiers, active codebook limit types, paginated search, as-of views, Excel import/export.
+- **Capital:** dated current and historical capital, including supplementary capital; used by reporting.
+- **Reports:** daily/monthly registry and regulatory reports, generated snapshots, per-client/all-client exports, FINREP and FBA logic. Configured source availability is explicit; a non-authoritative snapshot is not a confirmed regulatory report. Generation is a write; reading/downloading is separately authorized.
+- **Verification:** current database grants, actor provenance, four-eyes principle, period lock and concurrency checks apply at the API. User and role management enforce uniqueness and self/last-admin safety; role deletion may require transfer/reassignment.
+- **Period management:** period middleware prevents forbidden mutations; unlock requests support review, rejection, request for information and responses, audit and notices.
+- **Imports/exports:** registry and limits use Excel templates with row/field validation; codebooks use CSV with validation/dry-run and partial-import options. Use current templates and DTOs as the precise contract. Workbook dropdowns are not security controls.
+- **Codebooks/localization:** database definitions, values and active language packs control dropdowns and runtime translations. Migration seed resources and test fixtures are not frontend fallback catalogs.
+- **Audit and notifications:** change/actor metadata, safe trace IDs, access lifecycle and relationship/business notices. Never log secrets or sensitive registry payloads.
+
+## Keycloak, 3scale and IIS request flow
+
+1. Browser connects to the public HTTPS IIS site. Blazor Interactive Server uses SignalR (prefer WebSockets).
+2. Protected pages challenge Keycloak directly, not 3scale. Register exact public IIS callbacks `https://<portal-host>/signin-oidc` and `https://<portal-host>/signout-callback-oidc` on the approved confidential client. Authorization Code + PKCE is used; Keycloak must return access/refresh tokens and expiry. Scopes are openid, profile, email, roles and offline_access.
+3. The portal encrypts and caches tokens server-side. The Secure HttpOnly cookie has an absolute eight-hour lifetime; token refresh occurs before expiry. Browser JavaScript does not receive access/refresh tokens. Cache and Data Protection keys must survive and be shared across production workers; token refresh coordination is process-local, so multiple instances need an approved affinity/concurrency plan.
+4. The portal calls relative API routes with the current user's Bearer token, Accept-Language and correlation ID. Example (not a real bank address): with `https://gateway.example.test/related-parties/` the profile route becomes `https://gateway.example.test/related-parties/api/auth/profile`. The trailing slash preserves the prefix. Do not append `api/` to the base unless the gateway intentionally expects another api segment.
+5. 3scale must map all used methods and paths to the correct backend, forward the original authorization header and strip/rewrite only its own prefix so the API receives `/api/auth/profile`, etc. The portal does not add a separate application key or gateway-specific header; if the product requires one, clarify the contract before extending the client.
+6. The backend validates signature, issuer, expiry and configured audience; identity is linked to local grants. 401 indicates missing/invalid auth; 403 denied permission; 404 may indicate route mismatch; 423 locked period. JSON or file response travels back through the gateway. A gateway redirect/HTML login is not a valid API response.
+7. Browser-to-backend CORS is normally irrelevant: this is a server-side API call. Keep direct-browser origins restricted. Check DNS, firewall, enterprise CA chain, proxy trust, gateway upload/response limits and SignalR separately.
+
+Smoke test from the real IIS host for each environment: OIDC discovery and token endpoint; public callback; profile through 3scale; authorized list; prohibited mutation; XLSX import and export; correlation ID reaching backend logs; access-token refresh and logout; rejection of invalid/expired token; app-pool recycle/reconnect. Perform write tests only in approved test records. A successful build is not a live gateway test.
+
+
 ## Running locally
 Prerequisite: .NET SDK 10.
-Each application has its own `nuget.config`. The backend EF tool manifest lives in `RelatedPartiesRegister/.config`; run `dotnet tool restore` from that directory before using `dotnet ef`. With no root `global.json`, select an installed .NET 10 SDK when building locally.
+Each application has its own `nuget.config`. The backend EF tool manifest lives in `RelatedPartiesRegister/.config`; run `dotnet tool restore` from `RelatedPartiesRegister` before using `dotnet ef`. With no root `global.json`, select an installed .NET 10 SDK when building locally.
 
 ```powershell
 dotnet restore RelatedPartiesRegister/RelatedPartiesRegister.slnx
@@ -76,12 +147,13 @@ The API requires SQL Server and a configured HTTP mail transport in every enviro
 In a second terminal point the frontend at the API and set the identity client through user-secrets (never in tracked files):
 ```powershell
 $p = "RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.csproj"
-dotnet user-secrets set "Apis:BaseUrl" "http://localhost:5000" --project $p
+dotnet user-secrets set "Apis:BaseUrl" "http://localhost:5000/" --project $p
 dotnet user-secrets set "Authentication:Authority" "<realm url>" --project $p
 dotnet user-secrets set "Authentication:ClientId" "<client id>" --project $p
 dotnet user-secrets set "Authentication:ClientSecret" "<client secret>" --project $p
 $env:ASPNETCORE_ENVIRONMENT = "Development"
-dotnet run --project $p --no-launch-profile --urls http://localhost:5080
+dotnet dev-certs https --trust
+dotnet run --project $p --no-launch-profile --urls https://localhost:5002
 ```
 Opening any `/app` page signed out goes straight to the Keycloak login form. Blank identity settings give a signed-out host; they do not enable a login bypass.
 
@@ -98,7 +170,7 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 | `KeycloakSettings__Issuer`, `__PublicIssuer`, `__ClientId`, `__ClientSecret` | Keycloak authentication is always required. Issuer, client ID and secret are mandatory; issuer must be HTTPS outside local loopback. |
 | `KeycloakSettings__Audience` | Required API access-token audience outside Development (distinct from the OIDC client id). |
 | `Localization__LanguagesCodebook`, `__LanguagePacksCodebook`, `__DefaultLanguage` | Canonical codebook identifiers (must match `LANGUAGES` and `LANGUAGE_PACKS`); default language `BS`. |
-| `BankReference__Enabled`, `BankReference__ServerName`, `BankReference__Database` | DataHub defaults are configured in backend appsettings with customer and GCC table mappings. Authentication reuses the `Database__*` settings. |
+| `BankReference__Enabled`, `BankReference__ServerName`, `BankReference__Database` | DataHub defaults are configured in backend appsettings with customer and GCC table mappings. A complete `BankReference__User` / `BankReference__Password` read-only credential override takes precedence; otherwise the main `Database__*` login is used. Partial override makes reference lookups unavailable. |
 | `FinanceMonthly__Enabled`, `__ConnectionString`, `__CustomerKeyColumn`, `__Currency`, `__BalanceColumn`, `__OffBalanceColumn`, `FinanceMonthly:MonthlyTables` | Approved monthly finance source for regulatory reports. Disabled means snapshots are labelled non-authoritative. |
 | `KeycloakSettings__AdminClientId`, `__AdminClientSecret` | Only where the Keycloak administration lookup is used. |
 | `Email__From`, `Email__SendEmailWithHtmlBodyUrl` | Approved sender and full HTML mail endpoint, required in every environment. Test projects supply isolated transports. |
@@ -110,16 +182,31 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 
 | Variable | Purpose |
 | --- | --- |
-| `Apis__BaseUrl` | Backend origin (HTTPS, ending in `/`). Blank gives unavailable clients. |
+| `Apis__BaseUrl` | Local API or HTTPS 3scale origin/path prefix, ending in /. Blank is permitted only on the local Development host; API clients remain unavailable. |
 | `Authentication__Authority`, `__ClientId`, `__ClientSecret` | Keycloak realm and the confidential client. Configure together. |
-| `AllowedHosts` | Approved hosts, consistent with the ingress and probes. |
+| `AllowedHosts` | Approved IIS hostname, consistent with TLS bindings and probes. |
+| `Deployment__Target` | UAT/PROD marker stamped into published JSON; activates deployed URL and identity validation even for Development/UAT. |
 
-Production authentication also needs a registered shared `IDistributedCache` and persisted Data Protection keys; environment variables alone do not provide them. Both hosts run with `TZ=Europe/Sarajevo`, listen on 8080 behind approved TLS termination and need the enterprise CA chain.
-For IIS, publish and zip the frontend with its tracked `appsettings.json` unchanged. On the IIS server, set `Apis__BaseUrl`, `Authentication__Authority`, `Authentication__ClientId` and `Authentication__ClientSecret` as process environment variables (for example through an administrator-managed IIS configuration outside the deployed ZIP), then recycle the application pool. Do not copy development user-secrets to IIS or put the client secret into the ZIP or tracked `appsettings.json`. ASP.NET Core loads environment variables after JSON; user-secrets are available only in Development. Check sign-in and API connectivity after deployment; publishing alone does not validate server configuration. The shared session-provider prerequisite above still blocks production authentication until implemented.
+### Environment mapping and IIS ZIP
+
+The supplied OCP workflow uses ASPNETCORE_ENVIRONMENT=Development for UAT and Production for PROD. Local development is also Development, but is not the same security boundary. Explicitly configure the audience, trusted proxies, TLS, AllowedHosts and database targets for UAT too. Never turn on automatic migrations in shared UAT or use Development for PROD.
+
+Publish an environment-specific ZIP using `RelatedPartiesRegisterPortal/Tools/Publish-Iis.ps1`. It runs on Windows PowerShell 5.1 (including invocation from CMD; PowerShell 7 is not required). It writes the non-secret 3scale base URL, Keycloak authority, client ID, public IIS hostname and deployment target into the published appsettings.json without modifying the tracked source file. Example from repository root (replace all values with approved settings):
+
+```cmd
+powershell.exe -NoProfile -File RelatedPartiesRegisterPortal\Tools\Publish-Iis.ps1 -Target UAT -ApiBaseUrl "https://gateway.example.test/related-parties/" -Authority "https://identity.example.test/realms/uat" -ClientId "example-uat-client" -PublicHost "portal-uat.example.test" -OutputZip "C:\Temp\RelatedPartiesRegister-UAT.zip"
+```
+
+For PROD change every environment-bound parameter including Target=PROD and output filename. The script validates HTTPS non-loopback URLs, gateway trailing slash, public DNS host and expected output files, and rejects environment JSON overrides. It does not contact IIS, set secrets or test real gateway routes.
+
+IIS administrator: configure `ASPNETCORE_ENVIRONMENT=Development` for UAT or `Production` for PROD and `Authentication__ClientSecret` in process-level configuration outside the deployment ZIP. Environment variables override packaged JSON; check stale overrides and recycle the application pool. Install the .NET 10 Hosting Bundle/ASP.NET Core Module, proper HTTPS binding, WebSocket support and approved key-storage permissions. Root-path hosting is assumed (`<base href="/">`); a virtual directory requires explicit path-base and callback testing. Do not copy user-secrets to IIS or place secrets in the ZIP or Git.
+
+**Production blocker:** the portal currently registers a distributed memory cache only in Development. RBI.Authentication requires an explicitly registered approved shared IDistributedCache before Production startup. The choice of provider and persisted Data Protection keys needs infrastructure approval; setting only environment variables is insufficient. Existing Development/UAT memory sessions are lost on pool recycle and are process-local; use a single worker temporarily and do not claim session continuity. Do not bypass the Production guard. Multi-replica deployment must also handle SignalR and refresh concurrency. Portal readiness currently proves only the host, not Keycloak/3scale reachability.
+
 
 ## Authorization
-- Roles and permissions are database data, not code. Roles (`admin`, `FL`, `PL`, `kapital`, `limiti`, `gost`) can be combined; every signed-in person without an explicit role is a Guest with read-only access.
-- Permissions follow the pattern `<AREA>_<ACTION>`: `FL_*`, `PL_*`, `LIMITI_*`, `KAPITAL_*` (VIEW, CREATE, EDIT, DELETE), `LISTS_VIEW`, `ADMINISTRATION_VIEW`, `ADMINISTRATION_MANAGE`. The frontend gates screens by permission; the API re-checks every endpoint (401 unauthenticated, 403 forbidden, 423 period locked).
+- Roles and permissions are database data, not code. Roles (`admin`, `FL`, `PL`, `kapital`, `limiti`, `HR`, `IT_ADMIN`, `gost`) can be combined; eligible authenticated identities without an explicit role receive the Guest baseline; inactive identities do not.
+- Permissions follow the pattern `<AREA>_<ACTION>`: `FL_*`, `PL_*`, `LIMITI_*`, `KAPITAL_*` (VIEW, CREATE, EDIT, DELETE), `CODE_LISTS_VIEW`, `ADMINISTRATION_VIEW`, `ADMINISTRATION_MANAGE`. The frontend gates screens by permission; the API re-checks every endpoint (401 unauthenticated, 403 forbidden, 423 period locked).
 - Four-eyes principle: the person who entered a record cannot verify it. The verify button is disabled for the author with an explanatory tooltip.
 - Administrators cannot deactivate or delete themselves or remove the last active administrator.
 - Identity binding uses the Keycloak subject; email and username changes are handled through the application user record.
@@ -134,9 +221,18 @@ SQL Server is the only persistent provider. Production never creates the schema,
 4. Submit the script through the central `rbbh-coredb-microsvcdb-cac` repository: branch from `UAT`, put the file in `schema/tables/`, `schema/DML/` or the matching object folder, open a PR to `UAT`, then create the GitHub Issue from the template (script link, PR, `db_name`, `Depend`, reason, deploy order, rollback). Move it to `GO-UAT` once the PR is merged and checked, verify in `QA`, then `GO-LIVE` and `Close`. DBA contact: `it-dba@raiffeisengroup.ba`.
 5. The OCP application never runs DDL. Update the database before or together with the API release; record row counts before and after data migrations.
 
-Data sources for lookups: the bank database server `bosnadb\HEAD` provides `kod.dbo.komitent` (`porez_broj`, `matbroj`, `naziv`) and `glava.dbo.grupekom` (`brojg`, `naziv_grupe`).
+Data sources for lookups: the configured DataHub server provides customer and GCC table mappings. Use the environment-approved read-only account; the main database account may not have reference-data permissions.
 
 Local SQL: configure `Database__ServerName`, `Database__Name` and `Database__IntegratedSecurity=true` for an approved test database in the process environment and run `dotnet ef database update` from `RelatedPartiesRegister`. The EF design-time factory does not load `.env`; launching the API from that directory with `Database__ApplyMigrations=true` is an alternative for an approved Development database. The application language-pack cache is invalidated when migrations update `LANGUAGE_PACKS` and advance its definition version.
+
+### December 2026 normalized registry migration
+
+The main ConnectedPartiesDbContext owns the historical migration contract. RegistryMigrationContext is an isolated design-time context with separate `__RegistryMigrationHistory` and explicitly supplied `REGISTRY_MIGRATION_CONNECTION_STRING`. RegistryReadContext is a read-only parity tool, not production DI. RegistryCompatibilityDbContext redirects existing registry CRUD to compatibility views and write triggers when `Database:UseNormalizedRegistry=true`. The normalized model separates individuals, typed relationship links and migration maps, preserving legal identity references and allocating IDs through sequences.
+
+- Registry migration sequence: `20261215160000_AddRegistrySchema`, `20261215161000_AddRegistryCompatibility`, `20261215163000_OptimizeRegistryWrites`. SQL resources are embedded in the API project.
+- Review `DBScripts/changes/20261215-registry-additive-rehearsal.sql`, `20261215-registry-complete-cutover.sql`, `20261215-registry-ef-migration-payload.sql` and read-only `20261216-registry-cleanup-preflight.sql`. Rehearse on a copy; stop legacy writers for coordinated cutover; verify both migration histories, mapping/count/value parity, graph validation, sequences, triggers and permissions. Do not execute both equivalent EF and standalone SQL migrations.
+- Enable normalized mode only after the approved offline cutover. Startup refuses normalized mode with automatic migration enabled or incomplete readiness. Legacy sources are intentionally frozen, not disposable. Run cleanup preflight, inspect dependencies including external consumers and obtain DBA/business approval before retirement. A successful preflight alone is not authorization to drop anything. Do not remove migration snapshots, compatibility contexts or SQL merely because the runtime does not directly reference them.
+
 
 ## Testing
 ```powershell
@@ -151,10 +247,12 @@ $env:BROWSER_FIXTURE_ROLE = "admin"; npm test      # repeat for gost, kapital, P
 - `Web.Blazor.Browser` (Playwright, workers=1, retries=0) covers role gates, mutations, validation, BS/EN/DE language switching, light and dark Axe, keyboard use and 375px layouts, once per role on the isolated BrowserHost.
 - BrowserHost and the deployed frontend have the same default output assembly name; build the frontend solution with `UseDistinctBrowserHostAssemblyName=true`.
 - Backend SQL tests need `RBBH_TEST_SQLSERVER` pointing at a disposable server without an initial catalog; they create and drop their own databases. Never point tests at production. Skipped tests are not passes.
-- Manual testing stays for visual design, real Keycloak login, e-mail content and generated report content.
+- GatewayConfigurationTests checks shared API base paths, deployment URL guards, unchanged timeouts and synthetic bearer forwarding without live network.
+- Manual testing stays for visual design, real Keycloak/3scale login and routes, session recycle, email and generated report content.
 
 ## Build, delivery and operations
 ```powershell
+# Raw local publish only; use Publish-Iis.ps1 for actual UAT/PROD ZIPs.
 $publish = Join-Path $env:TEMP 'RelatedPartiesRegisterPortal-publish'
 dotnet publish RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.csproj -c Release -o $publish
 docker build -f RelatedPartiesRegister/Dockerfile -t rbbh-api:local .
@@ -162,7 +260,7 @@ Compress-Archive -Path (Join-Path $publish '*') -DestinationPath "$publish.zip" 
 ```
 - The three supplied workflows are `build-and-push-artifact.yaml`, `codeql.yml` and `deploy-to-ocp.yaml`. The backend image build uses the repository root as its Docker context and `PROJECT_PATH=RelatedPartiesRegister`. The CodeQL build uses `SOLUTION_PATH=RelatedPartiesRegister.csproj` and `NUGET_CONFIG_PATH=nuget.config`. The frontend is **not** deployed by these workflows: publish it for IIS, package the published contents as a zip, and install with approved IIS configuration and HTTPS bindings.
 - Configure GitHub environment variables `PROJECT_PATH=RelatedPartiesRegister`, `SOLUTION_PATH=RelatedPartiesRegister.csproj`, `NUGET_CONFIG_PATH=nuget.config`, `IMAGE_NAME`, `ARTIFACTORY_REGISTRY`, `ARTIFACTORY_REPOSITORY`, `ARTIFACTORY_USERNAME`, `OCP_SERVER`, `OCP_PROJECT_NAME` and `DOTNET_VERSION`. Configure `ARTIFACTORY_TOKEN` and `OCP_TOKEN` as secrets. The supplied deploy workflow does not inject API settings or secrets into a new deployment; provision its runtime environment and trusted CA before rollout. Do not treat a successful image build as proof of a working API.
-- Health: `/health/live` (process only) and `/health/ready` (SQL connectivity, 503 on failure). Probe hosts must be in `AllowedHosts`. After a rollout also verify TLS and redirects, sign-in and permissions, deep links, notifications and the database state; an HTTP 200 alone is not enough.
+- Backend health: `/health/live` (process only) and `/health/ready` (SQL connectivity and schema/migration readiness, 503 on failure). Portal health is process-level without gateway readiness checks. Probe hosts must be in `AllowedHosts`. After a rollout also verify TLS and redirects, sign-in and permissions, deep links, notifications and the database state; an HTTP 200 alone is not enough.
 - Logs are structured with correlation IDs. `/metrics` must be reachable only through an approved network or auth policy. Alerting should cover error rate, database or Keycloak unavailability, failed migrations and report-generation failures.
 - The API exposes `/metrics` independently of a scrape configuration. Configure any approved Prometheus scraper externally with the required authorization; the obsolete local `prometheus.yml` was not wired into deployment.
 - Routine maintenance: security updates, controlled migrations, database backup, audit-log review, secret rotation, periodic role and permission review.
@@ -174,12 +272,9 @@ The supplied build workflow publishes a backend image on `release*` pushes or ma
 Manage enabled languages in **LANGUAGES** and edit translations in
 **LANGUAGE_PACKS**. An enabled language with a supported two- or three-letter
 culture code appears in the application's language selector without adding a
-frontend JSON file. Missing entries fall back to the configured default
-language and then to packaged resources. The packaged translations support
-startup and API outages.
+frontend JSON file. Missing entries fall back to the configured database default language and then remain resource keys. The last successfully loaded pack for the same language can be retained on refresh failure. Static frontend fallback translations are disabled.
 
-Apply migration `20261129143000_LocalizeUserFacingBackendText` to seed the
-remaining frontend and backend display resources in BS, EN and DE. Existing
+Apply the approved localization migration sequence, including `20261215190000_CompleteDatabaseLanguagePacks`, to seed frontend and backend display resources in BS, EN and DE. Existing
 entries are preserved. Background email uses `Localization__DefaultLanguage`
 and resolves its text when delivered. Workbook headers that identify import
 columns form part of the supported Excel formats.
@@ -210,11 +305,7 @@ receive in-app and email reminders. IT Admin and the system administrator can
 edit notes. The IT Admin role adds only `RELEASE_NOTES_MANAGE` to the normal
 application baseline. Older GitHub Releases remain accessible on the same page.
 Apply migration `20261128170000_TrackReleaseNotes` before enabling ingestion.
-The three supplied workflows do not create or submit release events. Ingestion
-requires an approved external caller for `/api/release-events` and a protected
-`ReleaseNotes__IngestToken` of at least 32 characters. The retained utilities
-under `RelatedPartiesRegister/Tools/release-notes` can prepare or preview event
-payloads but do not deploy anything by themselves.
+The three supplied workflows do not submit release metadata. The current ingestion path is the optional startup worker using `ReleaseNotes__DeploymentPayload`, not a public HTTP release-event endpoint. Tools under `RelatedPartiesRegister/Tools/release-notes` prepare/preview metadata. The worker currently accepts UAT metadata only under runtime environment UAT, but the supplied OCP workflow uses Development for UAT; align that explicit environment contract before enabling automatic ingestion.
 
 The optional Lighthouse utility audits application routes on mobile and desktop.
 Artifacts contain Lighthouse HTML/JSON, per-route diagnostic reports and a CSV
@@ -236,7 +327,10 @@ the supplied image-build workflow does not execute them.
 | BLOCKER | A Keycloak client secret was committed in an earlier version of `RelatedPartiesRegisterPortal/appsettings.json`. Tracked configuration is now blank, but the value remains in Git history. The authorized owner must rotate it in Keycloak and confirm that distributed copies are purged. History rewrite and rotation need explicit approval. |
 | BLOCKER | The frontend host has no approved shared session provider (`IDistributedCache`, shared Data Protection keys); production authentication fails closed until one is registered. |
 | HIGH | Proxy trust for the frontend must be bound from deployment configuration; replica, resource and rollout values need owner approval. Real SQL, Keycloak audience and redirects, mail and CA chains are untested against production. |
-| MEDIUM | Exports are unbounded and held in memory (imports are limited to 10 MB / 5,000 rows); measure under load before sizing pods. |
+| HIGH | UAT runs as Development in the supplied workflow; explicitly verify audience, TLS/proxy trust and disabled automatic migrations. Release metadata also needs a consistent UAT runtime mapping. |
+| HIGH | Normalized registry requires approved DBA cutover, both migration histories and readiness verification before activation. |
+| MEDIUM | Backend exports are held in memory (imports limited to 10 MB / 5,000 rows); measure DataHub/search, reports and export payloads through the actual gateway. |
+| MEDIUM | Portal health endpoints do not establish gateway or identity availability; real IIS smoke tests remain necessary. |
 
 ## Requirements and coverage
 Original binary specifications are retained in `requirements/`; the older PDF is superseded. For current code-level contracts use the API controllers, frontend clients and tests as the source of truth. Changes normally begin on `development`; validate the backend and frontend solutions and test the six browser roles before promotion. The supplied workflows do not generate release notes or run browser tests.

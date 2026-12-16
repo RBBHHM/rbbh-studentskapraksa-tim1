@@ -5,8 +5,12 @@ using RBI.Authentication;
 using RBI.Authorization;
 using RBI.Localization;
 using RBBH.RelatedPartiesRegister.Web.Security;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseSerilog((context, logger) => logger
+    .ReadFrom.Configuration(context.Configuration)
+    .Enrich.FromLogContext());
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
