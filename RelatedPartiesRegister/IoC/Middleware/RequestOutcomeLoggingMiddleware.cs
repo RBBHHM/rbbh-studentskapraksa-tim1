@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Routing;
-using RBBH.ConnectedParties.Helpers.Constants;
+using RBBH.ConnectedParties.IoC.Extensions.Logging;
 
 namespace RBBH.ConnectedParties.IoC.Middleware;
 
@@ -29,7 +29,7 @@ public sealed class RequestOutcomeLoggingMiddleware(RequestDelegate next, ILogge
             var elapsed = Stopwatch.GetElapsedTime(started);
             logger.Log(elapsed.TotalSeconds >= 5 ? LogLevel.Warning : LogLevel.Debug,
                 "Caller cancelled request. Method {RequestMethod}. Route {Route}. Phase {Phase}. ElapsedMs {ElapsedMs}. TraceId {TraceId}. RequestId {RequestId}",
-                context.Request.Method, route, context.Items["FinancePhase"] ?? "Request", elapsed.TotalMilliseconds,
+                SafeRequestLog.Method(context.Request.Method), route, context.Items["FinancePhase"] ?? "Request", elapsed.TotalMilliseconds,
                 Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier, context.TraceIdentifier);
             return;
         }
@@ -53,8 +53,8 @@ public sealed class RequestOutcomeLoggingMiddleware(RequestDelegate next, ILogge
         }
         logger.Log(status >= 500 ? LogLevel.Error : LogLevel.Warning,
             "API request rejected. Method {RequestMethod}. Route {Route}. Status {StatusCode}. FailureCode {FailureCode}. ElapsedMs {ElapsedMs}. TraceId {TraceId}. RequestId {RequestId}. CorrelationId {CorrelationId}",
-            context.Request.Method, route, status, code, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            SafeRequestLog.Method(context.Request.Method), route, status, code, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             Activity.Current?.TraceId.ToString(), context.TraceIdentifier,
-            context.Request.Headers[AppConstants.CORRELATION_ID].ToString());
+            SafeRequestLog.CorrelationId(context));
     }
 }

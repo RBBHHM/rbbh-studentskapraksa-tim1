@@ -155,7 +155,7 @@ public sealed class RuntimeLocalizationCatalog(ConnectedPartiesDbContext db, IOp
         if (!cache.Values.TryGetValue(diagnostic, out _))
         {
             cache.Values.Set(diagnostic, true, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10) });
-            logger.LogWarning("Localization resource missing. Language {Language}. ResourceKey {ResourceKey}", language, key);
+            logger.LogWarning("Localization resource missing from the requested language pack.");
         }
         return key;
     }

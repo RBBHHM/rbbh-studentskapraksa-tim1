@@ -1,6 +1,7 @@
 using System.Text.Json;
 using RBBH.ConnectedParties.BL.ServiceInterfaces;
 using RBBH.ConnectedParties.Helpers;
+using RBBH.ConnectedParties.IoC.Extensions.Logging;
 
 namespace RBBH.ConnectedParties.Middlewares;
 
@@ -29,7 +30,7 @@ public class PeriodLockMiddleware
         {
             _logger.LogWarning(
                 "Global period lock blocked request. Method {Method}. Route {Route}",
-                context.Request.Method,
+                SafeRequestLog.Method(context.Request.Method),
                 (context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)");
 
             context.Response.StatusCode = StatusCodes.Status423Locked;

@@ -15,19 +15,9 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Logging
 
         public void Enrich(LogEvent logEvent, ILogEventPropertyFactory propertyFactory)
         {
-            var headers = _httpContextAccessor.HttpContext?.Request?.Headers;
-            if (headers != null)
-            {
-                foreach (var header in headers)
-                {
-                    if (header.Key.Equals(AppConstants.CORRELATION_ID))
-                    {
-                        // Add X-Correlation-ID into the Log Console. This is triggered for each log.
-                        logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty($"{header.Key}", header.Value.ToString()));
-                    }
-
-                }
-            }
+            var correlationId = SafeRequestLog.CorrelationId(_httpContextAccessor.HttpContext);
+            if (correlationId is not null)
+                logEvent.AddPropertyIfAbsent(propertyFactory.CreateProperty(AppConstants.CORRELATION_ID, correlationId));
         }
     }
 }

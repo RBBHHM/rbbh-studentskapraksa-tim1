@@ -2,6 +2,7 @@ using RBBH.ConnectedParties.Exceptions.Helpers;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using RBBH.ConnectedParties.IoC.Extensions.Logging;
 
 namespace RBBH.ConnectedParties.Exceptions
 {
@@ -21,7 +22,7 @@ namespace RBBH.ConnectedParties.Exceptions
             var failure = SafeFailureDiagnostics.From(exception);
             logger.Log(statusCode >= 500 ? LogLevel.Error : LogLevel.Warning,
                 "API operation failed. Method {RequestMethod}. Route {Route}. Status {StatusCode}. FailureCode {FailureCode}. FailureType {FailureType}. FailureSource {FailureSource}. SqlNumber {SqlNumber}. UpstreamStatus {UpstreamStatus}. TraceId {TraceId}",
-                httpContext.Request.Method,
+                SafeRequestLog.Method(httpContext.Request.Method),
                 route,
                 statusCode,
                 failure.Code,
@@ -38,7 +39,7 @@ namespace RBBH.ConnectedParties.Exceptions
                 Detail = statusCode >= 500
                     ? RBBH.ConnectedParties.Localization.BackendMessages.Text("request.unavailable.detail")
                     : RBBH.ConnectedParties.Localization.BackendMessages.Text("request.invalid.detail"),
-                Instance = $"{httpContext.Request.Method} {route}"
+                Instance = $"{SafeRequestLog.Method(httpContext.Request.Method)} {route}"
             };
             problem.Extensions["traceId"] = httpContext.TraceIdentifier;
             if (exception is BusinessRuleException business)

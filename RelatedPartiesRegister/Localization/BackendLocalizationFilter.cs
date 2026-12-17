@@ -61,7 +61,7 @@ public sealed class BackendLocalizationFilter(ILogger<BackendLocalizationFilter>
             }
             catch (FormatException)
             {
-                logger.LogWarning("Backend resource template invalid. ResourceKey {ResourceKey}", row.ResourceKey);
+                logger.LogWarning("Backend resource template invalid.");
             }
         }
         return labels;
