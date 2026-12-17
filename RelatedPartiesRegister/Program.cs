@@ -7,7 +7,6 @@ using RBBH.ConnectedParties.IoC.Middleware;
 using RBBH.ConnectedParties.IoC.Extensions.Authentication;
 using RBBH.ConnectedParties.IoC.Extensions.Databases;
 using RBBH.ConnectedParties.DL.Persistence;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using dotenv.net;
 using RBBH.ConnectedParties.Helpers;
@@ -16,7 +15,6 @@ DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
-builder.Services.AddApplicationForwardedHeaders(builder.Configuration, builder.Environment);
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-CSRF-TOKEN";
@@ -31,8 +29,6 @@ builder.Services.AddHostedService<RBBH.ConnectedParties.Services.DeploymentRelea
 
 // Build app
 var app = builder.Build();
-
-app.UseForwardedHeaders();
 
 // Enable Swagger page
 if (!builder.Environment.IsProduction())

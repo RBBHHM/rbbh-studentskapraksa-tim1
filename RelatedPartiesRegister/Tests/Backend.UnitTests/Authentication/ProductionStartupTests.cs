@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 using Moq;
 using RBBH.ConnectedParties.IoC.Extensions.Authentication;
 using RBBH.ConnectedParties.IoC.Extensions.Databases;
-using RBBH.ConnectedParties.IoC.Extensions.Security;
 
 namespace UnitTests.Authentication;
 
@@ -41,7 +40,6 @@ public sealed class ProductionStartupTests
         var environment = Environment(name);
         Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddAuthenticationExtension(Config(), environment));
         Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddDatabaseExtension(Config()));
-        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddApplicationForwardedHeaders(Config(), environment));
     }
 
     [Fact]
@@ -67,32 +65,5 @@ public sealed class ProductionStartupTests
         var error = Assert.Throws<InvalidOperationException>(() =>
             new ServiceCollection().AddDatabaseExtension(Config()));
         Assert.Contains("Database__ServerName", error.Message);
-    }
-
-    [Theory]
-    [InlineData("ReverseProxy:KnownNetworks:0", "0.0.0.0/0")]
-    [InlineData("ReverseProxy:KnownProxies:0", "not-an-ip")]
-    [InlineData("ReverseProxy:ForwardLimit", "0")]
-    [InlineData("AllowedHosts", "*")]
-    public void UnsafeProxyInputsHaveNoTrustAllFallback(string key, string value)
-    {
-        var settings = new Dictionary<string, string?>
-        {
-            ["ReverseProxy:KnownProxies:0"] = "10.20.30.40",
-            ["ReverseProxy:ForwardLimit"] = "1", ["AllowedHosts"] = "public.example.test", [key] = value
-        };
-        Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddApplicationForwardedHeaders(Config(settings), Environment("Production")));
-    }
-
-    [Fact]
-    public void UnconfiguredDevelopmentKeepsFrameworkLoopbackTrust()
-    {
-        var services = new ServiceCollection();
-        services.AddApplicationForwardedHeaders(Config(), Environment("Development"));
-        using var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<IOptions<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>>().Value;
-        Assert.NotEmpty(options.KnownIPNetworks);
-        Assert.NotEmpty(options.KnownProxies);
-        Assert.Equal(1, options.ForwardLimit);
     }
 }

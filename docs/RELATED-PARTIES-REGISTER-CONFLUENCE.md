@@ -6,7 +6,7 @@
 |---|---|
 | Document ID | RPR-DOC-001 |
 | Application baseline | v2.0.0; development, f144d447db367f5a4233929dbe911fc840c3e269 |
-| Document version | 1.1 — JWT compatibility revision after the source baseline |
+| Document version | 1.2 — JWT compatibility and backend hosting simplification after the source baseline |
 | Status | Draft — za poslovnu, arhitektonsku, sigurnosnu i operativnu reviziju |
 | Datum | 17.12.2026. |
 | Organizacijska jedinica | Data Core Stream (prema izvornoj specifikaciji) |
@@ -1490,7 +1490,7 @@ dotnet test RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.slnx -p:Us
 | FinanceMonthly__Enabled/ConnectionString/CustomerKeyColumn/Currency/BalanceColumn/OffBalanceColumn | approved finance source; MonthlyTables mappings |
 | Email__From/SendEmailWithHtmlBodyUrl | backend HTTP mail |
 | Localization__LanguagesCodebook/LanguagePacksCodebook/DefaultLanguage | canonical LANGUAGES/LANGUAGE_PACKS and default BS |
-| ReverseProxy__KnownProxies/Networks/ForwardLimit, Cors__AllowedOrigins, AllowedHosts | explicit trusted peers, finite hop, approved origins |
+| Cors__AllowedOrigins, AllowedHosts | Approved origins and hosts. Backend requires no custom ReverseProxy settings, matching Data Products. |
 | Application__PublicUrl | correct environment IIS link in messages |
 | ReleaseNotes__DeploymentPayload | optional validated payload; environment mismatch blocker |
 
@@ -1500,7 +1500,7 @@ dotnet test RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.slnx -p:Us
 2. Open RelatedPartiesRegisterPortal.slnx → right-click portal project → Publish → UAT profile. Release / framework-dependent .NET 10, Development runtime marker. Profile stamps UAT non-secret gateway, realm/client, AllowedHosts, Deployment:Target and SingleWorker. 
 3. Inspect bin/Publish/UAT contents for DATA_CORE.dll, web.config, appsettings.json, appsettings.Development.json and static assets. No source, tests, secret exposure in wwwroot. Zip **contents**, not outer publish folder. Private server config only through approved restricted IIS transfer.
 4. IIS administrator: .NET 10 Hosting Bundle/ANCM, HTTPS binding, WebSockets, one dedicated worker identity, Maximum Worker Processes=1, persistent protected keys (Load User Profile=True and setProfileEnvironment=true or approved registry), no unapproved overlap; correct environment overrides; exact public callbacks registered in Keycloak. Smoke after recycle.
-5. PROD profile is pending approved URL/realm/client; don't copy UAT. Verify Production flags, selected JWT validation mode and trusted proxies. For the existing UAT client without a dedicated API audience, coordinate the backend rollout with removal of `KeycloakSettings__Audience` from OCP Secret/Deployment, restart the workload and confirm signed access-token claims `azp=ClientId` and payload `typ=Bearer` locally without exposing credentials. Keycloak mapper and IIS redeployment are not required solely for this change if these claims match. Prefer explicit resource audience when enabled by IAM.
+5. PROD profile is pending approved URL/realm/client; don't copy UAT. Verify Production flags, selected JWT validation mode, TLS and gateway routing. Backend does not register application-specific forwarded-header middleware. IIS uses standard RBI.Hosting defaults; direct backend OIDC redirects, if used outside the supported portal flow, require independent verification. For the existing UAT client without a dedicated API audience, coordinate the backend rollout with removal of `KeycloakSettings__Audience` from OCP Secret/Deployment, restart the workload and confirm signed access-token claims `azp=ClientId` and payload `typ=Bearer` locally without exposing credentials. Keycloak mapper and IIS redeployment are not required solely for this change if these claims match. Prefer explicit resource audience when enabled by IAM.
 
 ### 15.5 Backend CI/CD and database deployment
 

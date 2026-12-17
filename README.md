@@ -177,7 +177,7 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 | `KeycloakSettings__AdminClientId`, `__AdminClientSecret` | Only where the Keycloak administration lookup is used. |
 | `Email__From`, `Email__SendEmailWithHtmlBodyUrl` | Approved sender and full HTML mail endpoint, required in every environment. Test projects supply isolated transports. |
 | `Application__PublicUrl` | Frontend URL for email buttons and the logo. Use the user-accessible HTTPS address in UAT/Production. Development defaults to https://localhost:5002. |
-| `ReverseProxy__KnownProxies__N`, `__KnownNetworks__N`, `__ForwardLimit`, `AllowedHosts` | Production requires explicit trusted peers or bounded CIDRs, a positive hop limit and non-wildcard hosts. |
+| `AllowedHosts` | ASP.NET Core host filtering; use approved backend host names in deployed environments. No application-specific ReverseProxy configuration is required. |
 | `Cors__AllowedOrigins__N` | Approved browser origins only. |
 
 **Frontend**
@@ -192,7 +192,7 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 
 ### Environment mapping and IIS ZIP
 
-The supplied OCP workflow uses ASPNETCORE_ENVIRONMENT=Development for UAT and Production for PROD. Local development is also Development, but is not the same security boundary. Explicitly verify the chosen JWT validation mode, trusted proxies, TLS, AllowedHosts and database targets for UAT too. For the existing UAT client without a dedicated API audience mapper, remove `KeycloakSettings__Audience` from the OCP Secret/Deployment when rolling out this backend. Verify the actual access-token claims without exposing the token, then verify the protected API through 3scale. No portal rebuild or Keycloak mapper is required for this change if the existing access token has the expected claims. A dedicated API audience remains the stronger resource-binding control; client binding is not equivalent. Never turn on automatic migrations in shared UAT or use Development for PROD.
+The supplied OCP workflow uses ASPNETCORE_ENVIRONMENT=Development for UAT and Production for PROD. Local development is also Development, but is not the same security boundary. Explicitly verify the chosen JWT validation mode, TLS, AllowedHosts and database targets for UAT too. Like Data Products, the backend does not register custom forwarded-header middleware or require ReverseProxy environment variables. 3scale and the OCP router remain infrastructure components. The frontend keeps the standard RBI.Hosting defaults for IIS. Direct backend OIDC redirects (outside the supported portal flow) must be verified separately if used. For the existing UAT client without a dedicated API audience mapper, remove `KeycloakSettings__Audience` from the OCP Secret/Deployment when rolling out this backend. Verify the actual access-token claims without exposing the token, then verify the protected API through 3scale. No portal rebuild or Keycloak mapper is required for this change if the existing access token has the expected claims. A dedicated API audience remains the stronger resource-binding control; client binding is not equivalent. Never turn on automatic migrations in shared UAT or use Development for PROD.
 
 **Preferred UAT delivery: Visual Studio folder publish (no script).**
 
@@ -338,8 +338,8 @@ the supplied image-build workflow does not execute them.
 | BLOCKER | A Keycloak client secret was committed in an earlier version of `RelatedPartiesRegisterPortal/appsettings.json`. Tracked client-secret values are blank, but the old value remains in Git history. The authorized owner must rotate it in Keycloak and confirm that distributed copies are purged. History rewrite and rotation need explicit approval. |
 | HIGH | UAT folder publish profile has the supplied gateway and prior UAT realm/client; confirm effective Keycloak client, current rotated secret and callback configuration. Both IIS hostnames are known; PROD gateway/identity settings and profile are pending. |
 | HIGH | SingleWorker mode is implemented for the confirmed one-worker IIS topology. Verify persistent protected key ring, automatic SSO after restart, and no parallel workers before release. A move to multiple workers requires a separate shared provider and coordination design. |
-| HIGH | Proxy trust for the frontend must be bound from deployment configuration; replica, resource and rollout values need owner approval. Real SQL, Keycloak token claims and redirects, mail and CA chains are untested against production. |
-| HIGH | UAT runs as Development in the supplied workflow; explicitly verify JWT client/audience validation mode, TLS/proxy trust and disabled automatic migrations. Release metadata also needs a consistent UAT runtime mapping. |
+| HIGH | Frontend IIS uses standard RBI.Hosting defaults; replica, resource and rollout values need owner approval. Real SQL, Keycloak token claims and redirects, mail and CA chains are untested against production. |
+| HIGH | UAT runs as Development in the supplied workflow; explicitly verify JWT client/audience validation mode, TLS/gateway routing and disabled automatic migrations. Release metadata also needs a consistent UAT runtime mapping. |
 | HIGH | Normalized registry requires approved DBA cutover, both migration histories and readiness verification before activation. |
 | MEDIUM | Backend exports are held in memory (imports limited to 10 MB / 5,000 rows); measure DataHub/search, reports and export payloads through the actual gateway. |
 | MEDIUM | Portal health endpoints do not establish gateway or identity availability; real IIS smoke tests remain necessary. |
