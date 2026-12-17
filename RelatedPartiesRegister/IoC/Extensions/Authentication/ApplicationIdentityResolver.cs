@@ -26,18 +26,17 @@ public sealed class ApplicationIdentityResolver(ConnectedPartiesDbContext db)
                 return new(null, true);
         }
 
-        var email = (principal.FindFirst(ClaimTypes.Email)?.Value ?? principal.FindFirst("email")?.Value)?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(email)) return new(null, false); // Virtual Guest reads only; mutations require actor email.
+        // The bank's central AD/HIID username is unique, managed by IAM and not
+        // user-editable. Email is contact data, not a key for application access.
+        var username = RBBH.ConnectedParties.Helpers.AuthenticatedActor.DirectoryUsername(principal);
+        if (username is null) return new(null, false);
+        var normalized = username.ToUpperInvariant();
         var matches = await db.AppUsers.IgnoreQueryFilters()
-            .Where(user => user.Email.Trim().ToLower() == email).Take(2).ToListAsync();
+            .Where(user => user.Username.Trim().ToUpper() == normalized).Take(2).ToListAsync();
         if (matches.Count == 0) return new(null, false);
         if (matches.Any(user => !user.IsActive)) return new(null, true);
-        if (matches.Count != 1 || matches[0].KeycloakSubjectConfirmed)
-            return new(null, false); // Virtual Guest only; never link or inherit another subject's explicit roles.
-
-        var verified = principal.FindAll("email_verified").Any(claim => bool.TryParse(claim.Value, out var value) && value);
-        if (string.IsNullOrEmpty(subject) || subject.Length > 100 || !verified)
-            return new(null, false); // No explicit grants from an unconfirmed legacy/placeholder identifier.
+        if (matches.Count != 1 || matches[0].KeycloakSubjectConfirmed || string.IsNullOrEmpty(subject))
+            return new(null, false); // Never take over a different established subject.
 
         var candidateId = matches[0].Id;
         return await UsersMutationBoundary.ExecuteAsync(db, async () =>
@@ -46,9 +45,9 @@ public sealed class ApplicationIdentityResolver(ConnectedPartiesDbContext db)
             if (!row.IsActive) return new ApplicationIdentity(null, true);
             if (row.KeycloakSubjectConfirmed)
                 return row.KeycloakId == subject ? new ApplicationIdentity(row, false) : new ApplicationIdentity(null, false);
-            // Recheck the compatibility key inside the mutation boundary as well.
+            // Recheck the directory username inside the mutation boundary as well.
             var currentMatches = await db.AppUsers.IgnoreQueryFilters()
-                .Where(user => user.Email.Trim().ToLower() == email).Take(2).ToListAsync();
+                .Where(user => user.Username.Trim().ToUpper() == normalized).Take(2).ToListAsync();
             if (currentMatches.Any(user => !user.IsActive)) return new ApplicationIdentity(null, true);
             if (currentMatches.Count != 1 || currentMatches[0].Id != candidateId)
                 return new ApplicationIdentity(null, false);

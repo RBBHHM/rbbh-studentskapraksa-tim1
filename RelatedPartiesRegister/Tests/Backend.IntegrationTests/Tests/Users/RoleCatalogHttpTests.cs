@@ -18,7 +18,6 @@ public abstract class RoleCatalogFixture : RoleRequestFixture
         base.ConfigureServices(services);
         services.AddScoped<RoleCatalogService>();
         services.AddScoped<IAppUserService, AppUserService>();
-        services.AddHttpClient<KeycloakAdminService>();
     }
 
     protected async Task<RoleCatalogDTO> CreateCatalog(string name = "custom-reviewer")

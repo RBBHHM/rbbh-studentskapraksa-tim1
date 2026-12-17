@@ -33,7 +33,7 @@ Browser <-- HTTPS / SignalR --> IIS / Blazor Server (RelatedPartiesRegisterPorta
 - **Portal** renders the screens and tracks UI state. Business rules are validated again by the API; hiding a menu entry is never a security control.
 - **API** applies business rules, authorization, period locks and audit. It is the only component that reaches the database.
 - **Keycloak** issues tokens. The frontend sends the current user bearer token via 3scale, and the API independently validates signature, issuer and expiry; it enforces a configured API audience or, when none is configured, checks the signed Keycloak access-token claims `azp` (the configured client ID) and `typ=Bearer`.
-- **Account linkage** matches a unique active local record on a verified Keycloak email for its first subject link; later email changes never rebind it. Reconcile production identities and rotate any previously exposed credentials before granting access.
+- **Account linkage** matches the IAM-managed, non-user-editable AD/HIID `preferred_username` from a validated access token to a unique active local account on first access; no email verification or Keycloak Admin API. The actual subject is linked automatically; later username/email changes do not rebind an established subject. Keep directory-managed username claims unique and non-editable. Reconcile production identities and rotate any previously exposed credentials before granting access.
 - **Code lists** (`CodeLists`, `CodeListDefinitions`) supply every dropdown and multi-select. Business option lists must not be hardcoded: a guard test fails the build when a literal option or a new static business list appears.
 - **Localization**: application text and enabled languages are read exclusively from the `LANGUAGE_PACKS` and `LANGUAGES` database codebooks through the localization API. Missing resources remain keys (or the last successfully loaded pack for the same language is kept on refresh failure). Historical BS/EN/DE contract fixtures live under `RelatedPartiesRegisterPortal/Tests/Fixtures/Localization` and are not deployed.
 - **Errors** are returned as safe `ProblemDetails` with a trace ID; technical detail goes only to the log. Logs carry correlation IDs and must never contain tokens, passwords or client secrets.
@@ -70,7 +70,7 @@ Vendored source revision and integrity receipts remain in `RelatedPartiesRegiste
 
 | Module | Portal API client | Backend route prefix | Business service(s) |
 | --- | --- | --- | --- |
-| Identity and profile | ProfileApi | api/auth/profile, api/auth/modules | ApplicationIdentityResolver, RoleClaimsTransformation, KeycloakAdminService |
+| Identity and profile | ProfileApi | api/auth/profile, api/auth/modules | ApplicationIdentityResolver, RoleClaimsTransformation |
 | Physical persons and family | RelatedPersonsApi | api/related-persons, api/verification/physical-person | RelatedPersonService, ImmediateFamilyPolicy |
 | Legal persons, GCC and customers | LegalEntitiesApi | api/legal-entities, api/bank-reference, api/verification/legal-person | LegalEntityService, SqlBankReferenceSource |
 | Limits | LimitsApi | api/limiti | LimitService, LegalEntityService |
@@ -174,7 +174,6 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 | `Localization__LanguagesCodebook`, `__LanguagePacksCodebook`, `__DefaultLanguage` | Canonical codebook identifiers (must match `LANGUAGES` and `LANGUAGE_PACKS`); default language `BS`. |
 | `BankReference__Enabled`, `BankReference__ServerName`, `BankReference__Database` | DataHub defaults are configured in backend appsettings with customer and GCC table mappings. A complete `BankReference__User` / `BankReference__Password` read-only credential override takes precedence; otherwise the main `Database__*` login is used. Partial override makes reference lookups unavailable. |
 | `FinanceMonthly__Enabled`, `__ConnectionString`, `__CustomerKeyColumn`, `__Currency`, `__BalanceColumn`, `__OffBalanceColumn`, `FinanceMonthly:MonthlyTables` | Approved monthly finance source for regulatory reports. Disabled means snapshots are labelled non-authoritative. |
-| `KeycloakSettings__AdminClientId`, `__AdminClientSecret` | Only where the Keycloak administration lookup is used. |
 | `Email__From`, `Email__SendEmailWithHtmlBodyUrl` | Approved sender and full HTML mail endpoint, required in every environment. Test projects supply isolated transports. |
 | `Application__PublicUrl` | Frontend URL for email buttons and the logo. Use the user-accessible HTTPS address in UAT/Production. Development defaults to https://localhost:5002. |
 | `AllowedHosts` | ASP.NET Core host filtering; use approved backend host names in deployed environments. No application-specific ReverseProxy configuration is required. |

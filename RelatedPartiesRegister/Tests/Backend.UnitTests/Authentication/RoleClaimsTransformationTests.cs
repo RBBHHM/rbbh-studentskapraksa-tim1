@@ -110,7 +110,7 @@ public sealed class RoleClaimsTransformationTests
     }
 
     [Fact]
-    public async Task VerifiedEmailBootstrapUsesApplicationNormalization()
+    public async Task SubjectAndDirectoryUsernameUseApplicationNormalization()
     {
         await using var db = InMemoryContextFactory.Create();
         await DevelopmentDataSeeder.EnsureApplicationRolesAsync(db);
@@ -120,6 +120,36 @@ public sealed class RoleClaimsTransformationTests
         await new RoleClaimsTransformation(db).TransformAsync(principal);
 
         Assert.True(principal.HasClaim("permission", ApplicationPermissions.CapitalEdit));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("false")]
+    public async Task PreProvisionedDirectoryUserReceivesAssignedRolesOnFirstSsoWithoutEmailVerification(string? emailVerified)
+    {
+        await using var db = InMemoryContextFactory.Create();
+        await DevelopmentDataSeeder.EnsureApplicationRolesAsync(db);
+        await AssignAsync(db, "new@example.com", ApplicationAccessRoles.Limits);
+        var local = await db.AppUsers.SingleAsync();
+        local.Username = "bank-user";
+        local.KeycloakSubjectConfirmed = false;
+        local.KeycloakId = "placeholder";
+        await db.SaveChangesAsync();
+
+        // A different directory username cannot obtain the grants merely by using the email.
+        var stranger = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim("sub", "stranger-subject"), new Claim("preferred_username", "other-user"),
+            new Claim(ClaimTypes.Email, local.Email)], "Test"));
+        await new RoleClaimsTransformation(db).TransformAsync(stranger);
+        Assert.False(stranger.HasClaim("permission", ApplicationPermissions.LimitsEdit));
+
+        var claims = new List<Claim> { new("sub", "real-subject"), new("preferred_username", "BANK-USER") };
+        if (emailVerified is not null) claims.Add(new("email_verified", emailVerified));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
+        await new RoleClaimsTransformation(db).TransformAsync(principal);
+        Assert.True(principal.HasClaim("permission", ApplicationPermissions.LimitsEdit));
+        Assert.Equal("real-subject", local.KeycloakId);
+        Assert.True(local.KeycloakSubjectConfirmed);
     }
 
     [Fact]
@@ -284,7 +314,7 @@ public sealed class RoleClaimsTransformationTests
     }
 
     private static ClaimsPrincipal Principal(string email, string? subject = null) => new(new ClaimsIdentity(
-        new[] { new Claim(ClaimTypes.Email, email), new Claim("email_verified", "true") }
+        new[] { new Claim(ClaimTypes.Email, email), new Claim("preferred_username", email.Trim()), new Claim("email_verified", "true") }
             .Concat([new Claim("sub", subject ?? "subject:" + email.Trim().ToLowerInvariant())]), "Test"));
 
     private static async Task AssignAsync(

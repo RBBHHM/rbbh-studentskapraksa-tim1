@@ -17,7 +17,7 @@ public sealed class UserProfilesSqlTests : AuthenticatedApiFixture
     protected override bool UseSql => true;
     protected override void ConfigureServices(IServiceCollection services)
     {
-        services.AddScoped<IAppUserService, AppUserService>(); services.AddHttpClient<KeycloakAdminService>();
+        services.AddScoped<IAppUserService, AppUserService>();
     }
 
     [SqlServerFact]

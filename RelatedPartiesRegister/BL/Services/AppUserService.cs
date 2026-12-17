@@ -8,10 +8,9 @@ using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.BL.Services;
 
-public partial class AppUserService(ConnectedPartiesDbContext dbContext, KeycloakAdminService keycloakAdmin, IAuditService audit, IHttpContextAccessor? accessor = null) : IAppUserService
+public partial class AppUserService(ConnectedPartiesDbContext dbContext, IAuditService audit, IHttpContextAccessor? accessor = null) : IAppUserService
 {
     private readonly ConnectedPartiesDbContext _db = dbContext;
-    private readonly KeycloakAdminService _keycloakAdmin = keycloakAdmin;
     private readonly IAuditService _audit = audit;
 
     public async Task<Result<GetUsersResponseDTO>> GetUsersAsync(
@@ -51,7 +50,7 @@ public partial class AppUserService(ConnectedPartiesDbContext dbContext, Keycloa
             .Select(assignment => new { assignment.UserId, assignment.RoleId, assignment.Role.Name })
             .ToListAsync(ct);
         var rolesByUser = (assignments ?? []).ToLookup(assignment => assignment.UserId);
-        var eligibleUsers = users.Where(user => user.IsActive && user.KeycloakSubjectConfirmed).Select(user => user.Id).ToHashSet();
+        var eligibleUsers = users.Where(user => user.IsActive).Select(user => user.Id).ToHashSet();
         var roleIds = (assignments ?? []).Where(assignment => eligibleUsers.Contains(assignment.UserId))
             .Select(assignment => assignment.RoleId).Distinct().ToArray();
         var grants = roleIds.Length == 0 ? null : await _db.RolePermissions.AsNoTracking()
@@ -63,9 +62,7 @@ public partial class AppUserService(ConnectedPartiesDbContext dbContext, Keycloa
         var result = users.Select(user =>
         {
             var roles = rolesByUser[user.Id];
-            IEnumerable<string> permissions = user.KeycloakSubjectConfirmed
-                ? roles.SelectMany(role => grantsByRole[role.RoleId])
-                : [];
+            IEnumerable<string> permissions = roles.SelectMany(role => grantsByRole[role.RoleId]);
             return new UserDTO
             {
                 Id = user.Id,
@@ -111,17 +108,9 @@ public partial class AppUserService(ConnectedPartiesDbContext dbContext, Keycloa
             user.Username.Trim().ToUpper() == requestedUsername || user.Email.Trim().ToUpper() == normalizedAddress, ct))
             return Result<UserDTO>.ValidationError(duplicateMessage, code: "users.duplicate");
 
-        var lookup = await _keycloakAdmin.FindByEmailAsync(normalizedEmail, ct);
-        if (lookup.Status == KeycloakLookupStatus.Missing)
-            return Result<UserDTO>.ValidationError(BackendMessages.Message("validation.users.identity.missing"), code: "users.identity_missing");
-        if (lookup.Status == KeycloakLookupStatus.Ambiguous)
-            return Result<UserDTO>.ValidationError(BackendMessages.Message("errors.identity.ambiguous"), code: "identity.ambiguous");
-        // An unavailable lookup leaves the local profile pending, without effective grants.
-        var identity = lookup.Identity;
-        var keycloakId = identity?.Subject ?? Guid.NewGuid().ToString();
-        dto.Username = identity?.Username ?? dto.Username;
-        dto.FirstName = identity?.FirstName ?? dto.FirstName;
-        dto.LastName = identity?.LastName ?? dto.LastName;
+        // Business users may not exist in Keycloak until their first SSO login.
+        // Store a local account and assignments without calling external admin APIs.
+        var keycloakId = Guid.NewGuid().ToString();
         return await UsersMutationBoundary.ExecuteAsync(_db, async () =>
         {
         var username = dto.Username.Trim(); var normalizedName = username.ToUpperInvariant();
@@ -135,8 +124,8 @@ public partial class AppUserService(ConnectedPartiesDbContext dbContext, Keycloa
         var roleNames = localRoles.Select(role => role.Name).ToList();
         var user = new AppUser
         {
-            KeycloakId = keycloakId, // Unconfirmed placeholder when provider administration is disabled.
-            KeycloakSubjectConfirmed = identity is not null,
+            KeycloakId = keycloakId, // Replaced automatically with the real subject on the first SSO request.
+            KeycloakSubjectConfirmed = false,
             Username = dto.Username.Trim(),
             FirstName = dto.FirstName.Trim(),
             LastName = dto.LastName.Trim(),
@@ -187,7 +176,7 @@ public partial class AppUserService(ConnectedPartiesDbContext dbContext, Keycloa
             IdentityConfirmed = user.KeycloakSubjectConfirmed,
             Roles = roleNames,
             EffectivePermissions = user.IsActive ? (await _db.RolePermissions
-                .Where(mapping => user.KeycloakSubjectConfirmed && mapping.Role.IsActive && mapping.Permission.IsActive && roleNames.Contains(mapping.Role.Name))
+                .Where(mapping => mapping.Role.IsActive && mapping.Permission.IsActive && roleNames.Contains(mapping.Role.Name))
                 .Select(mapping => mapping.Permission.Code).ToListAsync())
                 .Concat(RolePermissionMatrix.PermissionsByRole[ApplicationAccessRoles.Guest]).Distinct(StringComparer.Ordinal).ToList() : []
         });

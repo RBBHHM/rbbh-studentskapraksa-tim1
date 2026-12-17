@@ -18,7 +18,7 @@ public sealed class ControllerResourcesSqlTests : RoleCatalogFixture
     {
         base.ConfigureServices(services);
         services.AddScoped<BackendLocalizationFilter>();
-        services.AddScoped<IAppUserService, AppUserService>(); services.AddHttpClient<KeycloakAdminService>();
+        services.AddScoped<IAppUserService, AppUserService>();
         services.AddScoped<ICapitalService, CapitalService>(); services.AddScoped<ICodeListService, CodeListService>();
     }
 

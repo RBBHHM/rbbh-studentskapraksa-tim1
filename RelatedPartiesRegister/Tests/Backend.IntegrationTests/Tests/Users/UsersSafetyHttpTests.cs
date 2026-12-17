@@ -46,17 +46,17 @@ public sealed class UsersSafetyHttpTests : UsersHttpFixture
             Assert.True(user.IsActive); Assert.False(user.KeycloakSubjectConfirmed);
             Assert.False(await db.UserRoles.AnyAsync(mapping => mapping.UserId == created.Id));
             var principal = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim("sub", "guest-fixture-subject"), new Claim(ClaimTypes.Email, user.Email)], "Fixture"));
+                new Claim("sub", "guest-fixture-subject"), new Claim("preferred_username", "guest-fixture"), new Claim(ClaimTypes.Email, user.Email)], "Fixture"));
             await new RoleClaimsTransformation(db).TransformAsync(principal);
             Assert.True(principal.IsInRole(ApplicationAccessRoles.Guest));
             Assert.False(principal.HasClaim("permission", ApplicationPermissions.AdministrationManage));
-            Assert.Equal("CREATE", Assert.Single(await db.AuditLogs.ToListAsync()).Action);
+            Assert.Equal(new[] { "CREATE", "SUBJECT_LINK" }, (await db.AuditLogs.Select(row => row.Action).ToListAsync()).Order().ToArray());
         }
         Assert.Equal(HttpStatusCode.OK, (await Mutate(_client, created.Id, "deactivate")).StatusCode);
         await using var disabledScope = _app.Services.CreateAsyncScope();
         var disabledDb = disabledScope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
         var disabled = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim("sub", "guest-fixture-subject"), new Claim(ClaimTypes.Email, created.Email)], "Fixture"));
+            new Claim("sub", "guest-fixture-subject"), new Claim("preferred_username", "guest-fixture"), new Claim(ClaimTypes.Email, created.Email)], "Fixture"));
         await new RoleClaimsTransformation(disabledDb).TransformAsync(disabled);
         Assert.False(disabled.IsInRole(ApplicationAccessRoles.Guest));
         Assert.Empty(disabled.FindAll("permission"));

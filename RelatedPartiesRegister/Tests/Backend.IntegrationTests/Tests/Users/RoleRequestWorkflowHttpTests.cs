@@ -19,7 +19,6 @@ public abstract class RoleRequestFixture : AuthenticatedApiFixture
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddScoped<IAppUserService, AppUserService>();
-        services.AddHttpClient<KeycloakAdminService>();
         services.AddScoped<RoleRequestService>(); services.AddScoped<NotificationDispatcher>();
         services.AddSingleton<RuntimeLocalizationCache>(); services.AddOptions<RuntimeLocalizationOptions>();
         services.AddScoped<RuntimeLocalizationCatalog>();
@@ -90,6 +89,7 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
         using var recipient = NewClient("onboarded");
+        recipient.DefaultRequestHeaders.Add("X-Email-Verified", "false");
         using var unrelated = NewClient("unrelated");
         var inbox = await recipient.GetFromJsonAsync<JsonElement>("/api/notifications");
         Assert.Equal(2, inbox.GetProperty("total").GetInt32());
@@ -149,14 +149,14 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
     }
 
     [Fact]
-    public async Task UnverifiedEmailAndUnknownRoleCannotCreateARequest()
+    public async Task DirectoryUserCanRequestWithoutEmailVerificationButUnknownRoleIsRejected()
     {
         using var guest = NewClient("guest"); guest.DefaultRequestHeaders.Add("X-Email-Verified", "false");
         var body = new { clientRequestId = Guid.NewGuid(), purpose = "new", roleIds = new[] { await Role(ApplicationAccessRoles.LegalPersons) } };
-        Assert.Equal(HttpStatusCode.Forbidden, (await guest.PostAsJsonAsync("/api/role-requests", body)).StatusCode);
-        guest.DefaultRequestHeaders.Remove("X-Email-Verified");
-        Assert.Equal(HttpStatusCode.BadRequest, (await guest.PostAsJsonAsync("/api/role-requests", new { clientRequestId = Guid.NewGuid(), purpose = "new", roleIds = new[] { Random.Shared.NextInt64(1L << 32, 1L << 50) } })).StatusCode);
-        await InDatabase(async db => { Assert.Empty(db.RoleRequests); Assert.Empty(db.Notifications); });
+        Assert.Equal(HttpStatusCode.Created, (await guest.PostAsJsonAsync("/api/role-requests", body)).StatusCode);
+        using var other = NewClient("other-guest");
+        Assert.Equal(HttpStatusCode.BadRequest, (await other.PostAsJsonAsync("/api/role-requests", new { clientRequestId = Guid.NewGuid(), purpose = "new", roleIds = new[] { Random.Shared.NextInt64(1L << 32, 1L << 50) } })).StatusCode);
+        await InDatabase(async db => { Assert.Single(db.RoleRequests); Assert.False(await db.AppUsers.AnyAsync(user => user.KeycloakId == "guest")); });
     }
 
     [Fact]

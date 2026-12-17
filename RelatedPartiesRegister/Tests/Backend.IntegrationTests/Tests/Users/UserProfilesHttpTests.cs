@@ -54,14 +54,14 @@ public sealed class UserProfilesHttpTests : UsersHttpFixture
     }
 
     [Fact]
-    public async Task ValidExternalEmailIsAcceptedButAnUnconfirmedMappingDoesNotClaimPrivilegedEffectiveAccess()
+    public async Task LocalAccountCanBeProvisionedWithoutProviderLookup()
     {
         var response = await _client.PostAsJsonAsync("/api/users", new CreateUserDTO
         { Username = "new-user", FirstName = "Fixture", LastName = "User", Email = "person@external.example", RoleIds = [await RoleId(ApplicationAccessRoles.LegalPersons)] });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var row = await response.Content.ReadFromJsonAsync<UserDTO>();
         Assert.False(row!.IdentityConfirmed); Assert.Contains(ApplicationAccessRoles.LegalPersons, row.Roles);
-        Assert.DoesNotContain(ApplicationPermissions.LegalPersonsCreate, row.EffectivePermissions);
+        Assert.Contains(ApplicationPermissions.LegalPersonsCreate, row.EffectivePermissions);
         Assert.Contains(ApplicationPermissions.LegalPersonsView, row.EffectivePermissions);
     }
 }
@@ -69,7 +69,7 @@ public sealed class UserProfilesHttpTests : UsersHttpFixture
 public sealed class UserCreateWithoutIdentityLookupHttpTests : UsersHttpFixture
 {
     [Fact]
-    public async Task DuplicateIsRejectedAndNewUserRemainsPendingWhenLookupIsUnavailable()
+    public async Task DuplicateIsRejectedAndNewUserIsProvisionedWithoutLookup()
     {
         var request = new
         {
@@ -81,7 +81,7 @@ public sealed class UserCreateWithoutIdentityLookupHttpTests : UsersHttpFixture
         var user = (await success.Content.ReadFromJsonAsync<UserDTO>())!;
         Assert.False(user.IdentityConfirmed);
         Assert.Contains(ApplicationAccessRoles.LegalPersons, user.Roles);
-        Assert.DoesNotContain(ApplicationPermissions.LegalPersonsCreate, user.EffectivePermissions);
+        Assert.Contains(ApplicationPermissions.LegalPersonsCreate, user.EffectivePermissions);
         foreach (var duplicateRequest in new[]
         {
             request with { Username = "another-user" },

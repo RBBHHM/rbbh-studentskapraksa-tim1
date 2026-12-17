@@ -11,6 +11,17 @@ public static class AuthenticatedActor
     public static string? Subject(ClaimsPrincipal principal) =>
         principal.FindFirst("sub")?.Value ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
+    // Only the directory-managed preferred_username claim is suitable for initial
+    // local account matching; never substitute display name, email or request data.
+    public static string? DirectoryUsername(ClaimsPrincipal principal)
+    {
+        if (principal.Identity?.IsAuthenticated != true) return null;
+        var names = principal.FindAll("preferred_username").Select(claim => claim.Value.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return names.Length == 1 && names[0].Length is > 0 and <= 100 && !names[0].Any(char.IsControl)
+            ? names[0] : null;
+    }
+
     public static ActorIdentity Capture(ClaimsPrincipal principal) => new(
         Subject(principal), Email(principal),
         ApplicationUserId(principal),

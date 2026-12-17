@@ -106,8 +106,6 @@ internal static partial class BrowserHostProgram
         builder.Services.AddOptions<FinanceMonthlyOptions>().Bind(builder.Configuration.GetSection("FinanceMonthly"));
         builder.Services.PostConfigure<FinanceMonthlyOptions>(options => options.Enabled = false);
         builder.Services.AddScoped<IFinanceMonthlySource, SqlFinanceMonthlySource>();
-        builder.Configuration["KeycloakSettings:AdminClientSecret"] = "";
-        builder.Services.AddHttpClient<KeycloakAdminService>().ConfigurePrimaryHttpMessageHandler(() => new NoIdentityNetwork());
         builder.Configuration["Email:From"] = "";
         builder.Configuration["Email:SendEmailWithHtmlBodyUrl"] = "";
         var app = builder.Build();
@@ -391,9 +389,4 @@ internal static partial class BrowserHostProgram
     }
     private sealed record UsersMutationFixture(long Id, string Action, long[]? RoleIds);
     private sealed record PeriodResponseFixture(long Id, string Message);
-    private sealed class NoIdentityNetwork : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Browser fixtures never call the identity provider.");
-    }
 }

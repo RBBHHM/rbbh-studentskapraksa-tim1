@@ -28,7 +28,7 @@ internal static class UserAccountNotices
     {
         if (string.IsNullOrWhiteSpace(user.Email)) return;
 
-        // Bind pending inbox notices to the account until its verified subject is linked.
+        // Bind pending inbox notices to the account until its SSO subject is automatically linked.
         // Removal mail remains addressable after the account row has been deleted.
         db.Notifications.Add(new ApplicationNotification
         {

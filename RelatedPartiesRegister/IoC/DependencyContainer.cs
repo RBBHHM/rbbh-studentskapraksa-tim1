@@ -54,7 +54,6 @@ namespace RBBH.ConnectedParties.IoC
             services.AddScoped<RBBH.ConnectedParties.Localization.BackendLocalizationFilter>();
             services.AddScoped<ICodeListService, CodeListService>();
             services.AddScoped<IRelatedPersonService, RelatedPersonService>();
-            services.AddHttpClient<KeycloakAdminService>();
             services.AddScoped<IAppUserService, AppUserService>();
             services.AddScoped<IAuditService, AuditService>();
             services.AddScoped<IPeriodLockRepository, PeriodLockRepository>();

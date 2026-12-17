@@ -39,11 +39,10 @@ public sealed class RoleRequestService(ConnectedPartiesDbContext db, IHttpContex
     public async Task<RoleRequestResult> Submit(CreateRoleRequestDTO input, CancellationToken ct)
     {
         var subject = Subject;
-        var verified = Principal.FindAll("email_verified").Any(claim => bool.TryParse(claim.Value, out var value) && value);
-        var username = Principal.FindFirst("preferred_username")?.Value ?? subject;
+        var username = AuthenticatedActor.DirectoryUsername(Principal);
         var first = Principal.FindFirst("given_name")?.Value ?? "";
         var last = Principal.FindFirst("family_name")?.Value ?? "";
-        if (username.Length > 100 || first.Length > 100 || last.Length > 100 ||
+        if (first.Length > 100 || last.Length > 100 ||
             input.ClientRequestId == Guid.Empty || input.Purpose is not ("new" or "change") ||
             input.RoleIds.Length > 20 || input.RoleIds.Distinct().Count() != input.RoleIds.Length ||
             (input.Purpose == "new" && input.RoleIds.Length == 0) || input.Note?.Length > 1000)
@@ -51,15 +50,18 @@ public sealed class RoleRequestService(ConnectedPartiesDbContext db, IHttpContex
 
         return await Locked(async () =>
         {
-            // A confirmed subject uses its registered address. Only new identities rely on a verified token email.
-            var confirmedEmail = await db.AppUsers.AsNoTracking()
+            // The signed SSO subject and centrally managed username identify the
+            // applicant. Email is only the contact address, no verification flow.
+            var account = await db.AppUsers.AsNoTracking()
                 .Where(user => user.KeycloakSubjectConfirmed && user.KeycloakId == subject)
-                .Select(user => user.Email).SingleOrDefaultAsync(ct);
+                .Select(user => new { user.Username, user.Email }).SingleOrDefaultAsync(ct);
+            var directoryUsername = account?.Username ?? username;
             var tokenEmail = Principal.FindFirst(ClaimTypes.Email)?.Value ?? Principal.FindFirst("email")?.Value;
-            var email = (confirmedEmail ?? (verified ? tokenEmail : null))?.Trim().ToLowerInvariant();
-            if (email is not { Length: > 0 and <= 200 } ||
+            var email = (account?.Email ?? tokenEmail)?.Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(directoryUsername) || directoryUsername.Length > 100 ||
+                email is not { Length: > 0 and <= 200 } ||
                 !MailAddress.TryCreate(email, out var address) || address.Address != email)
-                return RoleRequestResult.Failure(403, "identity.verified_email_required");
+                return RoleRequestResult.Failure(400, "role_request.invalid");
 
             if (await IsInactiveApplicant(subject, email, ct)) return RoleRequestResult.Failure(403, "identity.inactive");
             var prior = await Query().SingleOrDefaultAsync(row => row.RequesterSubject == subject && row.ClientRequestId == input.ClientRequestId, ct);
@@ -77,7 +79,7 @@ public sealed class RoleRequestService(ConnectedPartiesDbContext db, IHttpContex
             var reviewers = await AdministrationGrants.Managers(db).ToListAsync(ct);
             if (reviewers.Count == 0) return RoleRequestResult.Failure(503, "role_request.approver_unavailable");
             var row = new RoleRequest { ClientRequestId = input.ClientRequestId, RequesterSubject = subject,
-                Username = username, FirstName = first, LastName = last, Email = email, Purpose = input.Purpose, Note = input.Note?.Trim() };
+                Username = directoryUsername, FirstName = first, LastName = last, Email = email, Purpose = input.Purpose, Note = input.Note?.Trim() };
             row.RequestedRoles = roles.Select(role => new RequestedRole { Role = role, RoleId = role.Id, RequestId = row.Id }).ToList();
             db.RoleRequests.Add(row);
             db.AuditLogs.Add(Audit("ROLE_REQUEST", null, new { row.Purpose, Roles = roles.Select(role => role.Name) }));

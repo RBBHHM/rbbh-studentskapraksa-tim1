@@ -117,16 +117,16 @@ test("deactivate/reactivate and permanent delete require confirmation and preser
   await expect(page.getByRole("status").filter({ hasText: "Korisnik je obrisan." })).toBeVisible();
   const state = await (await request.get("/__fixtures/users-state", { headers })).json(); expect(state.audit.map((entry: { action: string }) => entry.action)).toEqual(["DEACTIVATE", "REACTIVATE", "DELETE"]);
 });
-test("unconfirmed Keycloak identity is explicitly flagged, not silently displayed as verified", async ({ page, request }) => {
+test("pre-provisioned account displays its assigned roles without a confirmation warning", async ({ page, request }) => {
   expect((await request.post("/__fixtures/users-unconfirmed", { headers })).status()).toBe(204);
   await visit(page);
   const row = page.getByRole("row").filter({ hasText: "unconfirmed@fixture.test" });
   await expect(row).toBeVisible();
-  await expect(row.locator('[data-identity="unconfirmed"]')).toHaveText("Identitet nije potvrđen");
+  await expect(row.locator('[data-identity="unconfirmed"]')).toHaveCount(0);
   await expect(row).toContainText("Fizička lica");
   await page.reload(); await interactive(page);
   await expect(page.getByRole("row").filter({ hasText: "unconfirmed@fixture.test" })
-    .locator('[data-identity="unconfirmed"]')).toBeVisible();
+    .locator('[data-identity="unconfirmed"]')).toHaveCount(0);
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
 

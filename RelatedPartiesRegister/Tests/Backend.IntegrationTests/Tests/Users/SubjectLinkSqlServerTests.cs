@@ -29,7 +29,7 @@ public sealed class SubjectLinkSqlServerTests
             Assert.Equal(placeholder, migrated.KeycloakId);
             Assert.False(migrated.KeycloakSubjectConfirmed);
             var principal = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim("sub", "real-fixture-subject"), new Claim(ClaimTypes.Email, "subject@example.test"), new Claim("email_verified", "true")], "Fixture"));
+                new Claim("sub", "real-fixture-subject"), new Claim(ClaimTypes.Email, "subject@example.test"), new Claim("preferred_username", "fixture"), new Claim("email_verified", "false")], "Fixture"));
             Assert.Equal(migrated.Id, (await new ApplicationIdentityResolver(db).ResolveAsync(principal)).User!.Id);
             await using var fresh = new ConnectedPartiesDbContext(options);
             var linked = await fresh.AppUsers.SingleAsync(user => user.Id == migrated.Id);

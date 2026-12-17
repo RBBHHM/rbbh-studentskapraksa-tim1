@@ -46,7 +46,7 @@ else
             <thead><tr><th scope="col">@T["users.user"]</th><th scope="col">@T["users.email"]</th><th scope="col">@T["users.col-accesses"]</th><th scope="col" class="registry-center">@T["users.status"]</th>@if (_canWrite) { <th scope="col" class="registry-center registry-actions-cell">@T["users.actions"]</th> }</tr></thead>
             <tbody>@foreach (var user in _result.Users)
             {
-                <tr @key="user.Id"><td><strong>@user.FirstName @user.LastName</strong><br /><span class="registry-sub">@user.Username</span></td><td>@user.Email</td><td>@(user.IsActive && user.Roles.Count == 0 ? RoleLabel(GuestRole) : string.Join(", ", user.Roles.Select(RoleLabel)))@if (!user.IdentityConfirmed) { <br /><span class="registry-sub" data-identity="unconfirmed">@T["users.identity-unconfirmed"]</span> }</td><td class="registry-center"><Indicator Kind="@(user.IsActive ? "active" : "inactive")" Label="@T[user.IsActive ? "users.active" : "users.inactive"]" /></td>
+                <tr @key="user.Id"><td><strong>@user.FirstName @user.LastName</strong><br /><span class="registry-sub">@user.Username</span></td><td>@user.Email</td><td>@(user.IsActive && user.Roles.Count == 0 ? RoleLabel(GuestRole) : string.Join(", ", user.Roles.Select(RoleLabel)))</td><td class="registry-center"><Indicator Kind="@(user.IsActive ? "active" : "inactive")" Label="@T[user.IsActive ? "users.active" : "users.inactive"]" /></td>
                 @if (_canWrite)
                 {
                     <td class="registry-actions-cell"><div class="registry-row-actions">
@@ -197,8 +197,8 @@ else
             else
             {
                 var result = await Api.CreateAsync(draft.ToRequest(), _token);
-                if (result.User is not { } created) return result.ErrorKey ?? "errors.unavailable";
-                _notice = created.IdentityConfirmed || draft.SelectedRoles.Length == 0 ? "toast.user-created" : "toast.user-created-pending";
+                if (result.User is null) return result.ErrorKey ?? "errors.unavailable";
+                _notice = "toast.user-created";
             }
             _draft = null;
             _noticeVersion++;

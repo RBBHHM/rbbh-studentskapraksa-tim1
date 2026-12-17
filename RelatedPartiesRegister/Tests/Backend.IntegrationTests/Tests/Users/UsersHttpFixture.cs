@@ -55,7 +55,6 @@ public abstract class UsersHttpFixture : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
         builder.Configuration["KeycloakSettings:Issuer"] = "";
-        builder.Configuration["KeycloakSettings:AdminClientSecret"] = "";
         builder.Services.AddExceptionHandlingExtension(builder.Environment);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddControllersExtension();
@@ -71,7 +70,6 @@ public abstract class UsersHttpFixture : IAsyncLifetime
         builder.Services.AddApplicationAuthorization();
         builder.Services.AddScoped<IAppUserService, AppUserService>();
         builder.Services.AddScoped<IAuditService, AuditService>();
-        builder.Services.AddHttpClient<KeycloakAdminService>().ConfigurePrimaryHttpMessageHandler(() => new NoOutboundRequests());
         _app = builder.Build();
         _app.UseExceptionHandler();
         _app.UseAuthentication();
@@ -166,12 +164,6 @@ public abstract class UsersHttpFixture : IAsyncLifetime
         _client.Dispose();
         await _app.DisposeAsync();
         await CleanUpDatabaseAsync();
-    }
-
-    private sealed class NoOutboundRequests : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("This isolated discovery must never call Keycloak or another network service.");
     }
 
     private sealed class IdentityFixture(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)

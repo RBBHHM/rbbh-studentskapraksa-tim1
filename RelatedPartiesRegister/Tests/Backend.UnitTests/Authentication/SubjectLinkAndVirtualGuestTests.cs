@@ -15,16 +15,16 @@ public sealed class SubjectLinkAndVirtualGuestTests
         await using var db = Store(Guid.NewGuid().ToString());
         db.AppUsers.Add(Legacy(active: false)); await db.SaveChangesAsync();
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new("sub", "new-subject"),
-            new("email", "person@example.test"), new("email_verified", "true")], "OidcFixture"));
+            new("email", "person@example.test"), new("preferred_username", "person")], "OidcFixture"));
         await new RoleClaimsTransformation(db).TransformAsync(principal);
         Assert.False(principal.IsInRole(ApplicationAccessRoles.Guest));
         Assert.Empty(principal.FindAll("permission"));
     }
     private static ConnectedPartiesDbContext Store(string name) => new(new DbContextOptionsBuilder<ConnectedPartiesDbContext>().UseInMemoryDatabase(name).Options);
-    private static ClaimsPrincipal Identity(string subject = "real-subject", string email = "person@example.test", bool verified = true) =>
-        new(new ClaimsIdentity([new("sub", subject), new(ClaimTypes.Email, email), new("email_verified", verified.ToString())], "Fixture"));
+    private static ClaimsPrincipal Identity(string subject = "real-subject", string email = "person@example.test", bool verified = true, string username = "person") =>
+        new(new ClaimsIdentity([new("sub", subject), new(ClaimTypes.Email, email), new("preferred_username", username), new("email_verified", verified.ToString())], "Fixture"));
     private static AppUser Legacy(string email = "person@example.test", bool active = true) => new()
-    { Email = email, Username = Guid.NewGuid().ToString(), KeycloakId = Guid.NewGuid().ToString(), IsActive = active };
+    { Email = email, Username = "person", KeycloakId = Guid.NewGuid().ToString(), IsActive = active };
 
     [Fact]
     public async Task UnmappedAuthenticatedIdentityHasVirtualGuestWithoutStoredGuestRoleOrUser()
@@ -37,22 +37,22 @@ public sealed class SubjectLinkAndVirtualGuestTests
     }
 
     [Fact]
-    public async Task LegacyPlaceholderCannotBindWithoutVerifiedEmail()
+    public async Task LegacyPlaceholderCannotBindUsingEmailAlone()
     {
         await using var db = Store(Guid.NewGuid().ToString()); var user = Legacy(); db.AppUsers.Add(user); await db.SaveChangesAsync();
-        var result = await new ApplicationIdentityResolver(db).ResolveAsync(Identity(user.KeycloakId, verified: false));
+        var result = await new ApplicationIdentityResolver(db).ResolveAsync(Identity(user.KeycloakId, verified: false, username: "other"));
         Assert.Null(result.User); Assert.False(result.Denied); Assert.False((await db.AppUsers.SingleAsync()).KeycloakSubjectConfirmed);
         Assert.Empty(db.AuditLogs);
     }
 
     [Fact]
-    public async Task ApprovedFirstLinkPersistsActualSubjectAndNeverRebindsOnLaterEmailChange()
+    public async Task DirectoryUsernameFirstLinkPersistsActualSubjectAndNeverRebindsOnLaterEmailChange()
     {
         var name = Guid.NewGuid().ToString();
         await using (var db = Store(name))
         {
             db.AppUsers.Add(Legacy()); await db.SaveChangesAsync();
-            var result = await new ApplicationIdentityResolver(db).ResolveAsync(Identity(email: "  Person@Example.Test  "));
+            var result = await new ApplicationIdentityResolver(db).ResolveAsync(Identity(email: "  Person@Example.Test  ", verified: false, username: " PERSON "));
             Assert.False(result.Denied); Assert.True(result.User!.KeycloakSubjectConfirmed);
         }
         await using var read = Store(name); var saved = await read.AppUsers.SingleAsync();
@@ -65,7 +65,7 @@ public sealed class SubjectLinkAndVirtualGuestTests
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public async Task DisabledLegacyOrConfirmedAccountCannotRegainGuestViaEmail(bool confirmed, bool sameSubject)
+    public async Task DisabledLegacyOrConfirmedAccountCannotRegainGuestViaUsername(bool confirmed, bool sameSubject)
     {
         await using var db = Store(Guid.NewGuid().ToString()); var user = Legacy(active: false);
         user.KeycloakSubjectConfirmed = confirmed; db.AppUsers.Add(user); await db.SaveChangesAsync();
@@ -75,7 +75,7 @@ public sealed class SubjectLinkAndVirtualGuestTests
     }
 
     [Fact]
-    public async Task VerifiedEmailCannotOverrideAnotherConfirmedSubject()
+    public async Task DirectoryUsernameCannotOverrideAnotherConfirmedSubject()
     {
         await using var db = Store(Guid.NewGuid().ToString()); var user = Legacy();
         user.KeycloakSubjectConfirmed = true; db.AppUsers.Add(user); await db.SaveChangesAsync();
@@ -84,7 +84,7 @@ public sealed class SubjectLinkAndVirtualGuestTests
     }
 
     [Fact]
-    public async Task AmbiguousActiveNormalizedEmailNeverLinksOrReceivesExplicitRoles()
+    public async Task AmbiguousDirectoryUsernameNeverLinksOrReceivesExplicitRoles()
     {
         await using var db = Store(Guid.NewGuid().ToString()); db.AppUsers.AddRange(Legacy(), Legacy(" PERSON@example.test ")); await db.SaveChangesAsync();
         var result = await new ApplicationIdentityResolver(db).ResolveAsync(Identity());
@@ -92,11 +92,11 @@ public sealed class SubjectLinkAndVirtualGuestTests
     }
 
     [Fact]
-    public async Task UnverifiedEmailNeverCreatesDurableSubjectLink()
+    public async Task UnverifiedEmailDoesNotBlockTrustedDirectoryUsernameLink()
     {
         await using var db = Store(Guid.NewGuid().ToString()); db.AppUsers.Add(Legacy()); await db.SaveChangesAsync();
         var result = await new ApplicationIdentityResolver(db).ResolveAsync(Identity(verified: false));
-        Assert.Null(result.User); Assert.False((await db.AppUsers.SingleAsync()).KeycloakSubjectConfirmed); Assert.Empty(db.AuditLogs);
+        Assert.NotNull(result.User); Assert.True((await db.AppUsers.SingleAsync()).KeycloakSubjectConfirmed); Assert.Single(db.AuditLogs);
     }
 
     [Fact]
