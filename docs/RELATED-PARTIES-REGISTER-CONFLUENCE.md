@@ -6,7 +6,7 @@
 |---|---|
 | Document ID | RPR-DOC-001 |
 | Application baseline | v2.0.0; development, f144d447db367f5a4233929dbe911fc840c3e269 |
-| Document version | 1.0 |
+| Document version | 1.1 — JWT compatibility revision after the source baseline |
 | Status | Draft — za poslovnu, arhitektonsku, sigurnosnu i operativnu reviziju |
 | Datum | 17.12.2026. |
 | Organizacijska jedinica | Data Core Stream (prema izvornoj specifikaciji) |
@@ -1327,13 +1327,13 @@ API signatures above referenciraju Request/Response DTO. Kompletni tipovi i fiel
 
 Centralni Keycloak server je SPNEGO/Kerberos service provider s odgovarajućim SSO keytabom. Corporate HIID/YubiKey logon omogućava ticket prema politici klijenta/domene; browser mora biti podešen da pregovara s odobrenim IAM originom. Portal koristi OIDC confidential client, authorization code + PKCE; scope openid profile email roles offline_access. IAM registruje tačan /signin-oidc i /signout-callback-oidc. App ne provjerava Kerberos ticket sama, ne preuzima YubiKey key i ne nosi keytab u ZIP-u. Valid ticket ili postojeća centralna sesija očekivano daju automatski login bez ručnog unosa; kad nemaju validan ticket/SAML/OIDC centralni session ili policy traži user interaction, ne zaobilaziti autentikaciju. Browser cookie Secure HttpOnly, osmosatni absolute/non-sliding lifetime; access/refresh tokeni zaštićeni server-side, ne u browser cookie niti JavaScriptu. Refresh prije expiry, scoped handler i session store. IDistributedCache u procesu SingleWorker; recycle gubi token sesiju i circuit; stale cookie se odbija, novi challenge ide Keycloak-u. Persistent Data Protection keys pod dedicated app-pool identity, zaštićeni DPAPI/registry po IIS policy, stabilna application name po targetu. Nema Redis/SQL session store; više workera/farm unsupported bez promjene arhitekture. Logout/sesija, centralna politika opoziva i reauthentication testirati.
 
-API JWT validacija signature, issuer, audience, expiry. UAT eksplicitno podesiti audience i trust iako runtime Development. Link prvi put na unique active local record prema verified email; subject je stabilna veza; naknadna promjena emaila ne rebinduje subject. Aktuelni grantovi iz baze; ne vjerovati samo UI visibility. Class/method policy katalog u 12; guest i HR iz 02. Four-eyes i self/last-admin kontrole su poslovna autorizacija, ne IAM uloge.
+API JWT validacija potpisa, issuer-a i roka važenja. API audience je opcionalan: ako je konfigurisan, validira se; bez njega se provjerava potpisani Keycloak claim `azp` (tačan ClientId) i payload `typ=Bearer`. UAT provjeriti odabrani režim i trust iako je runtime Development. Režim bez audience mappera kompatibilan je s pristupom Data Products, uz dodatnu provjeru klijenta; nije ekvivalentan namjenskoj API audience kontroli. Link prvi put na unique active local record prema verified email; subject je stabilna veza; naknadna promjena emaila ne rebinduje subject. Aktuelni grantovi iz baze; ne vjerovati samo UI visibility. Class/method policy katalog u 12; guest i HR iz 02. Four-eyes i self/last-admin kontrole su poslovna autorizacija, ne IAM uloge.
 
 ### 13.2 Threat Model / kontrole
 
 | Threat | Kontrola u dizajnu / potrebna verifikacija |
 |---|---|
-| Spoofing | OIDC PKCE, signed JWT issuer/audience/expiry; verify replay/invalid token, secure cookie |
+| Spoofing | OIDC PKCE, signed JWT issuer/expiry and configured audience or client-bound access token; verify replay/invalid token, secure cookie |
 | Tampering | TLS, backend validation, SQL parameterization/EF, no broad EXECUTE/DDL, concurrency, audit |
 | Repudiation | Actor provenance, immutable-at-UI audit, trace correlation; odobriti retention |
 | Information disclosure | Server token store, restricted ZIP, safe exceptions/logs, PII classification and export rights |
@@ -1344,7 +1344,7 @@ API JWT validacija signature, issuer, audience, expiry. UAT eksplicitno podesiti
 | XSS/CSRF | Framework encoding and auth/cookie flow; verify antiforgery on applicable mutating browser endpoints, CSP/headers as security review |
 | Dependency compromise | Vendored RBI source manifest, version review, CodeQL and dependency scan by approved tooling |
 
-Security acceptance: test 401/403, expired token, unsafe correlation inputs, invalid issuer/audience, role change, session recycle, forbidden mutations, malicious Excel/CSV fields, log leakage, exposed secrets. Do not claim ASVS conformance from code. Earlier Keycloak secret in Git history is release blocker until authorized owner rotates/purges exposures; do not include its value or rewrite tags/history without approved change. User secrets for local, env/secret manager preferred for server; if approved internal ZIP must include confidential secret, only server-side config and restricted transfer ACL, never public artifact/email/wwwroot. Privacy owner confirms lawful basis, retention, data subject handling, reporting recipients and security classification. No regulatory compliance attestation here.
+Security acceptance: test 401/403, expired token, unsafe correlation inputs, invalid issuer/audience (strict mode), wrong or missing azp and non-access-token types (compatibility mode), role change, session recycle, forbidden mutations, malicious Excel/CSV fields, log leakage, exposed secrets. Do not claim ASVS conformance from code. Earlier Keycloak secret in Git history is release blocker until authorized owner rotates/purges exposures; do not include its value or rewrite tags/history without approved change. User secrets for local, env/secret manager preferred for server; if approved internal ZIP must include confidential secret, only server-side config and restricted transfer ACL, never public artifact/email/wwwroot. Privacy owner confirms lawful basis, retention, data subject handling, reporting recipients and security classification. No regulatory compliance attestation here.
 
 ## 14. Reporting & Regulatory Data
 
@@ -1485,7 +1485,7 @@ dotnet test RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.slnx -p:Us
 | Deployment__Target / AllowedHosts | UAT/PROD, public host/probe |
 | Database__ServerName/Name/IntegratedSecurity/User/Password | backend SQL target and least privilege |
 | Database__ApplyMigrations / UseNormalizedRegistry | default false; no auto shared migrations; normalized only approved cutover |
-| KeycloakSettings__Issuer/PublicIssuer/ClientId/ClientSecret/Audience | backend JWT and client contract; admin credentials only where used |
+| KeycloakSettings__Issuer/PublicIssuer/ClientId/ClientSecret/Audience | backend JWT and client contract; Audience optional (remove legacy variable in compatibility mode); admin credentials only where used |
 | BankReference__Enabled/ServerName/Database/User/Password | DataHub, read-only approved override; partial credentials invalid |
 | FinanceMonthly__Enabled/ConnectionString/CustomerKeyColumn/Currency/BalanceColumn/OffBalanceColumn | approved finance source; MonthlyTables mappings |
 | Email__From/SendEmailWithHtmlBodyUrl | backend HTTP mail |
@@ -1500,7 +1500,7 @@ dotnet test RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.slnx -p:Us
 2. Open RelatedPartiesRegisterPortal.slnx → right-click portal project → Publish → UAT profile. Release / framework-dependent .NET 10, Development runtime marker. Profile stamps UAT non-secret gateway, realm/client, AllowedHosts, Deployment:Target and SingleWorker. 
 3. Inspect bin/Publish/UAT contents for DATA_CORE.dll, web.config, appsettings.json, appsettings.Development.json and static assets. No source, tests, secret exposure in wwwroot. Zip **contents**, not outer publish folder. Private server config only through approved restricted IIS transfer.
 4. IIS administrator: .NET 10 Hosting Bundle/ANCM, HTTPS binding, WebSockets, one dedicated worker identity, Maximum Worker Processes=1, persistent protected keys (Load User Profile=True and setProfileEnvironment=true or approved registry), no unapproved overlap; correct environment overrides; exact public callbacks registered in Keycloak. Smoke after recycle.
-5. PROD profile is pending approved URL/realm/client; don't copy UAT. Verify Production flags, valid audience and trusted proxies.
+5. PROD profile is pending approved URL/realm/client; don't copy UAT. Verify Production flags, selected JWT validation mode and trusted proxies. For the existing UAT client without a dedicated API audience, coordinate the backend rollout with removal of `KeycloakSettings__Audience` from OCP Secret/Deployment, restart the workload and confirm signed access-token claims `azp=ClientId` and payload `typ=Bearer` locally without exposing credentials. Keycloak mapper and IIS redeployment are not required solely for this change if these claims match. Prefer explicit resource audience when enabled by IAM.
 
 ### 15.5 Backend CI/CD and database deployment
 
@@ -1532,7 +1532,7 @@ Test scope: code-level unit, SQL integration, Playwright browser fixture, API co
 | TC-15 | Create and edit business record; inspect audit as granted/non-granted user | Actor/action/change as implemented, restricted access |
 | TC-16 | Switch BS/EN/DE, modify approved test pack, simulate refresh failure | DB runtime resources, fallback semantics |
 | TC-17 | Tracked version, IT edit, non-IT denial, mismatched environment payload | Correct version/authorization, invalid payload not accepted |
-| TC-18 | IIS→Keycloak→gateway→backend including prefix, upload, refresh, logout, recycle, invalid issuer/audience | End-to-end works; stale session rejected; no raw bearer in browser |
+| TC-18 | IIS→Keycloak→gateway→backend including prefix, upload, refresh, logout, recycle, invalid issuer/audience or wrong client/token type according to JWT mode | End-to-end works; stale session rejected; no raw bearer in browser |
 | TC-19 | Mail success/failure and raw log review; malicious line breaks in request | No recipient/subject/body or raw user input in operational log |
 | TC-20 | Guide and error path; empty/unavailable source and trace | Helpful safe error; navigation/localization |
 | TC-21 | DBA rehearsal legacy→normalized; both migration histories; counts, graph, sequences and permissions | Equal data, no custom stored procs, readiness success |
@@ -1552,7 +1552,7 @@ Application Support intake → classify business, permissions, infra or data →
 | Symptom | Triage | Owner / recovery |
 |---|---|---|
 | Login prompt/loop | central SSO ticket/policy, callback, clock, cookie, discovery, CA, redirect | IAM/IIS; fix approved config; no auth bypass |
-| Portal API unauthorized | token/session, issuer/audience, 3scale header mapping, DB linkage/active grants; status null can be client-side absence, not HTTP 401 | IAM/Gateway/API |
+| Portal API unauthorized | token/session, issuer, configured audience or client/token type, 3scale header mapping, DB linkage/active grants; status null can be client-side absence, not HTTP 401 | IAM/Gateway/API |
 | 403 | current role/perms, actor constraints | Business/admin; no self-grant |
 | 404/HTML through gateway | prefix slash, relative route, method mapping, upstream redirects | Gateway |
 | 423 | period state and workflow | Period owner |
@@ -1623,7 +1623,7 @@ RPR register povezanih lica; FL fizičko lice; PL pravno lice; GCC bank referenc
 | ID | Priority | Issue / next step |
 |---|---|---|
 | RISK-01 | Blocker | Historical exposed Keycloak secret; IAM owner rotate and confirm purge; no value in docs |
-| RISK-02 | High | UAT real SSO/gateway/audience/callback/CA not verified in this task; execute TC-18 |
+| RISK-02 | High | UAT real SSO/gateway/token validation/callback/CA not verified in this task; execute TC-18 |
 | RISK-03 | High | PROD gateway/realm/client/publish profile not supplied; obtain approval |
 | RISK-04 | High | Normalized cutover state, both migration histories and grants not confirmed; DBA rehearsal |
 | RISK-05 | High | No custom procedures post-migration; verify existing objects, stop obsolete writers |

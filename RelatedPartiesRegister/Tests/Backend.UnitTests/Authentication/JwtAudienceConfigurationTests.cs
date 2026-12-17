@@ -39,12 +39,18 @@ public sealed class JwtAudienceConfigurationTests
     [InlineData("Staging")]
     [InlineData("UAT")]
     [InlineData("")]
-    public void MissingAudienceOutsideDevelopmentFailsStartup(string environmentName)
+    public void MissingAudienceUsesClientBoundAccessTokenMode(string environmentName)
     {
         foreach (var audience in new string?[] { null, "", "  " })
         {
-            var error = Assert.Throws<InvalidOperationException>(() => Build(environmentName, audience));
-            Assert.Contains("KeycloakSettings:Audience", error.Message);
+            using var provider = Build(environmentName, audience);
+            var options = provider.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+                .Get(JwtBearerDefaults.AuthenticationScheme);
+            Assert.False(options.TokenValidationParameters.ValidateAudience);
+            Assert.True(options.TokenValidationParameters.ValidateIssuer);
+            Assert.True(options.TokenValidationParameters.ValidateLifetime);
+            Assert.True(options.TokenValidationParameters.ValidateIssuerSigningKey);
+            Assert.NotNull(options.Events.OnTokenValidated);
         }
     }
 

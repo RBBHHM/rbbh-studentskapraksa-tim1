@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using RBBH.ConnectedParties.Helpers.Constants;
 using System.Security.Claims;
@@ -36,10 +37,6 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
                 string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
                 throw new InvalidOperationException(
                     "Configure KeycloakSettings:Issuer, KeycloakSettings:ClientId and KeycloakSettings:ClientSecret before starting the API.");
-
-            if (!environment.IsDevelopment() && string.IsNullOrWhiteSpace(audience))
-                throw new InvalidOperationException(
-                    "KeycloakSettings:Audience must be configured outside Development.");
 
             // HTTP metadata is a local Development exception, not a string-prefix
             // exception for production or hosts such as localhost.attacker.test.
@@ -108,8 +105,10 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
                     options.Authority = issuer;
                     options.RequireHttpsMetadata = !localDevelopmentMetadata;
 
-                    // Only unconfigured Development keeps the local audience exception.
-                    // API access-token audience is separate from the OIDC client ID.
+                    // Data Products-compatible configuration: do not require an API audience
+                    // mapper when no dedicated audience is configured. In that mode, bind
+                    // the signed Keycloak access token to this application's client (azp).
+                    // An explicitly configured API audience retains strict validation.
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
                         ValidateIssuer = true,
@@ -128,8 +127,27 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Authentication
                     options.AutomaticRefreshInterval = TimeSpan.FromMinutes(10);
                     options.RefreshInterval = TimeSpan.FromSeconds(10);
 
+                    options.IncludeErrorDetails = false;
                     options.Events = new JwtBearerEvents
                     {
+                        OnTokenValidated = context =>
+                        {
+                            if (string.IsNullOrWhiteSpace(audience) &&
+                                (context.SecurityToken is not JsonWebToken token ||
+                                 !token.TryGetPayloadValue<string>("azp", out var authorizedParty) ||
+                                 !string.Equals(authorizedParty, clientId, StringComparison.Ordinal) ||
+                                 !token.TryGetPayloadValue<string>("typ", out var tokenType) ||
+                                 !string.Equals(tokenType, "Bearer", StringComparison.Ordinal)))
+                            {
+                                // No claim values, tokens or provider exception details in logs.
+                                var logger = context.HttpContext.RequestServices
+                                    .GetRequiredService<ILoggerFactory>().CreateLogger("AuthenticationFailure");
+                                logger.LogWarning("Bearer authentication rejected. FailureCode authentication.client_or_token_type_invalid. TraceId {TraceId}",
+                                    context.HttpContext.TraceIdentifier);
+                                context.Fail("An access token issued to the configured application client is required.");
+                            }
+                            return Task.CompletedTask;
+                        },
                         OnAuthenticationFailed = context =>
                         {
                             // Exception messages can contain token/claim data. Log only
