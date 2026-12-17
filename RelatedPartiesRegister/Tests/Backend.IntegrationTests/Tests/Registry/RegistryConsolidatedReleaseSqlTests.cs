@@ -77,11 +77,6 @@ public sealed class RegistryConsolidatedReleaseSqlTests
                 check.CommandText = "SELECT CASE WHEN OBJECT_ID(N'dbo.INDIVIDUALS',N'U') IS NULL AND OBJECT_ID(N'dbo.__RegistryMigrationHistory',N'U') IS NULL THEN 1 ELSE 0 END";
                 Assert.Equal(1, (int)(await check.ExecuteScalarAsync())!);
             }
-            var prohibited = script.Replace("DECLARE @Apply bit = 0;", "DECLARE @Apply bit = 1;")
-                .Replace("DECLARE @AllowDeferredGraphCheck bit = 0;", "DECLARE @AllowDeferredGraphCheck bit = 1;");
-            var error = await Assert.ThrowsAsync<SqlException>(() => Run(prohibited));
-            Assert.Equal(51217, error.Number);
-
             // Simulate the two local historical records observed on an existing database.
             // The release must preserve them without replaying their unavailable source.
             await Run("INSERT dbo.__EFMigrationsHistory (MigrationId, ProductVersion) VALUES (N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'10.0.3'), (N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns', N'10.0.3');");
@@ -92,6 +87,9 @@ public sealed class RegistryConsolidatedReleaseSqlTests
             await using var registry = new RegistryMigrationContext(new DbContextOptionsBuilder<RegistryMigrationContext>()
                 .UseSqlServer(connection.ConnectionString, server => server.MigrationsHistoryTable(RegistryMigrationContext.HistoryTable, "dbo")).Options);
             Assert.Empty(await registry.Database.GetPendingMigrationsAsync());
+            Assert.Equal(0, await legacy.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM sys.procedures WHERE is_ms_shipped=0").SingleAsync());
+
             await using var compatible = new RegistryCompatibilityDbContext(options);
             var health = new DatabaseHealthCheck(compatible);
             Assert.Equal(HealthStatus.Healthy, (await health.CheckHealthAsync(new HealthCheckContext())).Status);

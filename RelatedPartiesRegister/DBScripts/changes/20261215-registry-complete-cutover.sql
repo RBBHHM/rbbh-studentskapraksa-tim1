@@ -1,7 +1,7 @@
 /*
     RelatedPartiesRegDB — consolidated database release, 2026-12-15
-    Branch: development | source commit: 4e812d5bdd9e457b76f5c5077775f1fcd0ea7566
-    Includes all main migrations dated 2026-12-14 and 2026-12-15 plus all three RegistryMigrationContext migrations.
+    Branch: development | updated 2026-12-17 (procedure-free release)
+    Includes all main migrations dated 2026-12-14 and 2026-12-15 plus the 2026-12-17 procedure-free migrations in both contexts.
     Prerequisite: standard EF main migration history complete through 20261211180000_SeedReportCoverage.
     The unregistered 20260820150000_AddUniqueAppUserEmail source is not an EF migration ID;
     its effect is enforced by 20261124101000 and checked on APP_USERS.EMAIL below.
@@ -11,8 +11,7 @@
     One SQL Server batch. Execute the whole file in SSMS on the selected target database.
     Default @Apply = 0: run all checks and DDL/DML in a transaction, then ROLLBACK.
     @MainOnly = 1: apply/check only main-context migrations; do not create normalized registry storage or freeze legacy writes.
-    @AllowDeferredGraphCheck = 1: rollback-only rehearsal may report PENDING_EXECUTE_PERMISSION instead of an error.
-    Full cutover commits always require a successful ValidateRegistryGraph execution. No permissions are granted by this script.
+    Full cutover commits always require successful inline graph validation. No permissions are granted by this script.
     Stop API, background jobs and all direct database writers; verify a restorable backup.
     Set @WritersStopped = 1 only after those conditions are met.
     Set @Apply = 1 only after the rollback rehearsal and approval.
@@ -27,10 +26,7 @@ DECLARE @ExpectedDatabase sysname = N'RelatedPartiesRegDB';
 DECLARE @Apply bit = 0;
 DECLARE @WritersStopped bit = 0;
 DECLARE @MainOnly bit = 0;
-DECLARE @AllowDeferredGraphCheck bit = 0;
 
-IF @Apply=1 AND @AllowDeferredGraphCheck=1 THROW 51217, 'Deferred graph checking is permitted only in rollback rehearsal.', 1;
-IF @MainOnly=1 AND @AllowDeferredGraphCheck=1 THROW 51218, 'Main-only mode does not run registry graph validation.', 1;
 IF DB_NAME() <> @ExpectedDatabase THROW 51200, 'Unexpected database. Check the SSMS connection and explicit expected database.', 1;
 IF @@TRANCOUNT <> 0 THROW 51201, 'Run outside any pre-existing transaction.', 1;
 IF @WritersStopped <> 1 THROW 51202, 'Stop all database writers, verify backup, then set @WritersStopped = 1.', 1;
@@ -143,7 +139,7 @@ BEGIN TRY
     DECLARE @UnexpectedMain TABLE(MigrationId nvarchar(150) PRIMARY KEY);
     INSERT @UnexpectedMain
     SELECT h.MigrationId FROM dbo.__EFMigrationsHistory h WHERE NOT EXISTS (SELECT 1 FROM @RequiredMain r WHERE r.MigrationId=h.MigrationId)
-        AND h.MigrationId NOT IN (N'20260820150000_AddUniqueAppUserEmail', N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns', N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks');
+        AND h.MigrationId NOT IN (N'20260820150000_AddUniqueAppUserEmail', N'20261208121346_SeedUnlockRequestAndRecordStatusCodebooks', N'20261208151357_ConfigureUnlockRequestAndRecordStatusColumns', N'20261214100000_RefreshReportingGuide', N'20261214103000_SeedDatabaseOnlyLanguagePacks', N'20261214104000_ProtectRegistryRelationshipIntegrity', N'20261214111500_SeedVerificationSharedRoleMessage', N'20261214113000_UsePrivatpersonenInGermanUi', N'20261214120000_SeedReportOutcomeMessages', N'20261214123000_ClarifySharedRoleVerificationMessage', N'20261214131000_DescribeRequiredRegistryRole', N'20261214140000_RefreshLegalImportMessages', N'20261214142000_ShortenLegalImportMessages', N'20261214144000_AddLegalImportCorrectionMessages', N'20261214145000_LocalizeLegalEntityHardDelete', N'20261214150000_SeedLegalImportTaxLookupMessage', N'20261214151000_SeedFamilyImportExpectedValue', N'20261215190000_CompleteDatabaseLanguagePacks', N'20261217100000_RemoveUserNoticeStoredProcedures');
     IF EXISTS (SELECT 1 FROM @UnexpectedMain)
     BEGIN
         SELECT MigrationId AS UNEXPECTED_MAIN_MIGRATION FROM @UnexpectedMain ORDER BY MigrationId;
@@ -1319,6 +1315,118 @@ ALTER TABLE dbo.FAMILY_MEMBERS WITH CHECK ADD CONSTRAINT CK_FAMILY_MEMBERS_NoSel
         PRINT N'Applied 20261215190000_CompleteDatabaseLanguagePacks';
     END;
 
+    -- 20261217100000_RemoveUserNoticeStoredProcedures
+    IF NOT EXISTS (SELECT 1 FROM dbo.[__EFMigrationsHistory] WHERE [MigrationId] = N'20261217100000_RemoveUserNoticeStoredProcedures')
+    BEGIN
+        EXEC sys.sp_executesql N'EXEC(N''            CREATE OR ALTER TRIGGER dbo.TR_USER_ROLES_USER_NOTICES ON dbo.USER_ROLES AFTER INSERT, UPDATE, DELETE
+            AS
+            BEGIN
+                SET NOCOUNT ON;
+                DECLARE @ids nvarchar(max) = (SELECT USER_ID AS id
+                    FROM (SELECT USER_ID FROM inserted UNION SELECT USER_ID FROM deleted) affected FOR JSON PATH);
+                IF @ids IS NULL OR @ids = N''''[]'''' RETURN;
+                DECLARE @tx bigint = CURRENT_TRANSACTION_ID();
+                DECLARE @now datetime2 = SYSUTCDATETIME();
+                DECLARE @changes TABLE (
+                    USER_ID bigint PRIMARY KEY, EMAIL nvarchar(200), FULL_NAME nvarchar(100),
+                    BEFORE_ROLES nvarchar(max), AFTER_ROLES nvarchar(max), ROLE_NAMES nvarchar(max)
+                );
+                INSERT @changes
+                SELECT u.ID, u.EMAIL, u.FIRST_NAME, s.ROLE_JSON,
+                    currentRoles.ROLE_JSON, COALESCE(currentNames.ROLE_NAMES, N'''''''')
+                FROM OPENJSON(@ids) WITH (id bigint ''''$.id'''') ids
+                JOIN dbo.APP_USERS u ON u.ID = ids.id
+                JOIN dbo.USER_NOTICE_ROLE_STATE s WITH (UPDLOCK, HOLDLOCK) ON s.USER_ID = u.ID
+                CROSS APPLY (SELECT COALESCE((SELECT r.ID AS id, r.NAME AS name
+                    FROM dbo.USER_ROLES ur JOIN dbo.ROLES r ON r.ID = ur.ROLE_ID
+                    WHERE ur.USER_ID = u.ID AND ur.IS_ACTIVE = 1 AND r.IS_ACTIVE = 1 AND r.NAME <> N''''gost''''
+                    ORDER BY r.ID FOR JSON PATH), N''''[]'''') AS ROLE_JSON) currentRoles
+                CROSS APPLY (SELECT STRING_AGG(CONVERT(nvarchar(max), r.NAME), N'''', '''')
+                    WITHIN GROUP (ORDER BY r.NAME, r.ID) AS ROLE_NAMES
+                    FROM dbo.USER_ROLES ur JOIN dbo.ROLES r ON r.ID = ur.ROLE_ID
+                    WHERE ur.USER_ID = u.ID AND ur.IS_ACTIVE = 1 AND r.IS_ACTIVE = 1 AND r.NAME <> N''''gost'''') currentNames
+                WHERE s.ROLE_JSON COLLATE Latin1_General_100_BIN2 <> currentRoles.ROLE_JSON COLLATE Latin1_General_100_BIN2;
+
+                -- Keep the original before-state and final after-state of the transaction.
+                UPDATE e SET AFTER_ROLES = c.AFTER_ROLES, ROLE_NAMES = c.ROLE_NAMES,
+                    EMAIL = c.EMAIL, FULL_NAME = c.FULL_NAME
+                FROM dbo.USER_NOTICE_EVENTS e JOIN @changes c ON c.USER_ID = e.USER_ID
+                WHERE e.TRANSACTION_ID = @tx AND e.KIND = N''''roles'''';
+
+                INSERT dbo.USER_NOTICE_EVENTS
+                    (TRANSACTION_ID, USER_ID, KIND, EMAIL, FULL_NAME, BEFORE_ROLES, AFTER_ROLES, ROLE_NAMES, CREATED_AT)
+                SELECT @tx, c.USER_ID, N''''roles'''', c.EMAIL, c.FULL_NAME, c.BEFORE_ROLES, c.AFTER_ROLES, c.ROLE_NAMES, @now
+                FROM @changes c WHERE NOT EXISTS (
+                    SELECT 1 FROM dbo.USER_NOTICE_EVENTS e
+                    WHERE e.TRANSACTION_ID = @tx AND e.USER_ID = c.USER_ID AND e.KIND = N''''roles'''');
+
+                UPDATE s SET ROLE_JSON = c.AFTER_ROLES
+                FROM dbo.USER_NOTICE_ROLE_STATE s JOIN @changes c ON c.USER_ID = s.USER_ID;
+                -- A transaction that restores the original role set is not a change.
+                DELETE FROM dbo.USER_NOTICE_EVENTS WHERE TRANSACTION_ID = @tx AND KIND = N''''roles''''
+                    AND BEFORE_ROLES COLLATE Latin1_General_100_BIN2 = AFTER_ROLES COLLATE Latin1_General_100_BIN2;
+            END'');
+EXEC(N''            CREATE OR ALTER TRIGGER dbo.TR_ROLES_USER_NOTICES ON dbo.ROLES AFTER UPDATE
+            AS
+            BEGIN
+                SET NOCOUNT ON;
+                IF NOT (UPDATE(NAME) OR UPDATE(IS_ACTIVE)) RETURN;
+                DECLARE @ids nvarchar(max) = (SELECT DISTINCT ur.USER_ID AS id
+                    FROM dbo.USER_ROLES ur JOIN inserted i ON i.ID = ur.ROLE_ID
+                    JOIN deleted d ON d.ID = i.ID
+                    WHERE i.IS_ACTIVE <> d.IS_ACTIVE OR
+                        i.NAME COLLATE Latin1_General_100_BIN2 <> d.NAME COLLATE Latin1_General_100_BIN2
+                    FOR JSON PATH);
+                IF @ids IS NULL OR @ids = N''''[]'''' RETURN;
+                DECLARE @tx bigint = CURRENT_TRANSACTION_ID();
+                DECLARE @now datetime2 = SYSUTCDATETIME();
+                DECLARE @changes TABLE (
+                    USER_ID bigint PRIMARY KEY, EMAIL nvarchar(200), FULL_NAME nvarchar(100),
+                    BEFORE_ROLES nvarchar(max), AFTER_ROLES nvarchar(max), ROLE_NAMES nvarchar(max)
+                );
+                INSERT @changes
+                SELECT u.ID, u.EMAIL, u.FIRST_NAME, s.ROLE_JSON,
+                    currentRoles.ROLE_JSON, COALESCE(currentNames.ROLE_NAMES, N'''''''')
+                FROM OPENJSON(@ids) WITH (id bigint ''''$.id'''') ids
+                JOIN dbo.APP_USERS u ON u.ID = ids.id
+                JOIN dbo.USER_NOTICE_ROLE_STATE s WITH (UPDLOCK, HOLDLOCK) ON s.USER_ID = u.ID
+                CROSS APPLY (SELECT COALESCE((SELECT r.ID AS id, r.NAME AS name
+                    FROM dbo.USER_ROLES ur JOIN dbo.ROLES r ON r.ID = ur.ROLE_ID
+                    WHERE ur.USER_ID = u.ID AND ur.IS_ACTIVE = 1 AND r.IS_ACTIVE = 1 AND r.NAME <> N''''gost''''
+                    ORDER BY r.ID FOR JSON PATH), N''''[]'''') AS ROLE_JSON) currentRoles
+                CROSS APPLY (SELECT STRING_AGG(CONVERT(nvarchar(max), r.NAME), N'''', '''')
+                    WITHIN GROUP (ORDER BY r.NAME, r.ID) AS ROLE_NAMES
+                    FROM dbo.USER_ROLES ur JOIN dbo.ROLES r ON r.ID = ur.ROLE_ID
+                    WHERE ur.USER_ID = u.ID AND ur.IS_ACTIVE = 1 AND r.IS_ACTIVE = 1 AND r.NAME <> N''''gost'''') currentNames
+                WHERE s.ROLE_JSON COLLATE Latin1_General_100_BIN2 <> currentRoles.ROLE_JSON COLLATE Latin1_General_100_BIN2;
+
+                -- Keep the original before-state and final after-state of the transaction.
+                UPDATE e SET AFTER_ROLES = c.AFTER_ROLES, ROLE_NAMES = c.ROLE_NAMES,
+                    EMAIL = c.EMAIL, FULL_NAME = c.FULL_NAME
+                FROM dbo.USER_NOTICE_EVENTS e JOIN @changes c ON c.USER_ID = e.USER_ID
+                WHERE e.TRANSACTION_ID = @tx AND e.KIND = N''''roles'''';
+
+                INSERT dbo.USER_NOTICE_EVENTS
+                    (TRANSACTION_ID, USER_ID, KIND, EMAIL, FULL_NAME, BEFORE_ROLES, AFTER_ROLES, ROLE_NAMES, CREATED_AT)
+                SELECT @tx, c.USER_ID, N''''roles'''', c.EMAIL, c.FULL_NAME, c.BEFORE_ROLES, c.AFTER_ROLES, c.ROLE_NAMES, @now
+                FROM @changes c WHERE NOT EXISTS (
+                    SELECT 1 FROM dbo.USER_NOTICE_EVENTS e
+                    WHERE e.TRANSACTION_ID = @tx AND e.USER_ID = c.USER_ID AND e.KIND = N''''roles'''');
+
+                UPDATE s SET ROLE_JSON = c.AFTER_ROLES
+                FROM dbo.USER_NOTICE_ROLE_STATE s JOIN @changes c ON c.USER_ID = s.USER_ID;
+                -- A transaction that restores the original role set is not a change.
+                DELETE FROM dbo.USER_NOTICE_EVENTS WHERE TRANSACTION_ID = @tx AND KIND = N''''roles''''
+                    AND BEFORE_ROLES COLLATE Latin1_General_100_BIN2 = AFTER_ROLES COLLATE Latin1_General_100_BIN2;
+            END'');
+DROP PROCEDURE IF EXISTS dbo.StageUserLifecycleNotices;
+DROP PROCEDURE IF EXISTS dbo.CaptureUserRoleNotices;';
+        INSERT dbo.[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261217100000_RemoveUserNoticeStoredProcedures', N'10.0.3');
+        PRINT N'Applied 20261217100000_RemoveUserNoticeStoredProcedures';
+    END;
+
+    IF EXISTS (SELECT 1 FROM sys.procedures WHERE is_ms_shipped=0 AND name IN (N'StageUserLifecycleNotices', N'CaptureUserRoleNotices'))
+        THROW 51220, 'Legacy account notification procedure remains.', 1;
     -- Main-only release is independent of normalized cutover. Legacy storage remains authoritative.
     IF @MainOnly=1
     BEGIN
@@ -1331,7 +1439,7 @@ ALTER TABLE dbo.FAMILY_MEMBERS WITH CHECK ADD CONSTRAINT CK_FAMILY_MEMBERS_NoSel
         ELSE ROLLBACK TRANSACTION;
         SELECT @Apply AS COMMITTED, N'PASS' AS MAIN_MIGRATION_CHECK,
             N'NOT_STARTED' AS REGISTRY_CUTOVER,
-            N'Keep Database__UseNormalizedRegistry=false; use full cutover after EXECUTE permission and rehearsal.' AS NEXT_STEP;
+            N'Keep Database__UseNormalizedRegistry=false; use full cutover after rehearsal.' AS NEXT_STEP;
         RETURN;
     END;
 
@@ -1343,15 +1451,17 @@ ALTER TABLE dbo.FAMILY_MEMBERS WITH CHECK ADD CONSTRAINT CK_FAMILY_MEMBERS_NoSel
             ProductVersion nvarchar(32) NOT NULL
         );
     END;
-    IF EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId NOT IN (N'20261215160000_AddRegistrySchema', N'20261215161000_AddRegistryCompatibility', N'20261215163000_OptimizeRegistryWrites'))
+    IF EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId NOT IN (N'20261215160000_AddRegistrySchema', N'20261215161000_AddRegistryCompatibility', N'20261215163000_OptimizeRegistryWrites', N'20261217101000_RemoveRegistryGraphProcedure'))
     BEGIN
-        SELECT MigrationId AS UNEXPECTED_REGISTRY_MIGRATION FROM dbo.__RegistryMigrationHistory WHERE MigrationId NOT IN (N'20261215160000_AddRegistrySchema', N'20261215161000_AddRegistryCompatibility', N'20261215163000_OptimizeRegistryWrites') ORDER BY MigrationId;
+        SELECT MigrationId AS UNEXPECTED_REGISTRY_MIGRATION FROM dbo.__RegistryMigrationHistory WHERE MigrationId NOT IN (N'20261215160000_AddRegistrySchema', N'20261215161000_AddRegistryCompatibility', N'20261215163000_OptimizeRegistryWrites', N'20261217101000_RemoveRegistryGraphProcedure') ORDER BY MigrationId;
         THROW 51208, 'Unexpected registry migration history; see Results for exact IDs; use the matching release.', 1;
     END;
     IF (EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215161000_AddRegistryCompatibility')
         AND NOT EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215160000_AddRegistrySchema'))
         OR (EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215163000_OptimizeRegistryWrites')
         AND NOT EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215161000_AddRegistryCompatibility'))
+        OR (EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261217101000_RemoveRegistryGraphProcedure')
+        AND NOT EXISTS (SELECT 1 FROM dbo.__RegistryMigrationHistory WHERE MigrationId=N'20261215163000_OptimizeRegistryWrites'))
         THROW 51209, 'Non-contiguous registry migration history.', 1;
 
     -- 20261215160000_AddRegistrySchema
@@ -1476,35 +1586,6 @@ SELECT e.ID, e.IS_RESIDENT, e.TAX_NUMBER, e.REGISTRATION_NUMBER, e.FBA_ID, e.NAM
 FROM dbo.LEGAL_ENTITIES e
 JOIN dbo.RELATED_PARTY_LINKS l ON l.LEGAL_ENTITY_ID=e.ID AND l.LINK_KIND=N''''LEGAL''''
 JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.LINK_ID=l.ID AND m.SOURCE_TABLE=N''''LEGAL_ENTITIES'''' AND m.SOURCE_ID=e.ID;'');
-EXEC(N''CREATE PROCEDURE dbo.ValidateRegistryGraph
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF EXISTS (
-        SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
-        LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
-        LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
-        WHERE (c.PARENT_LINK_ID IS NOT NULL AND
-              (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
-              (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
-              (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
-           OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
-    ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
-    DECLARE @cycles bigint;
-    ;WITH paths AS (
-        SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
-            CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
-        FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
-        UNION ALL
-        SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
-            CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
-        FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
-    ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
-    IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
-    IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
-        AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
-        THROW 51104, ''''Immediate family connection is required'''', 1;
-END;'');
 EXEC(N''CREATE TRIGGER dbo.TR_REGISTRY_PHYSICAL_COMPAT_WRITE ON dbo.REGISTRY_PHYSICAL_COMPAT
 INSTEAD OF INSERT, UPDATE, DELETE
 AS
@@ -1542,7 +1623,30 @@ BEGIN
     DELETE i FROM dbo.INDIVIDUALS i JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.INDIVIDUAL_ID=i.ID AND m.SOURCE_TABLE=N''''RELATED_PERSONS''''
         JOIN deleted d ON d.ID=m.SOURCE_ID LEFT JOIN inserted s ON s.ID=d.ID
         WHERE s.ID IS NULL AND NOT EXISTS(SELECT 1 FROM dbo.RELATED_PARTY_LINKS l WHERE l.INDIVIDUAL_ID=i.ID);
-    EXEC dbo.ValidateRegistryGraph;
+    IF EXISTS (
+        SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+        LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+        LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+        WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+              (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+              (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+              (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+           OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+    ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
+    DECLARE @cycles bigint;
+    ;WITH paths AS (
+        SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+            CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+        FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+        UNION ALL
+        SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
+            CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+        FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+    ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+    IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
+    IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
+        AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
+        THROW 51104, ''''Immediate family connection is required'''', 1;
 END;'');
 EXEC(N''CREATE TRIGGER dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE ON dbo.REGISTRY_FAMILY_COMPAT
 INSTEAD OF INSERT, UPDATE, DELETE
@@ -1582,7 +1686,30 @@ BEGIN
     DELETE i FROM dbo.INDIVIDUALS i JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.INDIVIDUAL_ID=i.ID AND m.SOURCE_TABLE=N''''FAMILY_MEMBERS''''
         JOIN deleted d ON d.ID=m.SOURCE_ID LEFT JOIN inserted s ON s.ID=d.ID
         WHERE s.ID IS NULL AND NOT EXISTS(SELECT 1 FROM dbo.RELATED_PARTY_LINKS l WHERE l.INDIVIDUAL_ID=i.ID);
-    EXEC dbo.ValidateRegistryGraph;
+    IF EXISTS (
+        SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+        LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+        LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+        WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+              (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+              (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+              (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+           OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+    ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
+    DECLARE @cycles bigint;
+    ;WITH paths AS (
+        SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+            CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+        FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+        UNION ALL
+        SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
+            CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+        FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+    ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+    IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
+    IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
+        AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
+        THROW 51104, ''''Immediate family connection is required'''', 1;
 END;'');
 EXEC(N''CREATE TRIGGER dbo.TR_REGISTRY_LEGAL_COMPAT_WRITE ON dbo.REGISTRY_LEGAL_COMPAT
 INSTEAD OF INSERT, UPDATE, DELETE
@@ -1613,7 +1740,30 @@ BEGIN
     DELETE l FROM dbo.RELATED_PARTY_LINKS l JOIN deleted d ON d.ID=l.LEGAL_ENTITY_ID LEFT JOIN inserted s ON s.ID=d.ID
         WHERE l.LINK_KIND=N''''LEGAL'''' AND s.ID IS NULL;
     DELETE e FROM dbo.LEGAL_ENTITIES e JOIN deleted d ON d.ID=e.ID LEFT JOIN inserted s ON s.ID=d.ID WHERE s.ID IS NULL;
-    EXEC dbo.ValidateRegistryGraph;
+    IF EXISTS (
+        SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+        LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+        LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+        WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+              (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+              (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+              (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+           OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+    ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
+    DECLARE @cycles bigint;
+    ;WITH paths AS (
+        SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+            CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+        FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+        UNION ALL
+        SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
+            CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+        FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+    ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+    IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
+    IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
+        AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
+        THROW 51104, ''''Immediate family connection is required'''', 1;
 END;'');
 EXEC(N''CREATE TRIGGER dbo.TR_RELATED_PERSONS_REGISTRY_FREEZE ON dbo.RELATED_PERSONS AFTER INSERT, UPDATE, DELETE
 AS
@@ -1693,7 +1843,32 @@ BEGIN
     -- Identity, notes, audit and verification changes do not alter graph topology.
     IF EXISTS (SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM inserted EXCEPT SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM deleted)
         OR EXISTS (SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM deleted EXCEPT SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM inserted)
-        EXEC dbo.ValidateRegistryGraph;
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+            LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+            LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+            WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+                  (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+                  (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+                  (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+               OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+        ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
+        DECLARE @cycles bigint;
+        ;WITH paths AS (
+            SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+                CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+            FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+            UNION ALL
+            SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
+                CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+            FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+        ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+        IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
+        IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
+            AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
+            THROW 51104, ''''Immediate family connection is required'''', 1;
+    END;
 END;'');
 
 EXEC(N''ALTER TRIGGER dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE ON dbo.REGISTRY_FAMILY_COMPAT
@@ -1737,7 +1912,32 @@ BEGIN
     -- Identity, notes, audit and verification changes do not alter graph topology.
     IF EXISTS (SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM inserted EXCEPT SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM deleted)
         OR EXISTS (SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM deleted EXCEPT SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM inserted)
-        EXEC dbo.ValidateRegistryGraph;
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+            LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+            LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+            WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+                  (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+                  (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+                  (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+               OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+        ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
+        DECLARE @cycles bigint;
+        ;WITH paths AS (
+            SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+                CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+            FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+            UNION ALL
+            SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
+                CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+            FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+        ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+        IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
+        IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
+            AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
+            THROW 51104, ''''Immediate family connection is required'''', 1;
+    END;
 END;'');
 
 EXEC(N''ALTER TRIGGER dbo.TR_REGISTRY_LEGAL_COMPAT_WRITE ON dbo.REGISTRY_LEGAL_COMPAT
@@ -1775,12 +1975,194 @@ END;'');';
         PRINT N'Applied 20261215163000_OptimizeRegistryWrites';
     END;
 
+    -- 20261217101000_RemoveRegistryGraphProcedure
+    IF NOT EXISTS (SELECT 1 FROM dbo.[__RegistryMigrationHistory] WHERE [MigrationId] = N'20261217101000_RemoveRegistryGraphProcedure')
+    BEGIN
+        EXEC sys.sp_executesql N'-- Optimize normalized registry writes without adding indexes or changing graph rules.
+-- Key, parent, root, status and special-relation changes continue to validate the whole graph.
+-- Existing lock, audit transaction, foreign keys and deletion checks remain unchanged.
+IF @@TRANCOUNT = 0 THROW 51100, ''Registry optimization requires a transaction'', 1;
+EXEC(N''ALTER TRIGGER dbo.TR_REGISTRY_PHYSICAL_COMPAT_WRITE ON dbo.REGISTRY_PHYSICAL_COMPAT
+INSTEAD OF INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @lockResult int;
+    EXEC @lockResult=sys.sp_getapplock @Resource=N''''RegistryNormalizedMutation'''', @LockMode=N''''Exclusive'''', @LockOwner=N''''Transaction'''';
+    IF @lockResult<0 THROW 51105, ''''Registry mutation lock unavailable'''', 1;
+    IF EXISTS(SELECT 1 FROM inserted) AND EXISTS(SELECT 1 FROM deleted) AND
+        (EXISTS(SELECT ID FROM inserted EXCEPT SELECT ID FROM deleted) OR EXISTS(SELECT ID FROM deleted EXCEPT SELECT ID FROM inserted))
+        THROW 51106, ''''Registry source identifiers are immutable'''', 1;
+    DECLARE @new TABLE(SOURCE_ID bigint PRIMARY KEY, INDIVIDUAL_ID bigint NOT NULL, LINK_ID bigint NOT NULL);
+    INSERT @new SELECT s.ID, NEXT VALUE FOR dbo.IndividualsIdSequence, NEXT VALUE FOR dbo.RelatedPartyLinksIdSequence
+        FROM inserted s LEFT JOIN deleted d ON d.ID=s.ID WHERE d.ID IS NULL;
+    INSERT dbo.INDIVIDUALS(ID, FIRST_NAME, LAST_NAME, RESIDENCY, JMBG, PASSPORT_NUMBER, FBA_ID, IS_ACTIVE, CREATED_AT, CREATED_BY, MODIFIED_AT, MODIFIED_BY)
+        SELECT n.INDIVIDUAL_ID, s.FIRST_NAME, s.LAST_NAME, s.RESIDENCY, s.JMBG, s.PASSPORT_NUMBER, s.FBA_ID, s.IS_ACTIVE, s.CREATED_AT, s.CREATED_BY, s.MODIFIED_AT, s.MODIFIED_BY FROM inserted s JOIN @new n ON n.SOURCE_ID=s.ID;
+    INSERT dbo.REGISTRY_MIGRATION_MAP(SOURCE_TABLE,SOURCE_ID,INDIVIDUAL_ID,LEGAL_ENTITY_ID,LINK_ID)
+        SELECT N''''RELATED_PERSONS'''',SOURCE_ID,INDIVIDUAL_ID,NULL,LINK_ID FROM @new;
+    IF EXISTS(SELECT 1 FROM inserted s LEFT JOIN dbo.REGISTRY_MIGRATION_MAP p ON p.SOURCE_TABLE=N''''RELATED_PERSONS'''' AND p.SOURCE_ID=s.RELATED_TO_PERSON_ID
+        WHERE s.RELATED_TO_PERSON_ID IS NOT NULL AND p.LINK_ID IS NULL) THROW 51108, ''''Missing relationship parent mapping'''', 1;
+
+    INSERT dbo.RELATED_PARTY_LINKS(ID,LINK_KIND,INDIVIDUAL_ID,ROOT_LINK_ID,PARENT_LINK_ID, RELATION_BASIS, SPECIAL_RELATION_BASIS, DATE_FROM, DATE_TO, IS_IDENTIFIED_STAFF, CONNECTED_WITH_BANK, SPECIAL_RELATIONSHIP_WITH_BANK, SPECIAL_CONTRACT, MALUS_CLAWBACK, DECLARATION_NO_FAMILY_MEMBERS, STATUS, VERIFIED_BY, VERIFIED_AT, HR_EXPIRY_NOTIFIED_FOR, IS_ACTIVE, CREATED_AT, CREATED_BY, MODIFIED_AT, MODIFIED_BY)
+        SELECT n.LINK_ID,N''''PHYSICAL'''',n.INDIVIDUAL_ID,NULL,p.LINK_ID, s.RELATION_BASIS, s.SPECIAL_RELATION_BASIS, s.DATE_FROM, s.DATE_TO, s.IS_IDENTIFIED_STAFF, s.CONNECTED_WITH_BANK, s.SPECIAL_RELATIONSHIP_WITH_BANK, s.SPECIAL_CONTRACT, s.MALUS_CLAWBACK, s.DECLARATION_NO_FAMILY_MEMBERS, s.STATUS, s.VERIFIED_BY, s.VERIFIED_AT, s.HR_EXPIRY_NOTIFIED_FOR, s.IS_ACTIVE, s.CREATED_AT, s.CREATED_BY, s.MODIFIED_AT, s.MODIFIED_BY
+        FROM inserted s JOIN @new n ON n.SOURCE_ID=s.ID LEFT JOIN dbo.REGISTRY_MIGRATION_MAP p ON p.SOURCE_TABLE=N''''RELATED_PERSONS'''' AND p.SOURCE_ID=s.RELATED_TO_PERSON_ID ;
+
+    UPDATE i SET FIRST_NAME=s.FIRST_NAME, LAST_NAME=s.LAST_NAME, RESIDENCY=s.RESIDENCY, JMBG=s.JMBG, PASSPORT_NUMBER=s.PASSPORT_NUMBER, FBA_ID=s.FBA_ID, IS_ACTIVE=s.IS_ACTIVE, CREATED_AT=s.CREATED_AT, CREATED_BY=s.CREATED_BY, MODIFIED_AT=s.MODIFIED_AT, MODIFIED_BY=s.MODIFIED_BY
+        FROM dbo.INDIVIDUALS i JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.INDIVIDUAL_ID=i.ID AND m.SOURCE_TABLE=N''''RELATED_PERSONS''''
+        JOIN inserted s ON s.ID=m.SOURCE_ID JOIN deleted d ON d.ID=s.ID;
+    UPDATE l SET ROOT_LINK_ID=NULL,PARENT_LINK_ID=p.LINK_ID, RELATION_BASIS=s.RELATION_BASIS, SPECIAL_RELATION_BASIS=s.SPECIAL_RELATION_BASIS, DATE_FROM=s.DATE_FROM, DATE_TO=s.DATE_TO, IS_IDENTIFIED_STAFF=s.IS_IDENTIFIED_STAFF, CONNECTED_WITH_BANK=s.CONNECTED_WITH_BANK, SPECIAL_RELATIONSHIP_WITH_BANK=s.SPECIAL_RELATIONSHIP_WITH_BANK, SPECIAL_CONTRACT=s.SPECIAL_CONTRACT, MALUS_CLAWBACK=s.MALUS_CLAWBACK, DECLARATION_NO_FAMILY_MEMBERS=s.DECLARATION_NO_FAMILY_MEMBERS, STATUS=s.STATUS, VERIFIED_BY=s.VERIFIED_BY, VERIFIED_AT=s.VERIFIED_AT, HR_EXPIRY_NOTIFIED_FOR=s.HR_EXPIRY_NOTIFIED_FOR, IS_ACTIVE=s.IS_ACTIVE, CREATED_AT=s.CREATED_AT, CREATED_BY=s.CREATED_BY, MODIFIED_AT=s.MODIFIED_AT, MODIFIED_BY=s.MODIFIED_BY
+        FROM dbo.RELATED_PARTY_LINKS l JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.LINK_ID=l.ID AND m.SOURCE_TABLE=N''''RELATED_PERSONS''''
+        JOIN inserted s ON s.ID=m.SOURCE_ID JOIN deleted d ON d.ID=s.ID LEFT JOIN dbo.REGISTRY_MIGRATION_MAP p ON p.SOURCE_TABLE=N''''RELATED_PERSONS'''' AND p.SOURCE_ID=s.RELATED_TO_PERSON_ID ;
+
+    DELETE l FROM dbo.RELATED_PARTY_LINKS l JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.LINK_ID=l.ID AND m.SOURCE_TABLE=N''''RELATED_PERSONS''''
+        JOIN deleted d ON d.ID=m.SOURCE_ID LEFT JOIN inserted s ON s.ID=d.ID WHERE s.ID IS NULL;
+    DELETE i FROM dbo.INDIVIDUALS i JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.INDIVIDUAL_ID=i.ID AND m.SOURCE_TABLE=N''''RELATED_PERSONS''''
+        JOIN deleted d ON d.ID=m.SOURCE_ID LEFT JOIN inserted s ON s.ID=d.ID
+        WHERE s.ID IS NULL AND NOT EXISTS(SELECT 1 FROM dbo.RELATED_PARTY_LINKS l WHERE l.INDIVIDUAL_ID=i.ID);
+    -- Identity, notes, audit and verification changes do not alter graph topology.
+    IF EXISTS (SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM inserted EXCEPT SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM deleted)
+        OR EXISTS (SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM deleted EXCEPT SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM inserted)
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+            LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+            LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+            WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+                  (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+                  (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+                  (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+               OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+        ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
+        DECLARE @cycles bigint;
+        ;WITH paths AS (
+            SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+                CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+            FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+            UNION ALL
+            SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
+                CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+            FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+        ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+        IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
+        IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
+            AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
+            THROW 51104, ''''Immediate family connection is required'''', 1;
+    END;
+END;'');
+
+EXEC(N''ALTER TRIGGER dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE ON dbo.REGISTRY_FAMILY_COMPAT
+INSTEAD OF INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @lockResult int;
+    EXEC @lockResult=sys.sp_getapplock @Resource=N''''RegistryNormalizedMutation'''', @LockMode=N''''Exclusive'''', @LockOwner=N''''Transaction'''';
+    IF @lockResult<0 THROW 51105, ''''Registry mutation lock unavailable'''', 1;
+    IF EXISTS(SELECT 1 FROM inserted) AND EXISTS(SELECT 1 FROM deleted) AND
+        (EXISTS(SELECT ID FROM inserted EXCEPT SELECT ID FROM deleted) OR EXISTS(SELECT ID FROM deleted EXCEPT SELECT ID FROM inserted))
+        THROW 51106, ''''Registry source identifiers are immutable'''', 1;
+    DECLARE @new TABLE(SOURCE_ID bigint PRIMARY KEY, INDIVIDUAL_ID bigint NOT NULL, LINK_ID bigint NOT NULL);
+    INSERT @new SELECT s.ID, NEXT VALUE FOR dbo.IndividualsIdSequence, NEXT VALUE FOR dbo.RelatedPartyLinksIdSequence
+        FROM inserted s LEFT JOIN deleted d ON d.ID=s.ID WHERE d.ID IS NULL;
+    INSERT dbo.INDIVIDUALS(ID, FIRST_NAME, LAST_NAME, RESIDENCY, JMBG, PASSPORT_NUMBER, FBA_ID, IS_ACTIVE, CREATED_AT, CREATED_BY, MODIFIED_AT, MODIFIED_BY)
+        SELECT n.INDIVIDUAL_ID, s.FIRST_NAME, s.LAST_NAME, s.RESIDENCY, s.JMBG, s.PASSPORT_NUMBER, s.FBA_ID, s.IS_ACTIVE, s.CREATED_AT, s.CREATED_BY, s.MODIFIED_AT, s.MODIFIED_BY FROM inserted s JOIN @new n ON n.SOURCE_ID=s.ID;
+    INSERT dbo.REGISTRY_MIGRATION_MAP(SOURCE_TABLE,SOURCE_ID,INDIVIDUAL_ID,LEGAL_ENTITY_ID,LINK_ID)
+        SELECT N''''FAMILY_MEMBERS'''',SOURCE_ID,INDIVIDUAL_ID,NULL,LINK_ID FROM @new;
+    IF EXISTS(SELECT 1 FROM inserted s LEFT JOIN dbo.REGISTRY_MIGRATION_MAP r ON r.SOURCE_TABLE=N''''RELATED_PERSONS'''' AND r.SOURCE_ID=s.RELATED_PERSON_ID WHERE r.LINK_ID IS NULL) THROW 51107, ''''Missing family root mapping'''', 1;
+    IF EXISTS(SELECT 1 FROM inserted s LEFT JOIN dbo.REGISTRY_MIGRATION_MAP p ON p.SOURCE_TABLE=N''''FAMILY_MEMBERS'''' AND p.SOURCE_ID=s.PARENT_FAMILY_MEMBER_ID
+        WHERE s.PARENT_FAMILY_MEMBER_ID IS NOT NULL AND p.LINK_ID IS NULL) THROW 51108, ''''Missing relationship parent mapping'''', 1;
+
+    INSERT dbo.RELATED_PARTY_LINKS(ID,LINK_KIND,INDIVIDUAL_ID,ROOT_LINK_ID,PARENT_LINK_ID, IS_ACTIVE, CREATED_AT, CREATED_BY, MODIFIED_AT, MODIFIED_BY)
+        SELECT n.LINK_ID,N''''FAMILY'''',n.INDIVIDUAL_ID,r.LINK_ID,p.LINK_ID, s.IS_ACTIVE, s.CREATED_AT, s.CREATED_BY, s.MODIFIED_AT, s.MODIFIED_BY
+        FROM inserted s JOIN @new n ON n.SOURCE_ID=s.ID LEFT JOIN dbo.REGISTRY_MIGRATION_MAP p ON p.SOURCE_TABLE=N''''FAMILY_MEMBERS'''' AND p.SOURCE_ID=s.PARENT_FAMILY_MEMBER_ID JOIN dbo.REGISTRY_MIGRATION_MAP r ON r.SOURCE_TABLE=N''''RELATED_PERSONS'''' AND r.SOURCE_ID=s.RELATED_PERSON_ID;
+
+    UPDATE i SET FIRST_NAME=s.FIRST_NAME, LAST_NAME=s.LAST_NAME, RESIDENCY=s.RESIDENCY, JMBG=s.JMBG, PASSPORT_NUMBER=s.PASSPORT_NUMBER, FBA_ID=s.FBA_ID, IS_ACTIVE=s.IS_ACTIVE, CREATED_AT=s.CREATED_AT, CREATED_BY=s.CREATED_BY, MODIFIED_AT=s.MODIFIED_AT, MODIFIED_BY=s.MODIFIED_BY
+        FROM dbo.INDIVIDUALS i JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.INDIVIDUAL_ID=i.ID AND m.SOURCE_TABLE=N''''FAMILY_MEMBERS''''
+        JOIN inserted s ON s.ID=m.SOURCE_ID JOIN deleted d ON d.ID=s.ID;
+    UPDATE l SET ROOT_LINK_ID=r.LINK_ID,PARENT_LINK_ID=p.LINK_ID, IS_ACTIVE=s.IS_ACTIVE, CREATED_AT=s.CREATED_AT, CREATED_BY=s.CREATED_BY, MODIFIED_AT=s.MODIFIED_AT, MODIFIED_BY=s.MODIFIED_BY
+        FROM dbo.RELATED_PARTY_LINKS l JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.LINK_ID=l.ID AND m.SOURCE_TABLE=N''''FAMILY_MEMBERS''''
+        JOIN inserted s ON s.ID=m.SOURCE_ID JOIN deleted d ON d.ID=s.ID LEFT JOIN dbo.REGISTRY_MIGRATION_MAP p ON p.SOURCE_TABLE=N''''FAMILY_MEMBERS'''' AND p.SOURCE_ID=s.PARENT_FAMILY_MEMBER_ID JOIN dbo.REGISTRY_MIGRATION_MAP r ON r.SOURCE_TABLE=N''''RELATED_PERSONS'''' AND r.SOURCE_ID=s.RELATED_PERSON_ID;
+
+    DELETE l FROM dbo.RELATED_PARTY_LINKS l JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.LINK_ID=l.ID AND m.SOURCE_TABLE=N''''FAMILY_MEMBERS''''
+        JOIN deleted d ON d.ID=m.SOURCE_ID LEFT JOIN inserted s ON s.ID=d.ID WHERE s.ID IS NULL;
+    DELETE i FROM dbo.INDIVIDUALS i JOIN dbo.REGISTRY_MIGRATION_MAP m ON m.INDIVIDUAL_ID=i.ID AND m.SOURCE_TABLE=N''''FAMILY_MEMBERS''''
+        JOIN deleted d ON d.ID=m.SOURCE_ID LEFT JOIN inserted s ON s.ID=d.ID
+        WHERE s.ID IS NULL AND NOT EXISTS(SELECT 1 FROM dbo.RELATED_PARTY_LINKS l WHERE l.INDIVIDUAL_ID=i.ID);
+    -- Identity, notes, audit and verification changes do not alter graph topology.
+    IF EXISTS (SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM inserted EXCEPT SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM deleted)
+        OR EXISTS (SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM deleted EXCEPT SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM inserted)
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+            LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+            LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+            WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+                  (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+                  (c.LINK_KIND=N''''FAMILY'''' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+                  (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+               OR (c.LINK_KIND=N''''FAMILY'''' AND (r.ID IS NULL OR r.LINK_KIND<>N''''PHYSICAL'''' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+        ) THROW 51102, ''''Invalid registry relationship hierarchy'''', 1;
+        DECLARE @cycles bigint;
+        ;WITH paths AS (
+            SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+                CAST(''''|''''+CONVERT(varchar(20),ID)+''''|'''' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+            FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+            UNION ALL
+            SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''''|'''' AS varchar(max)),
+                CAST(CASE WHEN CHARINDEX(''''|''''+CONVERT(varchar(20),l.ID)+''''|'''',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+            FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+        ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+        IF @cycles<>0 THROW 51103, ''''Cyclic registry relationship'''', 1;
+        IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''''PHYSICAL'''' AND IS_ACTIVE=1
+            AND SPECIAL_RELATION_BASIS=N''''UZA_PORODICA'''' AND PARENT_LINK_ID IS NULL)
+            THROW 51104, ''''Immediate family connection is required'''', 1;
+    END;
+END;'');
+
+EXEC(N''ALTER TRIGGER dbo.TR_REGISTRY_LEGAL_COMPAT_WRITE ON dbo.REGISTRY_LEGAL_COMPAT
+INSTEAD OF INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @lockResult int;
+    EXEC @lockResult=sys.sp_getapplock @Resource=N''''RegistryNormalizedMutation'''', @LockMode=N''''Exclusive'''', @LockOwner=N''''Transaction'''';
+    IF @lockResult<0 THROW 51105, ''''Registry mutation lock unavailable'''', 1;
+    IF EXISTS(SELECT 1 FROM inserted) AND EXISTS(SELECT 1 FROM deleted) AND
+        (EXISTS(SELECT ID FROM inserted EXCEPT SELECT ID FROM deleted) OR EXISTS(SELECT ID FROM deleted EXCEPT SELECT ID FROM inserted))
+        THROW 51106, ''''Registry source identifiers are immutable'''', 1;
+    DECLARE @new TABLE(SOURCE_ID bigint PRIMARY KEY, LINK_ID bigint NOT NULL);
+    INSERT @new SELECT s.ID, NEXT VALUE FOR dbo.RelatedPartyLinksIdSequence FROM inserted s LEFT JOIN deleted d ON d.ID=s.ID WHERE d.ID IS NULL;
+    -- Required legacy columns receive initial values only. All relationship reads and subsequent writes use the link.
+    INSERT dbo.LEGAL_ENTITIES(ID, IS_RESIDENT, TAX_NUMBER, REGISTRATION_NUMBER, FBA_ID, NAME, BANK_CUSTOMER_NUMBER, GCC_NAME, GCC_NUMBER, IS_LARGE_EXPOSURE, BASIS_OF_CONNECTION, CONNECTED_WITH_BANK, DATE_FROM, DATE_TO, STATUS, VERIFIED_BY, VERIFIED_AT, IS_ACTIVE, CREATED_AT, CREATED_BY, MODIFIED_AT, MODIFIED_BY)
+        SELECT s.ID, s.IS_RESIDENT, s.TAX_NUMBER, s.REGISTRATION_NUMBER, s.FBA_ID, s.NAME, s.BANK_CUSTOMER_NUMBER, s.GCC_NAME, s.GCC_NUMBER, s.IS_LARGE_EXPOSURE, s.BASIS_OF_CONNECTION, s.CONNECTED_WITH_BANK, s.DATE_FROM, s.DATE_TO, s.STATUS, s.VERIFIED_BY, s.VERIFIED_AT, s.IS_ACTIVE, s.CREATED_AT, s.CREATED_BY, s.MODIFIED_AT, s.MODIFIED_BY
+        FROM inserted s JOIN @new n ON n.SOURCE_ID=s.ID;
+    INSERT dbo.REGISTRY_MIGRATION_MAP(SOURCE_TABLE,SOURCE_ID,INDIVIDUAL_ID,LEGAL_ENTITY_ID,LINK_ID)
+        SELECT N''''LEGAL_ENTITIES'''',SOURCE_ID,NULL,SOURCE_ID,LINK_ID FROM @new;
+    INSERT dbo.RELATED_PARTY_LINKS(ID,LINK_KIND,LEGAL_ENTITY_ID,RELATION_BASIS,CONNECTED_WITH_BANK, DATE_FROM, DATE_TO, STATUS, VERIFIED_BY, VERIFIED_AT,IS_ACTIVE, CREATED_AT, CREATED_BY, MODIFIED_AT, MODIFIED_BY)
+        SELECT n.LINK_ID,N''''LEGAL'''',s.ID,s.BASIS_OF_CONNECTION,s.CONNECTED_WITH_BANK, s.DATE_FROM, s.DATE_TO, s.STATUS, s.VERIFIED_BY, s.VERIFIED_AT,s.IS_ACTIVE, s.CREATED_AT, s.CREATED_BY, s.MODIFIED_AT, s.MODIFIED_BY
+        FROM inserted s JOIN @new n ON n.SOURCE_ID=s.ID;
+    UPDATE e SET IS_RESIDENT=s.IS_RESIDENT, TAX_NUMBER=s.TAX_NUMBER, REGISTRATION_NUMBER=s.REGISTRATION_NUMBER, FBA_ID=s.FBA_ID, NAME=s.NAME, BANK_CUSTOMER_NUMBER=s.BANK_CUSTOMER_NUMBER, GCC_NAME=s.GCC_NAME, GCC_NUMBER=s.GCC_NUMBER, IS_LARGE_EXPOSURE=s.IS_LARGE_EXPOSURE, IS_ACTIVE=s.IS_ACTIVE, CREATED_AT=s.CREATED_AT, CREATED_BY=s.CREATED_BY, MODIFIED_AT=s.MODIFIED_AT, MODIFIED_BY=s.MODIFIED_BY
+        FROM dbo.LEGAL_ENTITIES e JOIN inserted s ON s.ID=e.ID JOIN deleted d ON d.ID=s.ID;
+    UPDATE l SET RELATION_BASIS=s.BASIS_OF_CONNECTION,CONNECTED_WITH_BANK=s.CONNECTED_WITH_BANK, DATE_FROM=s.DATE_FROM, DATE_TO=s.DATE_TO, STATUS=s.STATUS, VERIFIED_BY=s.VERIFIED_BY, VERIFIED_AT=s.VERIFIED_AT,IS_ACTIVE=s.IS_ACTIVE, CREATED_AT=s.CREATED_AT, CREATED_BY=s.CREATED_BY, MODIFIED_AT=s.MODIFIED_AT, MODIFIED_BY=s.MODIFIED_BY
+        FROM dbo.RELATED_PARTY_LINKS l JOIN inserted s ON s.ID=l.LEGAL_ENTITY_ID JOIN deleted d ON d.ID=s.ID WHERE l.LINK_KIND=N''''LEGAL'''';
+    DELETE l FROM dbo.RELATED_PARTY_LINKS l JOIN deleted d ON d.ID=l.LEGAL_ENTITY_ID LEFT JOIN inserted s ON s.ID=d.ID
+        WHERE l.LINK_KIND=N''''LEGAL'''' AND s.ID IS NULL;
+    DELETE e FROM dbo.LEGAL_ENTITIES e JOIN deleted d ON d.ID=e.ID LEFT JOIN inserted s ON s.ID=d.ID WHERE s.ID IS NULL;
+    -- Legal links cannot have a parent/root; their kind and FKs enforce graph isolation.
+END;'');
+
+
+DROP PROCEDURE IF EXISTS dbo.ValidateRegistryGraph;';
+        INSERT dbo.[__RegistryMigrationHistory] ([MigrationId], [ProductVersion]) VALUES (N'20261217101000_RemoveRegistryGraphProcedure', N'10.0.3');
+        PRINT N'Applied 20261217101000_RemoveRegistryGraphProcedure';
+    END;
+
     -- Final structural and graph readiness, also on a rerun after application writes.
     IF OBJECT_ID(N'dbo.INDIVIDUALS', N'U') IS NULL OR OBJECT_ID(N'dbo.RELATED_PARTY_LINKS', N'U') IS NULL
         OR OBJECT_ID(N'dbo.REGISTRY_MIGRATION_MAP', N'U') IS NULL
         OR OBJECT_ID(N'dbo.IndividualsIdSequence', N'SO') IS NULL OR OBJECT_ID(N'dbo.RelatedPartyLinksIdSequence', N'SO') IS NULL
         OR OBJECT_ID(N'dbo.REGISTRY_PHYSICAL_COMPAT', N'V') IS NULL OR OBJECT_ID(N'dbo.REGISTRY_FAMILY_COMPAT', N'V') IS NULL
-        OR OBJECT_ID(N'dbo.REGISTRY_LEGAL_COMPAT', N'V') IS NULL OR OBJECT_ID(N'dbo.ValidateRegistryGraph', N'P') IS NULL
+        OR OBJECT_ID(N'dbo.REGISTRY_LEGAL_COMPAT', N'V') IS NULL OR OBJECT_ID(N'dbo.ValidateRegistryGraph', N'P') IS NOT NULL
         OR (SELECT COUNT(*) FROM sys.triggers WHERE is_disabled=0 AND object_id IN (
             OBJECT_ID(N'dbo.TR_REGISTRY_PHYSICAL_COMPAT_WRITE', N'TR'),
             OBJECT_ID(N'dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE', N'TR'),
@@ -1790,13 +2172,30 @@ END;'');';
             OBJECT_ID(N'dbo.TR_LEGAL_ENTITIES_REGISTRY_FREEZE', N'TR')))<>6
         THROW 51210, 'Normalized registry readiness check failed.', 1;
     DECLARE @GraphCheck nvarchar(40)=N'PASS';
-    IF @Apply=0 AND @AllowDeferredGraphCheck=1 AND ISNULL(HAS_PERMS_BY_NAME(N'dbo.ValidateRegistryGraph', N'OBJECT', N'EXECUTE'),0)<>1
-    BEGIN
-        SET @GraphCheck=N'PENDING_EXECUTE_PERMISSION';
-        PRINT N'Graph procedure execution deferred for rollback rehearsal only. Full cutover is not approved.';
-    END
-    ELSE
-        EXEC dbo.ValidateRegistryGraph;
+    EXEC sys.sp_executesql N'    IF EXISTS (
+        SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+        LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+        LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+        WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+              (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+              (c.LINK_KIND=N''FAMILY'' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+              (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+           OR (c.LINK_KIND=N''FAMILY'' AND (r.ID IS NULL OR r.LINK_KIND<>N''PHYSICAL'' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+    ) THROW 51102, ''Invalid registry relationship hierarchy'', 1;
+    DECLARE @cycles bigint;
+    ;WITH paths AS (
+        SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+            CAST(''|''+CONVERT(varchar(20),ID)+''|'' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+        FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+        UNION ALL
+        SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''|'' AS varchar(max)),
+            CAST(CASE WHEN CHARINDEX(''|''+CONVERT(varchar(20),l.ID)+''|'',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+        FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+    ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+    IF @cycles<>0 THROW 51103, ''Cyclic registry relationship'', 1;
+    IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''PHYSICAL'' AND IS_ACTIVE=1
+        AND SPECIAL_RELATION_BASIS=N''UZA_PORODICA'' AND PARENT_LINK_ID IS NULL)
+        THROW 51104, ''Immediate family connection is required'', 1;';
     EXEC sys.sp_executesql N'SELECT COUNT_BIG(*) AS TARGET_IDENTITIES FROM dbo.INDIVIDUALS;
         SELECT LINK_KIND, COUNT_BIG(*) AS TARGET_LINKS FROM dbo.RELATED_PARTY_LINKS GROUP BY LINK_KIND;
         SELECT COUNT_BIG(*) AS HISTORICAL_MAPPINGS FROM dbo.REGISTRY_MIGRATION_MAP;';
@@ -1805,7 +2204,6 @@ END;'');';
     ELSE ROLLBACK TRANSACTION;
     SELECT @Apply AS COMMITTED, N'PASS' AS STRUCTURE_CHECK, @GraphCheck AS GRAPH_CHECK,
         CASE WHEN @Apply=1 THEN N'Activate normalized application configuration before resuming traffic'
-             WHEN @GraphCheck<>N'PASS' THEN N'Rehearsal rolled back; obtain EXECUTE permission then repeat full rehearsal'
              ELSE N'Rehearsal rolled back; no changes committed' END AS NEXT_STEP;
 END TRY
 BEGIN CATCH

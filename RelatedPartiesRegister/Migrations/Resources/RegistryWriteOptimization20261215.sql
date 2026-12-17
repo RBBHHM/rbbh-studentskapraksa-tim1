@@ -42,7 +42,32 @@ BEGIN
     -- Identity, notes, audit and verification changes do not alter graph topology.
     IF EXISTS (SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM inserted EXCEPT SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM deleted)
         OR EXISTS (SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM deleted EXCEPT SELECT ID, RELATED_TO_PERSON_ID, IS_ACTIVE, SPECIAL_RELATION_BASIS FROM inserted)
-        EXEC dbo.ValidateRegistryGraph;
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+            LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+            LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+            WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+                  (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+                  (c.LINK_KIND=N''FAMILY'' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+                  (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+               OR (c.LINK_KIND=N''FAMILY'' AND (r.ID IS NULL OR r.LINK_KIND<>N''PHYSICAL'' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+        ) THROW 51102, ''Invalid registry relationship hierarchy'', 1;
+        DECLARE @cycles bigint;
+        ;WITH paths AS (
+            SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+                CAST(''|''+CONVERT(varchar(20),ID)+''|'' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+            FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+            UNION ALL
+            SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''|'' AS varchar(max)),
+                CAST(CASE WHEN CHARINDEX(''|''+CONVERT(varchar(20),l.ID)+''|'',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+            FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+        ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+        IF @cycles<>0 THROW 51103, ''Cyclic registry relationship'', 1;
+        IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''PHYSICAL'' AND IS_ACTIVE=1
+            AND SPECIAL_RELATION_BASIS=N''UZA_PORODICA'' AND PARENT_LINK_ID IS NULL)
+            THROW 51104, ''Immediate family connection is required'', 1;
+    END;
 END;');
 
 EXEC(N'ALTER TRIGGER dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE ON dbo.REGISTRY_FAMILY_COMPAT
@@ -86,7 +111,32 @@ BEGIN
     -- Identity, notes, audit and verification changes do not alter graph topology.
     IF EXISTS (SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM inserted EXCEPT SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM deleted)
         OR EXISTS (SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM deleted EXCEPT SELECT ID, RELATED_PERSON_ID, PARENT_FAMILY_MEMBER_ID, IS_ACTIVE FROM inserted)
-        EXEC dbo.ValidateRegistryGraph;
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM dbo.RELATED_PARTY_LINKS c
+            LEFT JOIN dbo.RELATED_PARTY_LINKS p ON p.ID=c.PARENT_LINK_ID
+            LEFT JOIN dbo.RELATED_PARTY_LINKS r ON r.ID=c.ROOT_LINK_ID
+            WHERE (c.PARENT_LINK_ID IS NOT NULL AND
+                  (p.ID IS NULL OR p.LINK_KIND<>c.LINK_KIND OR
+                  (c.LINK_KIND=N''FAMILY'' AND (p.ROOT_LINK_ID IS NULL OR p.ROOT_LINK_ID<>c.ROOT_LINK_ID)) OR
+                  (c.IS_ACTIVE=1 AND p.IS_ACTIVE=0)))
+               OR (c.LINK_KIND=N''FAMILY'' AND (r.ID IS NULL OR r.LINK_KIND<>N''PHYSICAL'' OR (c.IS_ACTIVE=1 AND r.IS_ACTIVE=0)))
+        ) THROW 51102, ''Invalid registry relationship hierarchy'', 1;
+        DECLARE @cycles bigint;
+        ;WITH paths AS (
+            SELECT ID AS START_ID,PARENT_LINK_ID AS NEXT_ID,
+                CAST(''|''+CONVERT(varchar(20),ID)+''|'' AS varchar(max)) AS VISITED,CAST(0 AS bit) AS CYCLE
+            FROM dbo.RELATED_PARTY_LINKS WHERE PARENT_LINK_ID IS NOT NULL
+            UNION ALL
+            SELECT p.START_ID,l.PARENT_LINK_ID,CAST(p.VISITED+CONVERT(varchar(20),l.ID)+''|'' AS varchar(max)),
+                CAST(CASE WHEN CHARINDEX(''|''+CONVERT(varchar(20),l.ID)+''|'',p.VISITED)>0 THEN 1 ELSE 0 END AS bit)
+            FROM paths p JOIN dbo.RELATED_PARTY_LINKS l ON l.ID=p.NEXT_ID WHERE p.CYCLE=0
+        ) SELECT @cycles=COUNT_BIG(*) FROM paths WHERE CYCLE=1 OPTION(MAXRECURSION 0);
+        IF @cycles<>0 THROW 51103, ''Cyclic registry relationship'', 1;
+        IF EXISTS (SELECT 1 FROM dbo.RELATED_PARTY_LINKS WHERE LINK_KIND=N''PHYSICAL'' AND IS_ACTIVE=1
+            AND SPECIAL_RELATION_BASIS=N''UZA_PORODICA'' AND PARENT_LINK_ID IS NULL)
+            THROW 51104, ''Immediate family connection is required'', 1;
+    END;
 END;');
 
 EXEC(N'ALTER TRIGGER dbo.TR_REGISTRY_LEGAL_COMPAT_WRITE ON dbo.REGISTRY_LEGAL_COMPAT

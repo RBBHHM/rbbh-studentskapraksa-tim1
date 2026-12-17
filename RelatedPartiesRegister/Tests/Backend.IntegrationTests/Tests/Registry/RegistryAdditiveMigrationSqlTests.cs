@@ -21,7 +21,7 @@ public sealed class RegistryAdditiveMigrationSqlTests
             .UseSqlServer("Server=localhost;Database=MetadataOnly;Integrated Security=true;TrustServerCertificate=true",
                 sql => sql.MigrationsHistoryTable(RegistryMigrationContext.HistoryTable, "dbo")).Options);
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Equal(3, db.Database.GetMigrations().Count());
+        Assert.Equal(4, db.Database.GetMigrations().Count());
     }
 
     [SqlServerFact]

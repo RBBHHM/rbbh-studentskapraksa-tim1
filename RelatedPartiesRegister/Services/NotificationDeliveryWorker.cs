@@ -25,15 +25,7 @@ public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes, ILog
                         operation = "stage-user-lifecycle";
                         try
                         {
-                            await db.Database.OpenConnectionAsync(stoppingToken);
-                            try
-                            {
-                                await using var command = db.Database.GetDbConnection().CreateCommand();
-                                command.CommandText = "dbo.StageUserLifecycleNotices";
-                                command.CommandType = System.Data.CommandType.StoredProcedure;
-                                await command.ExecuteNonQueryAsync(stoppingToken);
-                            }
-                            finally { await db.Database.CloseConnectionAsync(); }
+                            await UserLifecycleNoticeStaging.StageAsync(db, stoppingToken);
                             lastStagingError = null;
                         }
                         catch (Microsoft.Data.SqlClient.SqlException error)
@@ -41,13 +33,13 @@ public sealed class NotificationDeliveryWorker(IServiceScopeFactory scopes, ILog
                             if (error.Number != lastStagingError)
                             {
                                 if (error.Number == 229)
-                                    logger.LogError("Lifecycle staging denied by SQL Server (229). Check EXECUTE on dbo.StageUserLifecycleNotices and its dependencies. SqlState {SqlState}. SqlProcedure {SqlProcedure}. SqlLine {SqlLine}. SqlConnectionId {SqlConnectionId}. Queued deliveries continue.",
+                                    logger.LogError("Lifecycle staging denied by SQL Server (229). Check table DML and sequence permissions for lifecycle staging. SqlState {SqlState}. SqlProcedure {SqlProcedure}. SqlLine {SqlLine}. SqlConnectionId {SqlConnectionId}. Queued deliveries continue.",
                                         error.State, error.Procedure, error.LineNumber, error.ClientConnectionId);
                                 else
                                     logger.LogWarning("Lifecycle staging failed. SqlNumber {SqlNumber}. Queued deliveries continue.", error.Number);
                                 lastStagingError = error.Number;
                             }
-                            if (error.Number is 229 or 2812)
+                            if (error.Number is 229 or 208)
                                 nextStagingAttempt = DateTime.UtcNow.AddMinutes(5);
                         }
                     }

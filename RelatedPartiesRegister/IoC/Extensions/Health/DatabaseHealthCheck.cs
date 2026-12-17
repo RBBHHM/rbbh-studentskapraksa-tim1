@@ -35,7 +35,7 @@ public sealed class DatabaseHealthCheck(ConnectedPartiesDbContext database) : IH
                         AND OBJECT_ID(N'dbo.TR_REGISTRY_PHYSICAL_COMPAT_WRITE', N'TR') IS NOT NULL
                         AND OBJECT_ID(N'dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE', N'TR') IS NOT NULL
                         AND OBJECT_ID(N'dbo.TR_REGISTRY_LEGAL_COMPAT_WRITE', N'TR') IS NOT NULL
-                        AND OBJECT_ID(N'dbo.ValidateRegistryGraph', N'P') IS NOT NULL
+                        AND OBJECT_ID(N'dbo.ValidateRegistryGraph', N'P') IS NULL
                         AND OBJECT_ID(N'dbo.INDIVIDUALS', N'U') IS NOT NULL
                         AND OBJECT_ID(N'dbo.RELATED_PARTY_LINKS', N'U') IS NOT NULL
                         AND OBJECT_ID(N'dbo.REGISTRY_MIGRATION_MAP', N'U') IS NOT NULL

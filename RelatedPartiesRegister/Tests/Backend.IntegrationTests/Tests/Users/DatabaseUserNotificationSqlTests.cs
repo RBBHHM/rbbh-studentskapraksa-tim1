@@ -46,8 +46,10 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
                 await transaction.CommitAsync();
             });
 
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM sys.procedures WHERE is_ms_shipped=0").SingleAsync());
+            await UserLifecycleNoticeStaging.StageAsync(db);
+            await UserLifecycleNoticeStaging.StageAsync(db);
             var notices = await db.Notifications.AsNoTracking().Include(n => n.Delivery)
                 .Where(n => n.RecipientEmail == email).ToListAsync();
             Assert.Equal(2, notices.Count);
@@ -73,7 +75,7 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.USER_ROLES SET IS_ACTIVE = 1 WHERE USER_ID = {userId}");
                 await noChange.CommitAsync();
             });
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            await UserLifecycleNoticeStaging.StageAsync(db);
             Assert.Equal(2, await db.Notifications.CountAsync(n => n.RecipientEmail == email));
         });
 
@@ -86,7 +88,7 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
         await InDatabase(async db =>
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.USER_ROLES SET IS_ACTIVE = 0 WHERE USER_ID = {userId} AND ROLE_ID = {firstRole}");
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            await UserLifecycleNoticeStaging.StageAsync(db);
             await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 await using var deletion = await db.Database.BeginTransactionAsync();
@@ -94,7 +96,7 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
                 await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.APP_USERS WHERE ID = {userId}");
                 await deletion.CommitAsync();
             });
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            await UserLifecycleNoticeStaging.StageAsync(db);
             var notices = await db.Notifications.AsNoTracking().Include(n => n.Delivery)
                 .Where(n => n.RecipientEmail == email).OrderBy(n => n.Id).ToListAsync();
             Assert.Equal(4, notices.Count);
@@ -136,7 +138,7 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
             async Task<string> RoleJson() => await db.Database.SqlQuery<string>(
                 $"SELECT ROLE_JSON AS [Value] FROM dbo.USER_NOTICE_ROLE_STATE WHERE USER_ID = {userId}").SingleAsync();
             Assert.Equal("[]", await RoleJson());
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            await UserLifecycleNoticeStaging.StageAsync(db);
             Assert.False(await db.Notifications.AnyAsync(n => n.RecipientEmail == email));
 
             await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -146,8 +148,8 @@ public sealed class DatabaseUserNotificationSqlTests : RoleRequestFixture
             Assert.NotEqual("[]", await RoleJson());
             await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.USER_ROLES WHERE USER_ID = {userId}");
             Assert.Equal("[]", await RoleJson());
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
-            await db.Database.ExecuteSqlRawAsync("EXEC dbo.StageUserLifecycleNotices");
+            await UserLifecycleNoticeStaging.StageAsync(db);
+            await UserLifecycleNoticeStaging.StageAsync(db);
 
             var notices = await db.Notifications.Where(n => n.RecipientEmail == email).ToListAsync();
             Assert.Equal(2, notices.Count);
