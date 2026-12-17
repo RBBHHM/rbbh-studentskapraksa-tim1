@@ -11,7 +11,10 @@ internal static class RuntimeCultures
 
     public static async Task<bool> IsEnabledAsync(HttpContext context, string code)
     {
-        if (!IsKnown(code)) return false;
+        // A stale culture cookie may reach the portal before Keycloak establishes
+        // a new session (including after an IIS recycle). Do not try the
+        // bearer-only language API until the request has an authenticated user.
+        if (!IsKnown(code) || context.User.Identity?.IsAuthenticated != true) return false;
         try
         {
             var api = context.RequestServices.GetRequiredService<ILocalizationApi>();

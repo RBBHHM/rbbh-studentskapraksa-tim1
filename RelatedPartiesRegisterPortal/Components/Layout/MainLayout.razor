@@ -104,7 +104,18 @@
     private void RouteChanged(object? sender, LocationChangedEventArgs args)
     {
         _menuOpen = false;
-        _ = InvokeAsync(async () => { await Runtime.EnsureAsync(); StateHasChanged(); });
+        if (_anonymous || _lifetime.IsCancellationRequested) return;
+        var token = _lifetime.Token;
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                if ((await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+                    await Runtime.EnsureAsync(token);
+                if (!token.IsCancellationRequested) StateHasChanged();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        });
     }
     private void TranslationsChanged() => _ = InvokeAsync(StateHasChanged);
 
