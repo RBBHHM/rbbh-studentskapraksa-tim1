@@ -40,6 +40,7 @@ jobs:
       env:
         ARTIFACTORY_USERNAME: ${{ secrets.ARTIFACTORY_USERNAME }}
         ARTIFACTORY_TOKEN: ${{ secrets.ARTIFACTORY_TOKEN }}
+        PORTAL_PUBLIC_URL: ${{ inputs.environment == 'PROD' && 'https://rpregister.mbdom.rbbh' || 'https://rpregister.cbswebuat.mbdom.rbbh' }}
       run: |
         IMAGE_TAG="${{ inputs.image_tag }}"
         FULL_IMAGE_PATH="${{ vars.ARTIFACTORY_REGISTRY }}/${{ vars.ARTIFACTORY_REPOSITORY }}/${{ vars.IMAGE_NAME }}:${IMAGE_TAG}"
@@ -69,6 +70,7 @@ jobs:
             -e TZ=Europe/Sarajevo \
             -e ASPNETCORE_URLS=http://+:8080 \
             -e ASPNETCORE_ENVIRONMENT=${{ inputs.environment == 'PROD' && 'Production' || 'Development' }} \
+            -e Application__PublicUrl="${PORTAL_PUBLIC_URL}" \
             -e SSL_CERT_DIR=/etc/ssl/certs/aditional-certs/ \
             || true # new-app kreira deployment, imagestream, service - koji vec postoji jer je migracija sa DC
           
@@ -124,7 +126,7 @@ jobs:
 
           oc patch deployment/${{ vars.IMAGE_NAME }} -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"${{ vars.IMAGE_NAME }}\",\"imagePullPolicy\":\"Always\"}]}}}}"
 
-          oc set env deployment/${{ vars.IMAGE_NAME }} TZ=Europe/Sarajevo ASPNETCORE_ENVIRONMENT=${{ inputs.environment == 'PROD' && 'Production' || 'Development' }} ASPNETCORE_URLS=http://+:8080
+          oc set env deployment/${{ vars.IMAGE_NAME }} TZ=Europe/Sarajevo ASPNETCORE_ENVIRONMENT=${{ inputs.environment == 'PROD' && 'Production' || 'Development' }} ASPNETCORE_URLS=http://+:8080 Application__PublicUrl="${PORTAL_PUBLIC_URL}"
 
           sleep 20
 

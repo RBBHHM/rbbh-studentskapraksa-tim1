@@ -111,6 +111,7 @@ public sealed class GatewayConfigurationTests
         var environment = Environment("Development");
         Assert.Equal("UAT", settings["Deployment:Target"]);
         Assert.Equal("SingleWorker", settings["AuthenticationSession:Mode"]);
+        Assert.Equal("rpregister.cbswebuat.mbdom.rbbh", settings["AllowedHosts"]);
         Assert.Equal("https://related-parties-register-product-3scale-apicast-production.apps.ocp4test2.mbdom.rbbh/related-parties-register/",
             settings["Apis:BaseUrl"]);
         Assert.Equal("https://keycloak-test-rhsso.apps.ocp4test2.mbdom.rbbh/auth/realms/rbbh",
