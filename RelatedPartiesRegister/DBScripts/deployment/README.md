@@ -26,7 +26,7 @@ Generate the reviewed environment-independent SQL from the exact release checkou
 
 If the CLI is already installed, use the matching version. Generator uses fake design-time SQL connection details; it never runs database update. The historic rprdb.sql is **not** the clean-install source: it is a schema-only dump with server-specific file paths and no seed rows or migration data.
 
-Send the generated SQL package, this README and exact release commit to DBA. Run the full sequence first on a disposable SQL Server of the same version/collation. Do not sign off PROD if any step fails. Use SSMS SQLCMD Mode for the generated main scripts (or sqlcmd -b); stop on errors. Other scripts execute as single batches in normal SSMS. Do not continue after a failed step.
+Alternatively, the GitHub Actions workflow **Database release SQL (offline generation)** produces a downloadable SQL artifact with the exact commit ID and checksums; it never deploys or connects to an environment. Send the generated SQL package, this README and exact release commit to DBA. Run the full sequence first on a disposable SQL Server of the same version/collation. Do not sign off PROD if any step fails. Use SSMS SQLCMD Mode for the generated main scripts (or sqlcmd -b); stop on errors. Other scripts execute as single batches in normal SSMS. Do not continue after a failed step.
 
 | Order | SQL | Purpose |
 |---|---|---|
