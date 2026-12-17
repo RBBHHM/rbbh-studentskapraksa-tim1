@@ -26,7 +26,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Install matching EF tool
-        run: dotnet tool install --global dotnet-ef --version 10.0.3
+        working-directory: RelatedPartiesRegister
+        run: dotnet tool restore
       - name: Generate SQL without connecting to a database
         run: python3 RelatedPartiesRegister/DBScripts/deployment/build-release-sql.py database-release
       - name: Add runbook and checksum manifest
