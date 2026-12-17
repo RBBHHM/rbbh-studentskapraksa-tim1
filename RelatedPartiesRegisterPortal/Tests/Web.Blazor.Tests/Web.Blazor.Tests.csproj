@@ -16,5 +16,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="../../RelatedPartiesRegisterPortal.csproj" />
     <Using Include="Xunit" />
+    <EmbeddedResource Include="../../Deployment/UAT/appsettings.json" LogicalName="UatPublishSettings.json" />
   </ItemGroup>
 </Project>

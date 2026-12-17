@@ -53,10 +53,12 @@ public sealed class GatewayConfigurationTests
             Settings("https://gateway.example.test/service/", "UAT"), Environment("Development"), new(false)));
     }
 
-    [Fact]
-    public async Task ConfiguredProfileClientPreservesGatewayPrefixAndForwardsUserBearer()
+    [Theory]
+    [InlineData("https://gateway.example.test/related-parties/")]
+    [InlineData("https://related-parties-register-product-3scale-apicast-production.apps.ocp4test2.mbdom.rbbh/related-parties-register/")]
+    public async Task ConfiguredProfileClientPreservesGatewayPrefixAndForwardsUserBearer(string baseUrl)
     {
-        var settings = Settings("https://gateway.example.test/related-parties/");
+        var settings = Settings(baseUrl);
         var environment = Environment("Development");
         var services = new ServiceCollection();
         services.AddLogging();
@@ -92,8 +94,36 @@ public sealed class GatewayConfigurationTests
         await using var scope = provider.CreateAsyncScope();
         var profile = await scope.ServiceProvider.GetRequiredService<IProfileApi>().GetAsync();
         Assert.Equal("fixture-user", profile.UserId);
-        Assert.Equal("https://gateway.example.test/related-parties/api/auth/profile", capture.Url?.AbsoluteUri);
+        Assert.Equal(baseUrl + "api/auth/profile", capture.Url?.AbsoluteUri);
         Assert.Equal(new AuthenticationHeaderValue("Bearer", "fixture-access-token"), capture.Authorization);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("*", false)]
+    [InlineData("https://portal.example.test", false)]
+    [InlineData("portal.example.test", true)]
+    public void UatPublishSettingsRequireExplicitHostAndPrivateSecret(string host, bool valid)
+    {
+        using var stream = typeof(GatewayConfigurationTests).Assembly
+            .GetManifestResourceStream("UatPublishSettings.json")!;
+        var settings = new ConfigurationBuilder().AddJsonStream(stream).Build();
+        var environment = Environment("Development");
+        Assert.Equal("UAT", settings["Deployment:Target"]);
+        Assert.Equal("SingleWorker", settings["AuthenticationSession:Mode"]);
+        Assert.Equal("https://related-parties-register-product-3scale-apicast-production.apps.ocp4test2.mbdom.rbbh/related-parties-register/",
+            settings["Apis:BaseUrl"]);
+        Assert.Equal("https://keycloak-test-rhsso.apps.ocp4test2.mbdom.rbbh/auth/realms/rbbh",
+            settings["Authentication:Authority"]);
+        Assert.Equal("c1fc0fe1", settings["Authentication:ClientId"]);
+        Assert.True(string.IsNullOrEmpty(settings["Authentication:ClientSecret"]));
+        Assert.Throws<InvalidOperationException>(() => IdentityConfiguration.Resolve(settings, environment));
+        settings["Authentication:ClientSecret"] = "synthetic-test-secret";
+        settings["AllowedHosts"] = host;
+        if (valid)
+            Assert.True(IdentityConfiguration.Resolve(settings, environment).Enabled);
+        else
+            Assert.Throws<InvalidOperationException>(() => IdentityConfiguration.Resolve(settings, environment));
     }
 
     [Fact]

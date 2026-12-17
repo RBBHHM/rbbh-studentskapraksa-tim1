@@ -48,7 +48,9 @@ RelatedPartiesRegisterPortal/  RelatedPartiesRegisterPortal.csproj and .slnx: sc
   Api/                    typed API clients and permission adapters
   Components/             Razor pages, layout, forms and scoped UI state
   Security/               host identity configuration
-  Tools/                  IIS publish utility
+  Deployment/             Environment-specific publish settings
+  Properties/PublishProfiles/  Visual Studio IIS folder publish profile
+  Tools/                  Optional legacy non-secret IIS publish utility
   Platform/               vendored RBI runtime libraries
   Tests/                  unit and browser tests, fixtures and performance tools
 requirements/ original binary specifications (including explicitly superseded material)
@@ -155,7 +157,7 @@ $env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet dev-certs https --trust
 dotnet run --project $p --no-launch-profile --urls https://localhost:5002
 ```
-Opening any `/app` page signed out goes straight to the Keycloak login form. Blank identity settings give a signed-out host; they do not enable a login bypass.
+Opening any `/app` page signed out challenges Keycloak directly; when central SPNEGO/Kerberos SSO is available, the challenge completes without manual credentials. Blank identity settings give a signed-out host; they do not enable a login bypass.
 
 ## Configuration
 Use `__` for nested environment keys. Secrets stay outside Git. The backend loads `RelatedPartiesRegister/.env`; the frontend does not (use user-secrets).
@@ -192,17 +194,17 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 
 The supplied OCP workflow uses ASPNETCORE_ENVIRONMENT=Development for UAT and Production for PROD. Local development is also Development, but is not the same security boundary. Explicitly configure the audience, trusted proxies, TLS, AllowedHosts and database targets for UAT too. Never turn on automatic migrations in shared UAT or use Development for PROD.
 
-Publish an environment-specific ZIP using `RelatedPartiesRegisterPortal/Tools/Publish-Iis.ps1`. It runs on Windows PowerShell 5.1 (including invocation from CMD; PowerShell 7 is not required). It writes the non-secret 3scale base URL, Keycloak authority, client ID, public IIS hostname, deployment target and SingleWorker session mode into the published appsettings.json without modifying the tracked source file. Example from repository root (replace all values with approved settings):
+**Preferred UAT delivery: Visual Studio folder publish (no script).**
 
-```cmd
-powershell.exe -NoProfile -File RelatedPartiesRegisterPortal\Tools\Publish-Iis.ps1 -Target UAT -ApiBaseUrl "https://gateway.example.test/related-parties/" -Authority "https://identity.example.test/realms/uat" -ClientId "example-uat-client" -PublicHost "portal-uat.example.test" -OutputZip "C:\Temp\RelatedPartiesRegister-UAT.zip"
-```
+1. Open `RelatedPartiesRegisterPortal.slnx` and right-click the portal project, **Publish** → **UAT**. The committed profile `Properties/PublishProfiles/UAT.pubxml` uses Release, framework-dependent .NET 10 and IIS runtime environment Development (UAT).
+2. Before the first publish, copy `Deployment/UAT/appsettings.local.example.json` to `Deployment/UAT/appsettings.UAT.local.json` and fill the approved current Keycloak client secret and the public IIS hostname (host only, no scheme, port or path). The private file is Git-ignored, and the whole Deployment folder is excluded from normal build/publish globs. Never reuse the previously exposed secret; rotate it through the authorized Keycloak owner.
+3. The UAT profile includes the checked-in non-secret settings in the published `appsettings.json`: 3scale base URL `https://related-parties-register-product-3scale-apicast-production.apps.ocp4test2.mbdom.rbbh/related-parties-register/` (the trailing slash is intentional), Keycloak UAT realm `https://keycloak-test-rhsso.apps.ocp4test2.mbdom.rbbh/auth/realms/rbbh`, client ID `c1fc0fe1`, Deployment:Target=UAT, and SingleWorker sessions. Confirm the realm/client are still active with the identity owner. The local private file is published as `appsettings.Development.json`; a missing file fails publish, and a missing secret or invalid host fails application startup.
+4. Click Publish, inspect `bin/Publish/UAT/` for `DATA_CORE.dll`, `web.config`, both appsettings files and static assets, and ZIP the **contents** of the folder. This does not alter local debugging or user-secrets. This ZIP contains the confidential client secret in a server-only configuration file; only distribute via the approved internal IIS deployment channel with restricted access, never commit/upload it to an ordinary artifact repository, email it or place it under wwwroot. Prefer a server-provisioned `Authentication__ClientSecret` when policy permits instead of a secret-bearing ZIP. Environment variables override JSON.
+5. PROD requires its own verified 3scale URL, Keycloak realm/client, approved secret and IIS hostname, and a separate Production-targeted profile. Do not reuse the UAT profile or client on PROD. The optional older `Tools/Publish-Iis.ps1` remains available for no-secret packages with manually supplied environment parameters, but is not required for Visual Studio UAT publish.
 
-For PROD change every environment-bound parameter including Target=PROD and output filename. The script validates HTTPS non-loopback URLs, gateway trailing slash, public DNS host and expected output files, and rejects environment JSON overrides. It does not contact IIS, set secrets or test real gateway routes.
+IIS administrator: verify `ASPNETCORE_ENVIRONMENT=Development` for UAT or `Production` for PROD; check for stale environment-variable overrides. Install the .NET 10 Hosting Bundle/ASP.NET Core Module, proper HTTPS binding, WebSocket support and approved key-storage permissions. Root-path hosting is assumed (`<base href="/">`); a virtual directory requires explicit path-base and callback testing. Keycloak must allow the public portal redirect URI (`https://<public-host>/signin-oidc`) and post-logout redirect (`https://<public-host>/signout-callback-oidc`) for the correct confidential client. User-secrets and the SSO keytab must never be placed in the ZIP.
 
-IIS administrator: configure `ASPNETCORE_ENVIRONMENT=Development` for UAT or `Production` for PROD and `Authentication__ClientSecret` in process-level configuration outside the deployment ZIP. Environment variables override packaged JSON; check stale overrides and recycle the application pool. Install the .NET 10 Hosting Bundle/ASP.NET Core Module, proper HTTPS binding, WebSocket support and approved key-storage permissions. Root-path hosting is assumed (`<base href="/">`); a virtual directory requires explicit path-base and callback testing. Do not copy user-secrets to IIS or place secrets in the ZIP or Git.
-
-**IIS session contract:** one IIS server and one worker per environment (confirmed deployment topology). The publish utility stamps `AuthenticationSession:Mode=SingleWorker`. For manual deployments set `AuthenticationSession__Mode=SingleWorker` explicitly; missing/unknown modes fail startup outside unmarked local Development. The application registers a process-local IDistributedCache before RBI Authentication, with no Redis, SQL tables or other infrastructure. Access and refresh tokens remain encrypted server-side, not inside the browser cookie. The eight-hour absolute session, secure non-sliding cookie, PKCE and scoped bearer refresh logic are unchanged.
+**IIS session contract:** one IIS server and one worker per environment (confirmed deployment topology). The UAT profile includes `AuthenticationSession:Mode=SingleWorker`. For other manual deployments set `AuthenticationSession__Mode=SingleWorker` explicitly; missing/unknown modes fail startup outside unmarked local Development. The application registers a process-local IDistributedCache before RBI Authentication, with no Redis, SQL tables or other infrastructure. Access and refresh tokens remain encrypted server-side, not inside the browser cookie. The eight-hour absolute session, secure non-sliding cookie, PKCE and scoped bearer refresh logic are unchanged.
 
 Configure a dedicated app-pool identity for each environment, Maximum Worker Processes = 1, and persistent IIS-managed Data Protection keys (Load User Profile = True and setProfileEnvironment = true, or the administrator-provisioned protected registry). See [Microsoft IIS Data Protection guidance](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/iis/advanced?view=aspnetcore-10.0#data-protection). Verify key persistence/DPAPI protection under the actual app-pool account; never put key-ring files in the ZIP. The application sets a stable Data Protection application name scoped to the deployment target. Avoid simultaneous overlapping workers during recycling if seamless request routing is expected. A recycle/restart intentionally loses token sessions and interactive circuits: the old cookie is rejected and Keycloak SSO can sign the user in again if its session/ticket is valid. Multi-worker/farm deployment is unsupported in this mode; it requires approved shared session storage, key protection, SignalR affinity and refresh coordination. Portal readiness does not prove gateway or identity availability.
 
@@ -255,12 +257,12 @@ $env:BROWSER_FIXTURE_ROLE = "admin"; npm test      # repeat for gost, kapital, P
 - `Web.Blazor.Browser` (Playwright, workers=1, retries=0) covers role gates, mutations, validation, BS/EN/DE language switching, light and dark Axe, keyboard use and 375px layouts, once per role on the isolated BrowserHost.
 - BrowserHost and the deployed frontend have the same default output assembly name; build the frontend solution with `UseDistinctBrowserHostAssemblyName=true`.
 - Backend SQL tests need `RBBH_TEST_SQLSERVER` pointing at a disposable server without an initial catalog; they create and drop their own databases. Never point tests at production. Skipped tests are not passes.
-- GatewayConfigurationTests checks shared API base paths, deployment URL guards, unchanged timeouts and synthetic bearer forwarding without live network.
+- GatewayConfigurationTests checks the checked-in UAT publish settings, shared API base paths (including the actual 3scale prefix), deployment URL/host guards, unchanged timeouts and synthetic bearer forwarding without live network.
 - Manual testing stays for visual design, real Keycloak/3scale login and routes, session recycle, email and generated report content.
 
 ## Build, delivery and operations
 ```powershell
-# Raw local publish only; use Publish-Iis.ps1 for actual UAT/PROD ZIPs.
+# Raw local publish only; use the UAT Visual Studio publish profile for IIS.
 $publish = Join-Path $env:TEMP 'RelatedPartiesRegisterPortal-publish'
 dotnet publish RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.csproj -c Release -o $publish
 docker build -f RelatedPartiesRegister/Dockerfile -t rbbh-api:local .
@@ -332,7 +334,8 @@ the supplied image-build workflow does not execute them.
 ## Release blockers
 | Severity | Item |
 | --- | --- |
-| BLOCKER | A Keycloak client secret was committed in an earlier version of `RelatedPartiesRegisterPortal/appsettings.json`. Tracked configuration is now blank, but the value remains in Git history. The authorized owner must rotate it in Keycloak and confirm that distributed copies are purged. History rewrite and rotation need explicit approval. |
+| BLOCKER | A Keycloak client secret was committed in an earlier version of `RelatedPartiesRegisterPortal/appsettings.json`. Tracked client-secret values are blank, but the old value remains in Git history. The authorized owner must rotate it in Keycloak and confirm that distributed copies are purged. History rewrite and rotation need explicit approval. |
+| HIGH | UAT folder publish profile has the supplied gateway and prior UAT realm/client; confirm effective Keycloak client, current rotated secret, IIS hostname and callback configuration. PROD settings/profile are pending approved environment values. |
 | HIGH | SingleWorker mode is implemented for the confirmed one-worker IIS topology. Verify persistent protected key ring, automatic SSO after restart, and no parallel workers before release. A move to multiple workers requires a separate shared provider and coordination design. |
 | HIGH | Proxy trust for the frontend must be bound from deployment configuration; replica, resource and rollout values need owner approval. Real SQL, Keycloak audience and redirects, mail and CA chains are untested against production. |
 | HIGH | UAT runs as Development in the supplied workflow; explicitly verify audience, TLS/proxy trust and disabled automatic migrations. Release metadata also needs a consistent UAT runtime mapping. |
