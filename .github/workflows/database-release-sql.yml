@@ -2,17 +2,6 @@ name: Database release SQL (offline generation)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - development
-      - 'release-v*'
-    paths:
-      - 'RelatedPartiesRegister/Migrations/**'
-      - 'RelatedPartiesRegister/DL/**'
-      - 'RelatedPartiesRegister/Helpers/Constants/**'
-      - 'RelatedPartiesRegister/DBScripts/**'
-      - 'RelatedPartiesRegister/RelatedPartiesRegister.csproj'
-      - '.github/workflows/database-release-sql.yml'
 
 permissions:
   contents: read
