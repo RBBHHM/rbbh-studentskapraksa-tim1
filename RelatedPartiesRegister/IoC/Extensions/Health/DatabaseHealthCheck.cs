@@ -45,9 +45,17 @@ public sealed class DatabaseHealthCheck(ConnectedPartiesDbContext database) : IH
                             OBJECT_ID(N'dbo.TR_REGISTRY_PHYSICAL_COMPAT_WRITE', N'TR'),
                             OBJECT_ID(N'dbo.TR_REGISTRY_FAMILY_COMPAT_WRITE', N'TR'),
                             OBJECT_ID(N'dbo.TR_REGISTRY_LEGAL_COMPAT_WRITE', N'TR'),
-                            OBJECT_ID(N'dbo.TR_RELATED_PERSONS_REGISTRY_FREEZE', N'TR'),
-                            OBJECT_ID(N'dbo.TR_FAMILY_MEMBERS_REGISTRY_FREEZE', N'TR'),
-                            OBJECT_ID(N'dbo.TR_LEGAL_ENTITIES_REGISTRY_FREEZE', N'TR'))) = 6
+                            OBJECT_ID(N'dbo.TR_LEGAL_ENTITIES_REGISTRY_FREEZE', N'TR'))) = 4
+                        AND (
+                            (OBJECT_ID(N'dbo.RELATED_PERSONS', N'U') IS NULL
+                             AND OBJECT_ID(N'dbo.FAMILY_MEMBERS', N'U') IS NULL)
+                            OR
+                            (OBJECT_ID(N'dbo.RELATED_PERSONS', N'U') IS NOT NULL
+                             AND OBJECT_ID(N'dbo.FAMILY_MEMBERS', N'U') IS NOT NULL
+                             AND (SELECT COUNT(*) FROM sys.triggers WHERE is_disabled=0 AND object_id IN (
+                                 OBJECT_ID(N'dbo.TR_RELATED_PERSONS_REGISTRY_FREEZE', N'TR'),
+                                 OBJECT_ID(N'dbo.TR_FAMILY_MEMBERS_REGISTRY_FREEZE', N'TR'))) = 2)
+                        )
                         THEN 1 ELSE 0 END AS int) AS [Value]
                     """).SingleAsync(cancellationToken);
                 if (ready != 1)

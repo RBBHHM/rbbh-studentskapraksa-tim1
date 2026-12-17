@@ -240,7 +240,7 @@ The main ConnectedPartiesDbContext owns the historical migration contract. Regis
 - **Database policy (2026-12-17): no application-defined stored procedures.** Views and triggers are allowed. Main migration `20261217100000_RemoveUserNoticeStoredProcedures` installs self-contained role-notice triggers and removes the two former notice procedures. Registry migration `20261217101000_RemoveRegistryGraphProcedure` installs inline graph checks in the compatibility triggers and drops the former graph procedure. Both are forward-only policy changes; a rollback must not recreate prohibited objects. Fresh migration paths and the consolidated SQL release use the same procedure-free definitions.
 - **Runtime permissions:** no application-specific `EXECUTE` grant is required. Retain the usual approved table/view SELECT/INSERT/UPDATE/DELETE access and sequence permissions. In particular, lifecycle staging directly reads/deletes `USER_NOTICE_EVENTS` and `USER_NOTICE_APP_RECEIPTS`, inserts into `NOTIFICATIONS` and `NOTIFICATION_DELIVERIES`, and uses `NotificationsIdSequence` (UPDATE permission on the sequence or its schema). SQL Server's built-in `sys.sp_getapplock` remains for transaction-scoped concurrency; its default database principal is `public`, not an application-defined procedure. Built-in system commands in DBA scripts are not application-owned objects. Do not grant broad EXECUTE or DDL to the runtime account. Verify effective DML access with the actual UAT/PROD identity.
 - Stop old API/background writers before the approved migration; old binaries still call the removed staging procedure. For legacy-only mode apply only the main context (or the standalone script with `@MainOnly=1`); for normalized storage apply both contexts in order. The standalone consolidated script checks graph validity directly, including rollback rehearsal, without deferred EXECUTE checks. DBA should verify that `SELECT name FROM sys.procedures WHERE is_ms_shipped=0` returns no application-owned procedures and the new API passes readiness. No automatic DDL on startup.
-- Enable normalized mode only after the approved offline cutover. Startup refuses normalized mode with automatic migration enabled or incomplete readiness. Legacy sources are intentionally frozen, not disposable. Run cleanup preflight, inspect dependencies including external consumers and obtain DBA/business approval before retirement. A successful preflight alone is not authorization to drop anything. Do not remove migration snapshots, compatibility contexts or SQL merely because the runtime does not directly reference them.
+- Enable normalized mode only after the approved offline cutover. Startup refuses normalized mode with automatic migration enabled or incomplete readiness. Legacy sources are intentionally frozen until exact-parity retirement. Run cleanup preflight, inspect dependencies including external consumers and obtain DBA/business approval before retirement. Use the separate DBA retirement SQL only after successful cutover and before traffic resumes. A successful preflight alone is not authorization to drop anything. Do not remove migration snapshots, compatibility contexts or SQL merely because the runtime does not directly reference them.
 
 
 ## Testing
@@ -345,3 +345,15 @@ the supplied image-build workflow does not execute them.
 
 ## Requirements and coverage
 Original binary specifications are retained in `requirements/`; the older PDF is superseded. For current code-level contracts use the API controllers, frontend clients and tests as the source of truth. Changes normally begin on `development`; validate the backend and frontend solutions and test the six browser roles before promotion. The supplied workflows do not generate release notes or run browser tests.
+
+### UAT DB upgrade and clean PROD release
+
+See [DBA release package and ordered SQL checklist](RelatedPartiesRegister/DBScripts/deployment/README.md).
+The latest AD identity change needs no bulk SQL user update; retain the existing
+internal subject-binding marker. The procedure-free migration and registry
+normalization are separate DB release steps. After exact parity and dependency
+approval, the old physical/family source tables can be retired before traffic
+resumes; the updated readiness check accepts either both frozen sources or both
+retired sources. The legal identity table and compatibility adapters remain.
+For clean PROD generate SQL from the final release checkout, not the old schema
+dump; rehearse on a disposable database and obtain DBA/business sign-off.

@@ -1942,3 +1942,15 @@ No record-level personal or financial data copied. Mapping sheets and source fil
 #### Documentation completion review
 
 All planned sections 00–21 are present in this single file. Remaining verification items are intentionally open: approved role matrix, exact per-report-field signed mapping and business interpretation, live schema/permissions, infrastructure/SSO, executed UAT/security tests, screenshots and official ownership/retention/SLA. Update the same file as evidence arrives; do not silently remove TBD items or the approved scope checklist.
+
+## Database release addendum — 2026-12-17
+
+The operational UAT/PROD SQL checklist is maintained in
+[DBScripts/deployment/README.md](../RelatedPartiesRegister/DBScripts/deployment/README.md).
+UAT preserves existing data; the new AD automatic subject link is not an email
+verification and requires no bulk update of LOGIN_CONFIRMED. Complete the
+procedure-free and normalized registry migrations, verify parity, and retire
+the physical/family legacy tables only after explicit dependency and backup approval.
+A clean PROD uses the same migration contract from zero, seeds the application
+catalog, provisions an approved first administrator, and requires business-approved
+reference data. No demo data or UAT user records are copied.
