@@ -25,16 +25,13 @@ builder.Services.AddRbiLocalization(options =>
     options.DisableStaticResources = true;
     options.RuntimeCultureValidator = RuntimeCultures.IsEnabledAsync;
 });
-// Local-development fallback only. Production must register the approved
-// shared IDistributedCache provider before AddRbiAuthentication.
 var identityConfigured = IdentityConfiguration.Resolve(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton(identityConfigured);
-if (identityConfigured.Enabled && builder.Environment.IsDevelopment())
-{
-    builder.Services.AddDistributedMemoryCache();
-}
 if (identityConfigured.Enabled)
+{
+    builder.Services.AddApplicationTokenSessions(builder.Configuration, builder.Environment);
     builder.Services.AddRbiAuthentication(builder.Configuration);
+}
 else
     builder.Services.AddAuthentication(); // No handler, fabricated user or sign-in endpoint.
 builder.Services.AddApplicationAuthorization();
