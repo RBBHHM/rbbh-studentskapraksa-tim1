@@ -26,7 +26,10 @@ test("a signed-in user requests a role from the header, sees it pending on the p
   expect(state.requests.filter((item: { status: string }) => item.status === "pending")).toHaveLength(admin ? 2 : 2);
   await page.goto("/app/profile"); await interactive(page);
   await expect(page.getByRole("heading", { name: "Moji zahtjevi za role", exact: true })).toBeVisible();
-  await expect(page.locator(".profile-requests__list li").first()).toContainText("Na čekanju");
+  const pending = page.locator(".profile-requests__list li").first();
+  await expect(pending.locator(".rbi-badge--warning")).toHaveText("Na čekanju");
+  await expect(pending.locator(".profile-request__notes")).toContainText("Treba mi pristup za rad na projektu");
+  await expect(pending.locator("time")).toBeVisible();
   await page.getByRole("button", { name: "Promijeni rolu", exact: true }).click();
   await expect(dialog.getByText(/Trenutne role ostaju aktivne dok administrator ne odobri zahtjev/)).toBeVisible();
   const note = dialog.getByLabel("Napomena (opcionalno)");
@@ -88,3 +91,23 @@ test("requestable role labels change with the language", async ({ page }) => {
   await expect(page.getByRole("dialog").getByRole("checkbox", { name: "Individuals", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog").getByRole("checkbox", { name: "Legal entities", exact: true })).toBeVisible();
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`profile request history is readable without bullets or overflow in ${theme} mode`, async ({ page, request }) => {
+    expect((await request.post("/__fixtures/profile-request-history", { headers })).status()).toBe(204);
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto("/app/profile"); await interactive(page);
+    const history = page.getByRole("region", { name: "Moji zahtjevi za role" });
+    await expect(history.locator(".profile-request")).toHaveCount(3);
+    await expect(history.locator(".rbi-badge--success")).toHaveText("Odobreno");
+    await expect(history.locator(".rbi-badge--danger")).toHaveText("Odbijeno");
+    await expect(history.locator(".rbi-badge--warning")).toHaveText("Na čekanju");
+    await expect(history.locator(".profile-requests__list")).toHaveCSS("list-style-type", "none");
+    await expect(history.getByText("Decision approved", { exact: true })).toBeVisible();
+    await expect(history.getByText("Decision rejected", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(history.locator(".profile-request").first()).toBeVisible();
+    expect(await history.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect((await new AxeBuilder({ page }).include(".profile-requests").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+  });
+}

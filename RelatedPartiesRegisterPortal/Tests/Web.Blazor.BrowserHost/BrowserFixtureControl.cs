@@ -345,6 +345,29 @@ internal static partial class BrowserHostProgram
                                 await db.SaveChangesAsync();
                             }
                             break;
+                        case "/__fixtures/profile-request-history":
+                            await using (var scope = backend.Services.CreateAsyncScope())
+                            {
+                                var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
+                                var user = await db.AppUsers.SingleAsync(item => item.KeycloakId == "fixture-user");
+                                var role = await db.Roles.SingleAsync(item => item.Name == "FL");
+                                foreach (var status in new[] { "approved", "rejected", "pending" })
+                                {
+                                    var request = new RBBH.ConnectedParties.DL.Entities.Authorization.RoleRequest
+                                    {
+                                        ClientRequestId = Guid.NewGuid(), RequesterSubject = "fixture-user",
+                                        Username = user.Username, Email = user.Email, Purpose = "new", Status = status,
+                                        Note = "History note " + new string('x', 180),
+                                        DecisionNote = status == "pending" ? null : "Decision " + status,
+                                        ProcessedAt = status == "pending" ? null : DateTime.UtcNow,
+                                        ProcessedBy = status == "pending" ? null : "second-admin"
+                                    };
+                                    request.RequestedRoles = [new RBBH.ConnectedParties.DL.Entities.Authorization.RequestedRole { Role = role, RoleId = role.Id, RequestId = request.Id }];
+                                    db.RoleRequests.Add(request);
+                                }
+                                await db.SaveChangesAsync();
+                            }
+                            break;
                         case "/__fixtures/users-unconfirmed":
                             await using (var scope = backend.Services.CreateAsyncScope())
                             {
