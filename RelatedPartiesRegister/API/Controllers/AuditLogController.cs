@@ -43,6 +43,10 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
         "WORK_AUTH_INSERT",
         "WORK_AUTH_UPDATE",
         "WORK_AUTH_DELETE",
+        "SUBJECT_LINK",
+        "ROLE_REQUEST",
+        "ROLE_REQUEST_APPROVED",
+        "ROLE_REQUEST_REJECTED",
     ];
 
     [HttpGet]
@@ -246,6 +250,8 @@ public class AuditLogController(ConnectedPartiesDbContext db) : ControllerBase
             "Limit" or "Limiti" => "audit.area.limits",
             "Role" => "audit.area.roles",
             "AppUser" => "audit.area.users",
+            "RoleRequest" => "audit.area.role.requests",
+            "Capital" => "audit.area.capital",
             "PeriodLock" or "UnlockRequest" => "audit.area.period",
             "CodeList" => "audit.area.codelists",
             "Report" => "audit.area.reports",

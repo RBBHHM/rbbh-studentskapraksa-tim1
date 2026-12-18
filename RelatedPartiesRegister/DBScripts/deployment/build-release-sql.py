@@ -87,7 +87,7 @@ try:
     main = read(raw)
 finally:
     raw.unlink(missing_ok=True)
-if "20261217100000_RemoveUserNoticeStoredProcedures" not in main:
+if any(marker not in main for marker in ("20261217100000_RemoveUserNoticeStoredProcedures", "20261218150000_SeedAuditLocalization")):
     raise RuntimeError("Generated main migration script is missing the latest required migration.")
 # All execution through SQLCMD mode so a batch failure stops the rest.
 header = ":ON ERROR EXIT\nIF DB_NAME()<>N'RelatedPartiesRegDB' THROW 51513,'Wrong database.',1;\nGO\n"
@@ -99,7 +99,7 @@ try:
     clean = read(raw)
 finally:
     raw.unlink(missing_ok=True)
-if "20261217100000_RemoveUserNoticeStoredProcedures" not in clean:
+if any(marker not in clean for marker in ("20261217100000_RemoveUserNoticeStoredProcedures", "20261218150000_SeedAuditLocalization")):
     raise RuntimeError("Generated clean main migration script is incomplete.")
 write("PROD-01-main-clean.sql", header +
       "IF EXISTS(SELECT 1 FROM sys.tables WHERE is_ms_shipped=0) THROW 51514,'Reset/empty database required.',1;\nGO\n" + clean)

@@ -64,9 +64,9 @@ public static class AuditChange
     /// <summary>Visual weight of an action code: create green, edit yellow, remove red.</summary>
     public static string Tone(string? action) => action?.ToUpperInvariant() switch
     {
-        "CREATE" or "INSERT" or "ADD" or "REACTIVATE" or "ROLE_CATALOG_CREATE" or "CODELIST_ADD" or "ROLE_ASSIGN" or "WORK_AUTH_INSERT" => "success",
-        "DELETE" or "ROLE_CATALOG_DELETE" or "REMOVE" or "DEACTIVATE" or "REJECT" or "CODELIST_DELETE" or "ROLE_REMOVE" or "WORK_AUTH_DELETE" => "danger",
-        "UPDATE" or "EDIT" or "MODIFY" or "VERIFY" or "ROLE_CATALOG_UPDATE" or "CODELIST_UPDATE" or "LOCALIZATION_UPDATE" or "WORK_AUTH_UPDATE" => "warning",
+        "CREATE" or "INSERT" or "ADD" or "REACTIVATE" or "ROLE_CATALOG_CREATE" or "CODELIST_ADD" or "ROLE_ASSIGN" or "WORK_AUTH_INSERT" or "ROLE_REQUEST_APPROVED" => "success",
+        "DELETE" or "ROLE_CATALOG_DELETE" or "REMOVE" or "DEACTIVATE" or "REJECT" or "CODELIST_DELETE" or "ROLE_REMOVE" or "WORK_AUTH_DELETE" or "ROLE_REQUEST_REJECTED" => "danger",
+        "UPDATE" or "EDIT" or "MODIFY" or "VERIFY" or "ROLE_CATALOG_UPDATE" or "CODELIST_UPDATE" or "LOCALIZATION_UPDATE" or "WORK_AUTH_UPDATE" or "SUBJECT_LINK" => "warning",
         _ => "neutral"
     };
 

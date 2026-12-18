@@ -467,6 +467,16 @@ internal static partial class BrowserHostProgram
                                 await db.SaveChangesAsync();
                             }
                             break;
+                        case "/__fixtures/audit-request-localization":
+                            await using (var scope = backend.Services.CreateAsyncScope())
+                            {
+                                var db = scope.ServiceProvider.GetRequiredService<ConnectedPartiesDbContext>();
+                                db.AuditLogs.Add(new() { TableName = "RoleRequest", Action = "ROLE_REQUEST_APPROVED",
+                                    Username = "fixture-request-reviewer", OldValues = """{"Status":"pending"}""",
+                                    NewValues = """{"Status":"approved","EffectiveRoles":["PL"]}""", Timestamp = DateTime.UtcNow });
+                                await db.SaveChangesAsync();
+                            }
+                            break;
                         case "/__fixtures/audit-pages":
                             await using (var scope = backend.Services.CreateAsyncScope())
                             {

@@ -39,6 +39,24 @@ test("native two-step form keeps explicit choices and saves through real backend
   await expect(saved.locator("time")).toHaveAttribute("datetime", "2026-12-31");
 });
 
+test("physical person can be saved with an open-ended relationship", async ({ page }) => {
+  await openPhysical(page);
+  const dialog = await beginNonresident(page, "Openended", "OPN12345", "123457");
+  await dialog.getByRole("button", { name: "Nastavi", exact: true }).click();
+  await dialog.getByLabel("Osnov povezanosti", { exact: false }).selectOption("ZOB-2-V-5");
+  await dialog.getByLabel("Osnov posebnog odnosa", { exact: false }).selectOption("UPRAVA");
+  for (const label of ["Identifikovani zaposlenik", "Povezan s bankom"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Da", exact: true }).check();
+  for (const label of ["U posebnom odnosu s bankom", "Poseban ugovor", "Malus & Clawback"]) await dialog.getByRole("radiogroup", { name: label, exact: false }).getByRole("radio", { name: "Ne", exact: true }).check();
+  await dialog.getByRole("radiogroup", { name: "Članovi porodice", exact: true }).getByRole("radio", { name: "Da", exact: true }).check();
+  await dialog.getByLabel("Datum od", { exact: false }).fill("2026-01-01");
+  await expect(dialog.locator("#person-to")).toHaveValue("");
+  await dialog.getByRole("button", { name: "Sačuvaj", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  const saved = page.getByRole("row", { name: /Openended Fixture/ });
+  await expect(saved).toBeVisible();
+  await expect(saved.locator("time")).toHaveCount(0);
+});
+
 test("375px route retains usable form and data table without page overflow", async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await openPhysical(page);

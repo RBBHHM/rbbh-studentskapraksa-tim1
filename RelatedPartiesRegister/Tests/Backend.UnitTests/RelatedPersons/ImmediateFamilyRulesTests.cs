@@ -71,6 +71,16 @@ public class ImmediateFamilyRulesTests
         dto.RelatedToPersonId.Should().BeNull();
     }
 
+    [Fact]
+    public void OpenEndedRelationshipIsValidButReversedDatesAreNot()
+    {
+        var dto = ValidDto();
+        dto.DateTo = null;
+        RelatedPersonValidator.Validate(dto).Should().BeNull();
+        dto.DateTo = dto.DateFrom!.Value.AddDays(-1);
+        RelatedPersonValidator.Validate(dto).Should().Be("validation.person.date.order");
+    }
+
     private static CreateRelatedPersonDTO ValidDto() => new()
     {
         FirstName = "Hana",

@@ -208,7 +208,6 @@ public partial class RelatedPersonService
 
                 foreach (var (field, message) in RelatedPersonValidator.ValidateFields(dto,
                              isResident || isNonResident, string.IsNullOrWhiteSpace(dateFromStr) || dateFrom.HasValue,
-                             string.IsNullOrWhiteSpace(dateToStr) || dateTo.HasValue,
                              validateStaff: !isV2 || IsBoolean(staffValue), validateLink: links.Length == 0))
                     issues.Add(field, message);
 

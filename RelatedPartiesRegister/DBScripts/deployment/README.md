@@ -58,3 +58,7 @@ The migrations seed application-owned catalog resources and known codebook value
 ## Validation limits
 
 These new DBA SQL helpers and the generator were reviewed statically; executing against SQL Server and generating the full EF SQL requires .NET/EF CLI and a test SQL instance. Do not treat unexecuted scripts as production-certified. Historical migration replay from an empty database must pass independently before the real release. 
+
+### UAT audit localization hotfix (18 December 2026)
+
+For a deployment without the registry schema cutover, run only [20261218-seed-audit-localization.sql](../changes/20261218-seed-audit-localization.sql) on the UAT database. It adds missing BS/EN/DE audit text, preserves existing translations and refreshes the language-pack version. The full release migrations also include the same idempotent seed, so the standalone script is not needed when applying the EF migration. No database schema change is required for the sidebar, open-ended physical relationships or role approval fixes.

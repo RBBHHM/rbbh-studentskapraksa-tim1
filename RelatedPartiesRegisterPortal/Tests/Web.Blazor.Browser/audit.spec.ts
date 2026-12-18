@@ -78,3 +78,14 @@ test("375px audit view and BS/EN backend display copy remain usable", async ({ p
   const row = page.getByRole("row", { name: /fixture-auditor/ }); await expect(row.getByRole("cell", { name: "Create", exact: true })).toBeVisible();
   await expect(row.getByRole("cell", { name: "Individuals", exact: true })).toBeVisible();
 });
+
+
+test("role request audit actions, area and state are translated from the database", async ({ page, request }) => {
+  expect((await request.post("/__fixtures/audit-request-localization", { headers })).status()).toBe(204);
+  await page.goto("/app/admin/audit"); await interactive(page);
+  const row = page.getByRole("row", { name: /fixture-request-reviewer/ });
+  await expect(row.locator(".audit-badge--success")).toHaveText("Odobravanje zahtjeva za rolu");
+  await expect(row.getByRole("cell", { name: "Zahtjevi za role", exact: true })).toBeVisible();
+  await expect(row.locator(".audit-summary")).toContainText("Odobreno");
+  await expect(row.locator(".audit-summary")).toContainText("Pravna lica");
+});

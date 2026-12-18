@@ -123,22 +123,42 @@ public sealed class RoleRequestService(ConnectedPartiesDbContext db, IHttpContex
             if (row.Version != input.ExpectedVersion) return Conflict("request.concurrent_change");
             string[]? oldRoles = null;
             string[]? resultingRoles = null;
+            string? approvedEmail = null;
             if (approve)
             {
                 if (await IsInactiveApplicant(row.RequesterSubject, row.Email, ct)) return RoleRequestResult.Failure(403, "identity.inactive");
                 if (row.RequestedRoles.Any(item => !item.Role.IsActive || item.Role.Name == ApplicationAccessRoles.Guest)) return InvalidRoles();
                 var user = await db.AppUsers.SingleOrDefaultAsync(user => user.KeycloakSubjectConfirmed && user.KeycloakId == row.RequesterSubject, ct);
-                var createUser = user is null;
+                var createUser = false;
+                var linkExisting = false;
                 if (user is null)
                 {
-                    // Never take over a confirmed/legacy account by matching email or username.
-                    var email = row.Email.ToUpperInvariant(); var name = row.Username.ToUpperInvariant();
-                    if (await db.AppUsers.AnyAsync(user => user.KeycloakId == row.RequesterSubject || user.Email.Trim().ToUpper() == email || user.Username.Trim().ToUpper() == name, ct))
+                    // Username was captured from the authenticated directory identity at
+                    // submission. Reconcile only one active, unlinked account; never
+                    // inherit a confirmed account or use email as proof of identity.
+                    var name = row.Username.Trim().ToUpperInvariant();
+                    var matches = await db.AppUsers.Where(item => item.Username.Trim().ToUpper() == name)
+                        .Take(2).ToListAsync(ct);
+                    if (matches.Any(item => !item.IsActive))
+                        return RoleRequestResult.Failure(403, "identity.inactive");
+                    if (matches.Count > 1 || matches.Any(item => item.KeycloakSubjectConfirmed))
                         return Conflict("identity.reconciliation_required");
-                    user = new AppUser { KeycloakId = row.RequesterSubject, KeycloakSubjectConfirmed = true,
-                        Username = row.Username, FirstName = row.FirstName,
-                        LastName = row.LastName, Email = row.Email, CreatedBy = AuthenticatedActor.Username(Principal) };
-
+                    user = matches.SingleOrDefault();
+                    var candidateId = user?.Id;
+                    if (await db.AppUsers.AnyAsync(item => item.KeycloakId == row.RequesterSubject &&
+                        (!candidateId.HasValue || item.Id != candidateId), ct))
+                        return Conflict("identity.reconciliation_required");
+                    if (user is null)
+                    {
+                        var email = row.Email.ToUpperInvariant();
+                        if (await db.AppUsers.AnyAsync(item => item.Email.Trim().ToUpper() == email, ct))
+                            return Conflict("identity.reconciliation_required");
+                        user = new AppUser { KeycloakId = row.RequesterSubject, KeycloakSubjectConfirmed = true,
+                            Username = row.Username, FirstName = row.FirstName,
+                            LastName = row.LastName, Email = row.Email, CreatedBy = AuthenticatedActor.Username(Principal) };
+                        createUser = true;
+                    }
+                    else linkExisting = true;
                 }
                 var existing = await db.UserRoles.Where(item => item.UserId == user.Id).Include(item => item.Role).ToListAsync(ct);
                 oldRoles = existing.Where(item => item.IsActive).Select(item => item.Role.Name).ToArray();
@@ -156,6 +176,16 @@ public sealed class RoleRequestService(ConnectedPartiesDbContext db, IHttpContex
                     UserAccountNotices.Welcome(db, user);
                 }
                 var actor = AuthenticatedActor.Username(Principal);
+                if (linkExisting)
+                {
+                    var previousIdentifier = user.KeycloakId;
+                    user.KeycloakId = row.RequesterSubject;
+                    user.KeycloakSubjectConfirmed = true;
+                    db.AuditLogs.Add(new AuditLog { TableName = "AppUser", Action = "SUBJECT_LINK", Username = actor,
+                        OldValues = JsonSerializer.Serialize(new { legacyIdentifier = previousIdentifier }),
+                        NewValues = JsonSerializer.Serialize(new { confirmedSubject = row.RequesterSubject }) });
+                }
+                approvedEmail = user.Email;
                 var modifiedAt = DateTime.UtcNow;
                 foreach (var assignment in existing)
                     assignment.SetActive(targets.Contains(assignment.RoleId), actor, modifiedAt);
@@ -169,7 +199,7 @@ public sealed class RoleRequestService(ConnectedPartiesDbContext db, IHttpContex
             row.ProcessedAt = DateTime.UtcNow; row.ProcessedBy = Subject; row.Version++;
             db.AuditLogs.Add(Audit(approve ? "ROLE_REQUEST_APPROVED" : "ROLE_REQUEST_REJECTED", before,
                 new { row.Status, row.DecisionNote, EffectiveRoles = resultingRoles }));
-            var recipientEmail = await db.AppUsers.Where(user => user.KeycloakSubjectConfirmed && user.KeycloakId == row.RequesterSubject)
+            var recipientEmail = approvedEmail ?? await db.AppUsers.Where(user => user.KeycloakSubjectConfirmed && user.KeycloakId == row.RequesterSubject)
                 .Select(user => user.Email).SingleOrDefaultAsync(ct) ?? row.Email;
             Notify(row.RequesterSubject, recipientEmail, $"role-request:{row.Id}:{outcome}", "role_request." + outcome, row, $"/app/profile?requestId={row.Id}");
             await db.SaveChangesAsync(ct); // Request, grants, audit, inbox and outbox share one commit.

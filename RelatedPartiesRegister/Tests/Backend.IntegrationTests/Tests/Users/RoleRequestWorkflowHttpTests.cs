@@ -291,6 +291,38 @@ public sealed class RoleRequestWorkflowHttpTests : RoleRequestFixture
         });
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task PendingGuestRequestReconcilesOnlyUnlinkedDirectoryAccount(bool confirmed, bool approved)
+    {
+        using var applicant = NewClient("pending-directory-user");
+        var roleId = await Role(ApplicationAccessRoles.LegalPersons);
+        var row = await Submit(applicant, roles: [roleId]);
+        var id = row.GetProperty("id").GetInt64();
+        long localId = 0;
+        await InDatabase(async db =>
+        {
+            var user = new AppUser { Username = "pending-directory-user", KeycloakId = "legacy-identifier",
+                KeycloakSubjectConfirmed = confirmed, FirstName = "Test", LastName = "User",
+                Email = "pending-directory-user@example.test", CreatedBy = "fixture" };
+            db.AppUsers.Add(user);
+            await db.SaveChangesAsync();
+            localId = user.Id;
+        });
+        var response = await Client.PostAsJsonAsync($"/api/role-requests/{id}/approve",
+            new { decisionId = Guid.NewGuid(), expectedVersion = 1 });
+        Assert.Equal(approved ? HttpStatusCode.OK : HttpStatusCode.Conflict, response.StatusCode);
+        await InDatabase(async db =>
+        {
+            var user = await db.AppUsers.SingleAsync(item => item.Id == localId);
+            Assert.Equal(approved ? "pending-directory-user" : "legacy-identifier", user.KeycloakId);
+            Assert.Equal(approved, await db.UserRoles.AnyAsync(item => item.UserId == localId &&
+                item.RoleId == roleId && item.IsActive));
+            Assert.Equal(approved ? "approved" : "pending", (await db.RoleRequests.SingleAsync()).Status);
+        });
+    }
+
     [Fact]
     public async Task RecreatedSubjectCannotInheritConfirmedEmailOwnersPrivileges()
     {

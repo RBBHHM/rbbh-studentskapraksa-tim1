@@ -18,6 +18,7 @@
     <EmbeddedResource Include="Migrations/Resources/CodebookLanguageCatalog.json" LogicalName="CodebookLanguageCatalog.json" />
     <EmbeddedResource Include="Migrations/Resources/DatabaseOnlyLanguagePacks.json" LogicalName="DatabaseOnlyLanguagePacks.json" />
     <EmbeddedResource Include="Migrations/Resources/CompleteDatabaseLanguagePacks.json" LogicalName="CompleteDatabaseLanguagePacks.json" />
+    <EmbeddedResource Include="Migrations/Resources/AuditLocalization20261218.json" LogicalName="AuditLocalization20261218.json" />
     <EmbeddedResource Include="Migrations/Resources/RegistryAdditive20261215.sql" LogicalName="RegistryAdditive20261215.sql" />
     <EmbeddedResource Include="Migrations/Resources/RegistryCompatibility20261215.sql" LogicalName="RegistryCompatibility20261215.sql" />
     <EmbeddedResource Include="Migrations/Resources/RegistryWriteOptimization20261215.sql" LogicalName="RegistryWriteOptimization20261215.sql" />

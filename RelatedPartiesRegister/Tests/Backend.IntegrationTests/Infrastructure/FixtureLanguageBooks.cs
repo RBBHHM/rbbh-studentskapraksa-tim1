@@ -19,8 +19,11 @@ internal static class FixtureLanguageBooks
             ?? throw new InvalidOperationException("Database language seed is missing.");
         using var completion = typeof(BackendMessages).Assembly.GetManifestResourceStream("CompleteDatabaseLanguagePacks.json")
             ?? throw new InvalidOperationException("Complete database language seed is missing.");
+        using var audit = typeof(BackendMessages).Assembly.GetManifestResourceStream("AuditLocalization20261218.json")
+            ?? throw new InvalidOperationException("Audit language seed is missing.");
         var rows = JsonSerializer.Deserialize<SeedRow[]>(stream)!
-            .Concat(JsonSerializer.Deserialize<SeedRow[]>(completion)!).ToArray();
+            .Concat(JsonSerializer.Deserialize<SeedRow[]>(completion)!)
+            .Concat(JsonSerializer.Deserialize<SeedRow[]>(audit)!).ToArray();
         var keys = rows.Where(row => row.l == "BS").Select(row => row.k).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = BackendMessages.All.Keys.Where(key => !keys.Contains(key)).ToArray();
         if (missing.Length != 0)

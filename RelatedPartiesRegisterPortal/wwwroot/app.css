@@ -1,13 +1,14 @@
 /* Application composition only; component visuals come from RBI.DesignSystem. */
 html, body { margin: 0; min-height: 100%; }
+html { --app-viewport-height: 100dvh; }
 /* UAT desktop: match the former 80% appearance at browser zoom 100%.
    Do not reduce narrow/mobile layouts or printed pages. Browser zoom remains available. */
 @media screen and (min-width: 1024px) {
-    html[data-display-density="compact"] { zoom: .8; }
+    html[data-display-density="compact"] { zoom: .8; --app-viewport-height: 125dvh; }
 }
 body { background: var(--surface-default); color: var(--text-primary); }
 /* Application shell: composition of RBI tokens that mirrors the reference product layout. */
-.app-shell { min-height: 100vh; background: var(--surface-default); color: var(--text-primary); }
+.app-shell { min-height: var(--app-viewport-height); display: flex; flex-direction: column; background: var(--surface-default); color: var(--text-primary); }
 .app-header { position: sticky; top: 0; z-index: 40; border-bottom: 1px solid var(--border-subtle); background: var(--surface-raised); box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / .06)); }
 .app-header__bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 1rem; min-height: 4rem; padding: 0 1rem; }
 .app-brand { display: flex; min-width: 0; align-items: center; gap: .75rem; color: inherit; text-decoration: none; }
@@ -40,7 +41,7 @@ body { background: var(--surface-default); color: var(--text-primary); }
 .app-signout { margin: 0; }
 .app-signout .rbi-icon, .app-menu-toggle .rbi-icon { width: 1rem; height: 1rem; }
 .app-menu-toggle .rbi-icon { width: 1.25rem; height: 1.25rem; }
-.app-body { display: block; }
+.app-body { display: block; flex: 1; }
 .app-aside { display: none; flex-direction: column; border-bottom: 1px solid var(--border-subtle); background: var(--surface-subtle); padding: var(--space-4); }
 .app-aside[data-open="true"] { display: flex; }
 .app-main { min-width: 0; padding: 2rem 1rem; }
@@ -61,7 +62,7 @@ body { background: var(--surface-default); color: var(--text-primary); }
   .app-header__bar { padding-inline: 1.5rem; }
   .app-menu-toggle { display: none; }
   .app-body { display: grid; grid-template-columns: 17rem minmax(0, 1fr); }
-  .app-aside, .app-aside[data-open="false"] { display: flex; position: sticky; top: 4rem; height: calc(100vh - 4rem); border-bottom: 0; border-inline-end: 1px solid var(--border-subtle); }
+  .app-aside, .app-aside[data-open="false"] { display: flex; position: sticky; top: calc(4rem + 1px); height: calc(var(--app-viewport-height) - 4rem - 1px); align-self: start; border-bottom: 0; border-inline-end: 1px solid var(--border-subtle); }
   .app-main { padding: 2.5rem; }
 }
 .app-skip { position: fixed; inset-inline-start: var(--space-3); top: var(--space-3); transform: translateY(-200%); z-index: 100; }

@@ -112,7 +112,7 @@ public static class RelatedPersonValidator
         ValidateFields(dto).Select(issue => issue.Message).FirstOrDefault();
 
     internal static IEnumerable<(string Field, string Message)> ValidateFields(CreateRelatedPersonDTO dto,
-        bool validateIdentity = true, bool validateStart = true, bool validateEnd = true,
+        bool validateIdentity = true, bool validateStart = true,
         bool validateStaff = true, bool validateLink = true)
     {
         foreach (var issue in PersonFieldErrors(dto.FirstName, dto.LastName, dto.PassportNumber))
@@ -127,7 +127,7 @@ public static class RelatedPersonValidator
             yield return ("fbaId", BackendMessages.Message("validation.registry.fba.digits"));
 
         foreach (var issue in BusinessFieldErrors(dto.RelationBasis, dto.SpecialRelationBasis, dto.IsIdentifiedStaff,
-                     dto.RelatedToPersonId, dto.DateFrom, dto.DateTo, validateStart, validateEnd, validateStaff, validateLink))
+                     dto.RelatedToPersonId, dto.DateFrom, dto.DateTo, validateStart, validateStaff, validateLink))
             yield return issue;
     }
 
@@ -203,11 +203,11 @@ public static class RelatedPersonValidator
     private static string? ValidateBusinessFields(string? relationBasis, string? specialRelationBasis,
         bool isIdentifiedStaff, long? relatedToPersonId, DateTime? dateFrom, DateTime? dateTo) =>
         BusinessFieldErrors(relationBasis, specialRelationBasis, isIdentifiedStaff, relatedToPersonId, dateFrom, dateTo,
-            true, true, true, true).Select(issue => issue.Message).FirstOrDefault();
+            true, true, true).Select(issue => issue.Message).FirstOrDefault();
 
     private static IEnumerable<(string Field, string Message)> BusinessFieldErrors(string? relationBasis,
         string? specialRelationBasis, bool isIdentifiedStaff, long? relatedToPersonId,
-        DateTime? dateFrom, DateTime? dateTo, bool validateStart, bool validateEnd, bool validateStaff, bool validateLink)
+        DateTime? dateFrom, DateTime? dateTo, bool validateStart, bool validateStaff, bool validateLink)
     {
         if (relationBasis?.Length > 500)
             yield return ("relationBasis", BackendMessages.Message("validation.person.connection.bounds"));
@@ -227,8 +227,6 @@ public static class RelatedPersonValidator
 
         if (validateStart && !dateFrom.HasValue)
             yield return ("dateFrom", BackendMessages.Message("validation.registry.start.required"));
-        if (validateEnd && !dateTo.HasValue)
-            yield return ("dateTo", BackendMessages.Message("validation.person.end.required"));
         if (ValidateDateRange(dateFrom, dateTo) is { } dateError)
             yield return ("dateTo", dateError);
     }

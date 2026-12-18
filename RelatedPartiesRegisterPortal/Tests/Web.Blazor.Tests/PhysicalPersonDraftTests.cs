@@ -25,6 +25,17 @@ public sealed class PhysicalPersonDraftTests
         Assert.Null(request.Jmbg);
     }
 
+    [Fact]
+    public void EndDateMayBeEmptyButStartDateRemainsRequired()
+    {
+        var draft = Valid();
+        draft.DateTo = null;
+        Assert.Empty(draft.Validate());
+        Assert.Null(draft.ToRequest().DateTo);
+        draft.DateFrom = null;
+        Assert.Contains(nameof(draft.DateFrom), draft.Validate().Keys);
+    }
+
     [Theory]
     [InlineData("A")]
     [InlineData("Test9")]

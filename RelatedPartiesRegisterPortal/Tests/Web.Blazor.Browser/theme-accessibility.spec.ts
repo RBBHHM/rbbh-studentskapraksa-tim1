@@ -75,6 +75,9 @@ test("compact published desktop density scales the entire portal without changin
   await html.evaluate(node => node.setAttribute("data-display-density", "compact"));
   await expect.poll(async () => (await header.boundingBox())!.height / standardHeight).toBeCloseTo(.8, 1);
   await expect.poll(() => page.evaluate(() => document.documentElement.getBoundingClientRect().width <= window.innerWidth + 1)).toBe(true);
+  // CSS zoom must not shorten the sidebar's physical viewport height.
+  await expect.poll(async () => Math.abs((await page.locator(".app-aside").boundingBox())!.y +
+    (await page.locator(".app-aside").boundingBox())!.height - await page.evaluate(() => window.innerHeight))).toBeLessThan(2);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(html).toHaveCSS("zoom", "1");
 });

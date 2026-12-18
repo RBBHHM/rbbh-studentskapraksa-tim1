@@ -86,7 +86,6 @@ public sealed class PhysicalPersonDraft
         if (!IsFamily && IsIdentifiedStaff == false) Error(nameof(IsIdentifiedStaff), "validation.staff");
         if (IsFamily && RelatedToPersonId is null) Error(nameof(RelatedToPersonId), "validation.required");
         if (DateFrom is null) Error(nameof(DateFrom), "validation.date");
-        if (DateTo is null) Error(nameof(DateTo), "validation.date");
         if (DateFrom.HasValue && DateTo.HasValue && DateTo < DateFrom) Error(nameof(DateTo), "validation.date-order");
         return errors;
     }

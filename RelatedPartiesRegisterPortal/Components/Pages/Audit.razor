@@ -38,7 +38,7 @@ else
                                 {
                                     <li>
                                         <strong>@FieldLabel(change.Field)</strong>
-                                        <span>@Value(change.Old) <span aria-hidden="true">→</span> @Value(change.New)</span>
+                                        <span>@Value(change.Field, change.Old) <span aria-hidden="true">→</span> @Value(change.Field, change.New)</span>
                                     </li>
                                 }
                             </ul>
@@ -87,8 +87,8 @@ else
                     <tbody>@foreach (var change in changes.Skip((_detailPage - 1) * DetailPageSize).Take(DetailPageSize))
                     {
                         <tr class="audit-row audit-row--@change.Kind.ToString().ToLowerInvariant()"><th scope="row">@FieldLabel(change.Field)</th>
-                            <td><span class="registry-cell-label" aria-hidden="true">@T["audit.old"]</span><span>@Value(change.Old)</span></td>
-                            <td><span class="registry-cell-label" aria-hidden="true">@T["audit.new"]</span><span>@Value(change.New)</span></td></tr>
+                            <td><span class="registry-cell-label" aria-hidden="true">@T["audit.old"]</span><span>@Value(change.Field, change.Old)</span></td>
+                            <td><span class="registry-cell-label" aria-hidden="true">@T["audit.new"]</span><span>@Value(change.Field, change.New)</span></td></tr>
                     }</tbody>
                 </RbiTable>
                 @if (changes.Count > DetailPageSize)
@@ -109,12 +109,6 @@ else
 @code {
     private static readonly System.Text.RegularExpressions.Regex FieldWords = new(
         "(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
-    private static readonly HashSet<string> LocalizedFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Name", "IsActive", "PermissionIds", "Roles", "Definition", "Columns", "Values", "Description", "DataType",
-        "Slot", "DisplayOrder", "CreatedBy", "ModifiedBy", "CreatedAt", "ModifiedAt", "LegalEntityId", "DefinitionId",
-        "RelatedPersonId", "RelatedToPersonId", "ParentFamilyMemberId", "CapitalId"
-    };
     private Dictionary<long, IReadOnlyList<AuditFieldChange>> _changes = [];
 
     private string FieldLabel(string path)
@@ -130,12 +124,22 @@ else
     {
         var index = segment.IndexOf(" [", StringComparison.Ordinal);
         var field = index < 0 ? segment : segment[..index];
-        var name = LocalizedFields.Contains(field) ? T[$"audit.fields.{field.ToLowerInvariant()}"]
-            : FieldWords.Replace(field.Replace('_', ' '), " ");
+        var key = $"audit.fields.{field.ToLowerInvariant()}";
+        var name = T[key];
+        if (name == key) name = FieldWords.Replace(field.Replace('_', ' '), " ");
         return index < 0 ? name : name + segment[index..];
     }
 
-    private static string Value(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+    private string Value(string field, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "—";
+        var name = field.Split('.').Last().Split(" [", StringSplitOptions.None)[0].ToLowerInvariant();
+        if (name == "purpose" && value is ("new" or "change")) return T["roles.purpose." + value];
+        if (name == "status" && value is ("pending" or "approved" or "rejected")) return T["roles.status." + value];
+        if (name is "roles" or "effectiveroles")
+            return string.Join(", ", value.Split(", ", StringSplitOptions.None).Select(role => T.Role(role)));
+        return value;
+    }
 
     private const int DetailPageSize = 6;
     private int _detailPage = 1;
