@@ -28,17 +28,17 @@ public sealed class SeedAuditLocalization : Migration
                 LanguageCode nvarchar(10) '$.l', ResourceKey nvarchar(200) '$.k', Label nvarchar(4000) '$.v');
             UPDATE entry SET ID16 = seed.Label, MODIFIED_AT = SYSUTCDATETIME()
             FROM dbo.CODELIST_VALUES AS entry JOIN @labels AS seed
-                ON entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS
-                AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
+                ON entry.ID12 COLLATE Latin1_General_100_CI_AS = seed.LanguageCode COLLATE Latin1_General_100_CI_AS
+                AND entry.ID13 COLLATE Latin1_General_100_CI_AS = seed.ResourceKey COLLATE Latin1_General_100_CI_AS
             WHERE entry.DEFINITION_ID = @packs AND
-                (entry.ID16 = entry.ID13 OR NULLIF(LTRIM(RTRIM(entry.ID16)), N'') IS NULL);
+                (entry.ID16 COLLATE Latin1_General_100_CI_AS = entry.ID13 COLLATE Latin1_General_100_CI_AS OR NULLIF(LTRIM(RTRIM(entry.ID16)), N'') IS NULL);
             DECLARE @updated int = @@ROWCOUNT;
             INSERT dbo.CODELIST_VALUES (DEFINITION_ID, ID1, ID12, ID13, ID14, ID15, ID16, ID17, CREATED_BY, CREATED_AT)
             SELECT @packs, 1, seed.LanguageCode, seed.ResourceKey, N'Audit', N'', seed.Label, N'', N'migration', SYSUTCDATETIME()
             FROM @labels AS seed
             WHERE NOT EXISTS (
                 SELECT 1 FROM dbo.CODELIST_VALUES AS entry
-                WHERE entry.DEFINITION_ID = @packs AND entry.ID12 = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 = seed.ResourceKey COLLATE Latin1_General_100_CI_AS);
+                WHERE entry.DEFINITION_ID = @packs AND entry.ID12 COLLATE Latin1_General_100_CI_AS = seed.LanguageCode COLLATE Latin1_General_100_CI_AS AND entry.ID13 COLLATE Latin1_General_100_CI_AS = seed.ResourceKey COLLATE Latin1_General_100_CI_AS);
 
             IF @@ROWCOUNT > 0 OR @updated > 0
                 UPDATE dbo.CODELIST_DEFINITIONS SET MODIFIED_AT = SYSUTCDATETIME() WHERE ID = @packs;
