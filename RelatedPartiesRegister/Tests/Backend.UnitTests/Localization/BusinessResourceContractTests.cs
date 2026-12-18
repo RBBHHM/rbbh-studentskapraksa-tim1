@@ -28,6 +28,16 @@ public sealed class BusinessResourceContractTests
         Assert.DoesNotContain("unmapped.internal.code", unknown.Message);
     }
 
+    [Theory]
+
+    public void AuditDisplayKeysAreRegisteredForRuntimeLocalization(string key)
+    {
+        Assert.Contains(key, BackendMessages.All.Keys);
+        Assert.Equal(key, BackendMessages.Display(key, "unused fallback"));
+        using var pack = BackendMessages.Use(new Dictionary<string, string> { [key] = "Database label" });
+        Assert.Equal("Database label", BackendMessages.Display(key, "unused fallback"));
+    }
+
     [Fact]
     public void BusinessRuleCallSitesUseResourcesInsteadOfEmbeddedHumanMessages()
     {

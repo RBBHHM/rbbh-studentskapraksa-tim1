@@ -60,7 +60,13 @@
     "workbook.dropdown.title": "Izbor vrijednosti",
     "workbook.dropdown.prompt": "Odaberite vrijednost iz padajuće liste.",
     "workbook.dropdown.error-title": "Neispravna vrijednost",
-    "workbook.dropdown.error-message": "Odaberite vrijednost iz liste."
+    "workbook.dropdown.error-message": "Odaberite vrijednost iz liste.",
+    "audit.action.subject.link": "Povezivanje SSO identiteta",
+    "audit.action.role.request": "Zahtjev za rolu",
+    "audit.action.role.request.approved": "Odobravanje zahtjeva za rolu",
+    "audit.action.role.request.rejected": "Odbijanje zahtjeva za rolu",
+    "audit.area.role.requests": "Zahtjevi za role",
+    "audit.area.capital": "Kapital"
   },
   "EN": {
     "mail.brand": "Raiffeisen Bank BiH",
@@ -123,7 +129,13 @@
     "workbook.dropdown.title": "Select a value",
     "workbook.dropdown.prompt": "Select a value from the drop-down list.",
     "workbook.dropdown.error-title": "Invalid value",
-    "workbook.dropdown.error-message": "Select a value from the list."
+    "workbook.dropdown.error-message": "Select a value from the list.",
+    "audit.action.subject.link": "Link SSO identity",
+    "audit.action.role.request": "Role request",
+    "audit.action.role.request.approved": "Approve role request",
+    "audit.action.role.request.rejected": "Reject role request",
+    "audit.area.role.requests": "Role requests",
+    "audit.area.capital": "Capital"
   },
   "DE": {
     "mail.brand": "Raiffeisen Bank BiH",
@@ -186,6 +198,12 @@
     "workbook.dropdown.title": "Wert auswählen",
     "workbook.dropdown.prompt": "Wählen Sie einen Wert aus der Dropdown-Liste.",
     "workbook.dropdown.error-title": "Ungültiger Wert",
-    "workbook.dropdown.error-message": "Wählen Sie einen Wert aus der Liste."
+    "workbook.dropdown.error-message": "Wählen Sie einen Wert aus der Liste.",
+    "audit.action.subject.link": "SSO-Identität verknüpfen",
+    "audit.action.role.request": "Rollenantrag",
+    "audit.action.role.request.approved": "Rollenantrag genehmigen",
+    "audit.action.role.request.rejected": "Rollenantrag ablehnen",
+    "audit.area.role.requests": "Rollenanträge",
+    "audit.area.capital": "Kapital"
   }
 }

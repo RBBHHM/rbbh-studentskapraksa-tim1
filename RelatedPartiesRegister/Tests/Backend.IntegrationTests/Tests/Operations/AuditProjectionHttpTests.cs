@@ -44,6 +44,28 @@ public sealed class AuditProjectionHttpTests : AuthenticatedApiFixture
         Assert.Equal("Current Person", names.GetProperty("RelatedToPersonId").GetProperty(otherId.ToString()).GetString());
     }
 
+    [Theory]
+    [InlineData("BS", "Zahtjev za rolu", "Zahtjevi za role")]
+    [InlineData("EN", "Role request", "Role requests")]
+    [InlineData("DE", "Rollenantrag", "Rollenanträge")]
+    public async Task RoleRequestAuditUsesDatabaseActionAndAreaLabels(string language, string action, string area)
+    {
+        await InDatabase(async db =>
+        {
+            db.AuditLogs.Add(new AuditLog
+            {
+                TableName = "RoleRequest", Action = "ROLE_REQUEST", Username = "localization-fixture",
+                Timestamp = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        });
+        Client.DefaultRequestHeaders.Add("Accept-Language", language);
+        var result = await Client.GetFromJsonAsync<JsonElement>("api/audit-logs?tableName=RoleRequest");
+        var row = Assert.Single(result.GetProperty("logs").EnumerateArray());
+        Assert.Equal(action, row.GetProperty("actionDisplay").GetString());
+        Assert.Equal(area, row.GetProperty("areaDisplay").GetString());
+    }
+
     [Fact]
     public async Task GuestCannotAccessTheOptimizedAuditProjection()
     {
