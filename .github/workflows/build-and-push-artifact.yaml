@@ -44,6 +44,9 @@ jobs:
           echo "IMAGE_TAG=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
         fi
 
+    - name: Package deployment release metadata
+      run: python3 RelatedPartiesRegister/Tools/release-notes/image_metadata.py "$IMAGE_TAG" RelatedPartiesRegister/deployment-release.json
+
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
 

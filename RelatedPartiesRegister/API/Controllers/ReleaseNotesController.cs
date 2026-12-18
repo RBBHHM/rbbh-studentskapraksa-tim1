@@ -6,23 +6,28 @@ using RBBH.ConnectedParties.Helpers.Constants;
 
 namespace RBBH.ConnectedParties.API.Controllers;
 
-/// <summary>Tracked releases and historical GitHub release notes.</summary>
+/// <summary>Deployment release notes stored in the application database.</summary>
 [ApiController]
 [Route("api/release-notes")]
 [Authorize(Policy = ApplicationPolicies.ApplicationAccess)]
-public sealed class ReleaseNotesController(GitHubReleaseNotesService releases, TrackedReleaseService tracked) : ControllerBase
+public sealed class ReleaseNotesController(TrackedReleaseService tracked) : ControllerBase
 {
     [HttpGet]
-    [ProducesResponseType(typeof(ReleaseNotesResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Get([FromQuery] string environment = "uat", CancellationToken ct = default)
     {
         var normalized = environment.Trim().ToLowerInvariant();
         if (normalized is not ("uat" or "prod"))
             return BadRequest(new { code = "release_notes.invalid_environment" });
 
-        return Ok(await releases.GetAsync(normalized, ct));
+        // Compatibility endpoint for older IIS portals. Never contact external GitHub from OCP.
+        var page = await tracked.ListAsync(normalized, 1, ct);
+        return Ok(new { items = page.Items.Select(row => new
+        {
+            tag = row.Version, title = row.Version, body = "", publishedAt = row.CreatedAt,
+            url = "", environment = normalized
+        }) });
     }
 
     [HttpGet("tracked")]

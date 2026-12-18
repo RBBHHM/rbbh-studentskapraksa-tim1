@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Update="deployment-release.json" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Localization\BackendMessages.json" />
     <EmbeddedResource Include="Localization/DisplayMessages.json" LogicalName="DisplayMessages.json" />
     <EmbeddedResource Include="Migrations/Resources/CodebookLanguageCatalog.json" LogicalName="CodebookLanguageCatalog.json" />

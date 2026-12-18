@@ -15,20 +15,33 @@ internal sealed class DeploymentReleaseWorker(IConfiguration configuration, IHos
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var payload = configuration["ReleaseNotes:DeploymentPayload"];
-        if (string.IsNullOrEmpty(payload)) return;
+        var expectedEnvironment = environment.IsProduction() ? "prod" :
+            environment.IsDevelopment() || environment.IsEnvironment("UAT") ? "uat" : null;
+        var imageFile = Path.Combine(AppContext.BaseDirectory, "deployment-release.json");
+        if (string.IsNullOrEmpty(payload) && !File.Exists(imageFile)) return;
 
         RegisterTrackedRelease? release;
         try
         {
-            release = ReadPayload(payload);
+            if (!string.IsNullOrEmpty(payload))
+                release = ReadPayload(payload);
+            else
+            {
+                await using var stream = File.OpenRead(imageFile);
+                if (stream.Length > MaximumJsonBytes) throw new InvalidDataException("Release metadata is too large.");
+                var image = await JsonSerializer.DeserializeAsync<ImageReleaseMetadata>(stream,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web), stoppingToken);
+                release = image is null || expectedEnvironment is null ? null :
+                    new RegisterTrackedRelease(expectedEnvironment, image.Version, image.Head,
+                        image.PreviousHead, DateTimeOffset.UtcNow, image.Commits);
+            }
         }
-        catch (Exception error) when (error is FormatException or InvalidDataException or JsonException)
+        catch (Exception error) when (error is FormatException or InvalidDataException or IOException or JsonException)
         {
             logger.LogError("Deployment release metadata is invalid. FailureType {FailureType}", error.GetType().Name);
             return;
         }
 
-        var expectedEnvironment = environment.IsProduction() ? "prod" : environment.IsEnvironment("UAT") ? "uat" : null;
         if (release is null || expectedEnvironment is null || release.Environment != expectedEnvironment)
         {
             logger.LogError("Deployment release metadata does not match the API environment.");
@@ -62,6 +75,8 @@ internal sealed class DeploymentReleaseWorker(IConfiguration configuration, IHos
         if (!stoppingToken.IsCancellationRequested)
             logger.LogError("Deployment release registration exhausted its retries.");
     }
+
+    private sealed record ImageReleaseMetadata(string Version, string Head, string? PreviousHead, TrackedReleaseCommit[] Commits);
 
     private static RegisterTrackedRelease? ReadPayload(string payload)
     {

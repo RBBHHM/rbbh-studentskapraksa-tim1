@@ -20,7 +20,6 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
     {
         services.AddScoped<TrackedReleaseService>();
         services.AddMemoryCache();
-        services.AddHttpClient<GitHubReleaseNotesService>();
     }
 
     [Fact]
@@ -97,6 +96,24 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
         var release = await Client.GetFromJsonAsync<TrackedReleaseDetails>("api/release-notes/tracked/uat/v1.2.3");
         Assert.Equal(head, release!.Head);
         Assert.Equal("Original", Assert.Single(release.Commits).Message);
+    }
+
+    [Fact]
+    public async Task MovedImageTagCreatesSeparateImmutableDeploymentRevisions()
+    {
+        var first = new string('a', 40);
+        var second = new string('b', 40);
+        foreach (var head in new[] { first, second })
+        {
+            var input = new RegisterTrackedRelease("uat", "v2.0.0+" + head[..12], head, null,
+                DateTimeOffset.UtcNow, [new(head, "Commit")]);
+            Assert.True(await RegisterAsync(input));
+            Assert.False(await RegisterAsync(input));
+        }
+        var page = await Client.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=uat");
+        Assert.Equal(2, page!.Items.Count);
+        var legacy = await Client.GetAsync("api/release-notes?environment=uat");
+        Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
     }
 
     [Theory]

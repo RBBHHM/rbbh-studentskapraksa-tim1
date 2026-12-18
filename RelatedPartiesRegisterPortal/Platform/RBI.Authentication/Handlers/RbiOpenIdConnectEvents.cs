@@ -45,8 +45,8 @@ internal sealed class RbiOpenIdConnectEvents(
     public override Task RedirectToIdentityProviderForSignOut(
         RedirectContext context)
     {
-        if (context.Properties.Items.TryGetValue(IdTokenHintItem, out var idToken) &&
-            !string.IsNullOrWhiteSpace(idToken))
+        var idToken = context.Properties.GetParameter<string>(IdTokenHintItem);
+        if (!string.IsNullOrWhiteSpace(idToken))
             context.ProtocolMessage.IdTokenHint = idToken;
 
         return Task.CompletedTask;

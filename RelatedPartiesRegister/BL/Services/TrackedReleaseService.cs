@@ -119,7 +119,8 @@ public sealed partial class TrackedReleaseService(ConnectedPartiesDbContext db)
     private static bool IsValid(RegisterTrackedRelease input) =>
         IsEnvironment(input.Environment) && input.Head is not null && CommitSha().IsMatch(input.Head) &&
         (input.PreviousHead is null || CommitSha().IsMatch(input.PreviousHead)) &&
-        input.Version is { Length: <= 50 } && (input.Environment == "prod" ? input.Version == input.Head : VersionTag().IsMatch(input.Version)) &&
+        input.Version is { Length: <= 50 } && (input.Version == input.Head || (ImageVersionTag().IsMatch(input.Version) && input.Version.EndsWith("+" + input.Head[..12], StringComparison.Ordinal)) ||
+            (input.Environment == "uat" && VersionTag().IsMatch(input.Version))) &&
         input.CreatedAt > DateTimeOffset.UnixEpoch && input.CreatedAt <= DateTimeOffset.UtcNow.AddMinutes(10) &&
         input.Commits is { Length: <= 50000 } &&
         input.Commits.All(commit => commit?.Sha is not null && CommitSha().IsMatch(commit.Sha) && commit.Message is not null) &&
@@ -129,6 +130,8 @@ public sealed partial class TrackedReleaseService(ConnectedPartiesDbContext db)
     private static partial Regex CommitSha();
     [GeneratedRegex(@"\Av[0-9]+\.[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex VersionTag();
+    [GeneratedRegex(@"\Av[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{12}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ImageVersionTag();
 }
 
 public sealed record RegisterTrackedRelease(string Environment, string Version, string Head, string? PreviousHead,

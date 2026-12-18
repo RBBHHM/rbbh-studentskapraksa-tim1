@@ -6,16 +6,17 @@ const headers = { "X-Fixture-Control": "true" };
 test.beforeEach(async ({ request }) => {
   expect((await request.post("/__fixtures/reset", { headers })).status()).toBe(204);
 });
-test("release notes are available to every authenticated role with UAT and PROD switching", async ({ page }) => {
+test("release notes are available to every authenticated role with UAT and PROD switching", async ({ page, request }) => {
+  expect((await request.post("/__fixtures/tracked-release", { headers })).status()).toBe(204);
   await page.goto("/app"); await interactive(page);
   await expect(page.locator("aside a[href='/app/release-notes']")).toBeVisible();
   await page.goto("/app/release-notes"); await interactive(page);
   await expect(page.getByRole("heading", { name: "Novosti u verziji" })).toBeVisible();
-  await expect(page.getByText("UAT test", { exact: true })).toBeVisible();
-  await expect(page.getByText("Production notes", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "UAT v1.2.3", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "PROD " + "b".repeat(12), exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "PROD", exact: true }).click();
-  await expect(page.getByText("Production notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("UAT test", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "PROD " + "b".repeat(12), exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "UAT v1.2.3", exact: true })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
 

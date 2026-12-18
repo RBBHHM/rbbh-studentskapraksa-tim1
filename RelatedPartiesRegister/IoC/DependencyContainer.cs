@@ -44,7 +44,7 @@ namespace RBBH.ConnectedParties.IoC
             services.AddScoped<NotificationDispatcher>();
             services.AddScoped<TrackedReleaseService>();
             services.AddMemoryCache();
-            services.AddHttpClient<GitHubReleaseNotesService>(client => client.Timeout = TimeSpan.FromSeconds(8));
+
             services.AddSingleton<RuntimeLocalizationCache>();
             services.AddOptions<RuntimeLocalizationOptions>().Bind(configuration.GetSection("Localization"))
                 .Validate(options => !string.IsNullOrWhiteSpace(options.DefaultLanguage) && options.DefaultLanguage.Length <= 10 &&

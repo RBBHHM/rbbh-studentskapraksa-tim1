@@ -72,7 +72,7 @@ public static class RbiAuthenticationEndpointRouteBuilderExtensions
 
         var session = await sessionStore.GetAsync(sessionId, cancellationToken);
         if (!string.IsNullOrWhiteSpace(session?.IdToken))
-            properties.Items[RbiOpenIdConnectEvents.IdTokenHintItem] = session.IdToken;
+            properties.SetParameter(RbiOpenIdConnectEvents.IdTokenHintItem, session.IdToken); // Request-only, not serialized into state.
         // Cancel any in-flight refresh in THIS process first so it cannot re-store the session after the removal
         // below. Refreshes running in other instances are not reachable from here.
         refreshCoordinator.Forget(sessionId);

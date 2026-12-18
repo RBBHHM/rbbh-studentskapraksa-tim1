@@ -167,7 +167,7 @@ Svi FR ispod su rekonstrukcija cilja iz koda/S1/S2, za odobrenje vlasnika. Svaki
 | FR-14 | BR-06 | Pratiti poslovne događaje i isporuku obavijesti | UC-14; read stanje i delivery odvojeni |
 | FR-15 | BR-06 | Prikazati audit odgovornim korisnicima | UC-15; događaj i actor evidentirani |
 | FR-16 | BR-05 | Koristiti runtime jezike i resurse iz baze | UC-16; promjena aktivnog jezika i prevoda |
-| FR-17 | BR-07 | Prikazati tracked release notes i starije releases | UC-17; odgovarajuća verzija, edit samo uz pravo |
+| FR-17 | BR-07 | Prikazati tracked release notes i historiju deploymenta | UC-17; odgovarajuća verzija, edit samo uz pravo |
 | FR-18 | BR-07 | Komunicirati front→3scale→API, čuvati sigurnu sesiju | UC-18; prefiks očuvan, token validiran |
 | FR-19 | BR-06 | Evidentirati status email isporuke bez izlaganja adresata u operativnom logu | UC-14; mail log kontrolisan |
 | FR-20 | BR-07 | Pružiti razumljiv vodič i sigurnu obradu greške | UC-20; korisnik vidi razlog ili trace ID |
@@ -269,7 +269,7 @@ U svakoj stavci: svrha, UI/akcija, dozvola, servisi i referenca. Precizna polja 
 | MOD-14 Email evidencija | API email log i status isporuke; ne tvrditi da postoji zasebna Razor stranica | EmailLogController, HttpApiEmailService; zaštita podataka |
 | MOD-15 Audit | Audit: pregled/filter poslovnih izmjena | AuditService; administrativni policy |
 | MOD-16 Lokalizacija | izbor jezika, LANGUAGES/LANGUAGE_PACKS preko šifrarnika | RuntimeLocalizationCatalog, RBI.Localization; BS/EN/DE test fixtures |
-| MOD-17 Release notes | ReleaseNotes: verzija, commit lista, komentar, older GitHub releases | TrackedReleaseService, GitHubReleaseNotesService; IT/admin edit |
+| MOD-17 Release notes | ReleaseNotes: verzija, commit lista, komentar i historija deploymenta | TrackedReleaseService; IT/admin edit |
 | MOD-18 Reference | PL/customer/GCC i limit lookup | BankReferenceController, ReferenceDataController, SQL read-only |
 | MOD-19 Guide/profil | Home, Guide, MyProfile: navigacija, help, profil | ApplicationIdentityResolver, lokalizacija; FR-20 |
 
@@ -383,7 +383,7 @@ Frontend: Blazor Interactive Server, scoped circuit state, Razor components, RBI
 | AuditService, BusinessAudit | Poslovna evidencija i actor |
 | NotificationDispatcher, UserAccountNotices, HrRelationshipNotices, UserLifecycleNoticeStaging | Događaji, red i lifecycle SQL batch |
 | HttpApiEmailService, EmailSettings | HTTP mail i konfiguracija; ne logirati recipient/subject/body |
-| TrackedReleaseService, GitHubReleaseNotesService | Versions, commit list, commentary/older releases |
+| TrackedReleaseService | Versions, commit list, commentary and persisted deployment history |
 | ApplicationIdentityResolver, RoleClaimsTransformation | Centralni SSO identitet, automatsko povezivanje prema AD username i DB grant |
 
 Background: AutoLockHostedService 08:00 last working day server local; NotificationDeliveryWorker 30 s staging, queued channels, expired relationships, backlog metrics, delivery nastavlja ako staging padne; DeploymentReleaseWorker opcionalni compressed base64 JSON payload, env validation i transient retry. Ne mijenjati staging/delivery idempotency bez regression; testirati crash/restart između slanja i DB potvrde, ne obećavati exactly-once preko externog HTTP servisa.
@@ -1492,7 +1492,7 @@ dotnet test RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.slnx -p:Us
 | Localization__LanguagesCodebook/LanguagePacksCodebook/DefaultLanguage | canonical LANGUAGES/LANGUAGE_PACKS and default BS |
 | Cors__AllowedOrigins, AllowedHosts | Approved origins and hosts. Backend requires no custom ReverseProxy settings, matching Data Products. |
 | Application__PublicUrl | correct environment IIS link in messages |
-| ReleaseNotes__DeploymentPayload | optional validated payload; environment mismatch blocker |
+| ReleaseNotes__DeploymentPayload | legacy optional override; normally metadata is built into the image |
 
 ### 15.4 Frontend IIS release — Visual Studio
 
@@ -1590,7 +1590,7 @@ Verify authorization before administration. Users: check unique username/email, 
 
 development is integration target; main approved stable baseline according to repo governance; release-vX.Y.Z branch and vX.Y.Z tag represent approved commit. Semantic versioning: major incompatible, minor feature, patch fix; decide against actual bank release rules. Prefer immutable published tags; moving existing tag requires explicit owners/consumer agreement and audit, not routine. Change request captures reason, FR/UC/RULE, affected modules/schema/API/permissions, risk, test/rollback, approvals and target. PR review including tests/code scan, build version, DB deploy order, exact gateway config, secret handling and smoke acceptance. CodeQL rerun main when release merged/promoted; don't dismiss alerts based only on old date. CI builds backend release image; independent IIS ZIP and DB delivery. 
 v1→v2 summary (source observed, exact release-to-release diff requires tag baselines): refactored .NET/RBI portal, authorization/identity linkage, DB normalization with compatible path, DB-only localization, import and validation, report/source provenance, read/delivery notices, controlled period/role workflow, no custom stored procedures, safe log corrections. Do not equate development commit with published tag without checking tag SHA. 
-Release notes: TrackReleaseNotes migration 20261128170000_TrackReleaseNotes, GitHub metadata/comments and older releases. Existing workflows do not ingest metadata automatically; optional DeploymentReleaseWorker accepts payload; UAT runtime mismatch (worker UAT vs workflow Development) must align before enabling. Release notes business request S1 wanted direct GitHub reading release details; current worker path is a documented gap, not declare fully automatic. Acceptance: UAT test evidence, approval, exact artifact/hash/tag, DB and IIS/OCP change approvals, rollback readiness, PROD verification.
+Release notes: apply migration 20261128170000_TrackReleaseNotes. Build workflow packages Git commit metadata from the actual checkout; startup worker records it in the database according to the OCP environment. Deployment revisions are identified by version and immutable commit, and no OCP GitHub token or outbound GitHub API access is needed.
 
 ## 20. Architecture Decision Records
 
@@ -1720,7 +1720,7 @@ Declared public properties from backend DTO files, grouped by file. Type include
 
 Explicit calls extracted from host/IoC code; extension methods and factory registrations need source context.
 
-- `RelatedPartiesRegister/IoC/DependencyContainer.cs`: `AddScoped<IRoleService, RoleService>()`, `AddScoped<RoleRequestService>()`, `AddScoped<RoleCatalogService>()`, `AddScoped<NotificationDispatcher>()`, `AddScoped<TrackedReleaseService>()`, `AddHttpClient<GitHubReleaseNotesService>(client => client.Timeout = TimeSpan.FromSeconds(8))`, `AddSingleton<RuntimeLocalizationCache>()`, `AddScoped<RuntimeLocalizationCatalog>()`, `AddScoped<RBBH.ConnectedParties.Localization.BackendLocalizationFilter>()`, `AddScoped<ICodeListService, CodeListService>()`, `AddScoped<IRelatedPersonService, RelatedPersonService>()`, `AddScoped<IAppUserService, AppUserService>()`, `AddScoped<IAuditService, AuditService>()`, `AddScoped<IPeriodLockRepository, PeriodLockRepository>()`, `AddScoped<IUnlockRequestRepository, UnlockRequestRepository>()`, `AddScoped<IPeriodLockService, PeriodLockService>()`, `AddScoped<PeriodWorkflow>()`, `AddScoped<IBankReferenceSource, SqlBankReferenceSource>()`, `AddScoped<ILegalEntityService, LegalEntityService>()`, `AddScoped<IFinanceMonthlySource, SqlFinanceMonthlySource>()`, `AddScoped<IReportService, ReportService>()`, `AddScoped<ILimitService, LimitService>()`, `AddScoped<ICapitalService, CapitalService>()`, `AddHttpClient<HttpApiEmailService>(client => client.Timeout = TimeSpan.FromSeconds(15))`, `AddScoped<IEmailService>(provider => provider.GetRequiredService<HttpApiEmailService>())`
+- `RelatedPartiesRegister/IoC/DependencyContainer.cs`: `AddScoped<IRoleService, RoleService>()`, `AddScoped<RoleRequestService>()`, `AddScoped<RoleCatalogService>()`, `AddScoped<NotificationDispatcher>()`, `AddScoped<TrackedReleaseService>()`, `AddSingleton<RuntimeLocalizationCache>()`, `AddScoped<RuntimeLocalizationCatalog>()`, `AddScoped<RBBH.ConnectedParties.Localization.BackendLocalizationFilter>()`, `AddScoped<ICodeListService, CodeListService>()`, `AddScoped<IRelatedPersonService, RelatedPersonService>()`, `AddScoped<IAppUserService, AppUserService>()`, `AddScoped<IAuditService, AuditService>()`, `AddScoped<IPeriodLockRepository, PeriodLockRepository>()`, `AddScoped<IUnlockRequestRepository, UnlockRequestRepository>()`, `AddScoped<IPeriodLockService, PeriodLockService>()`, `AddScoped<PeriodWorkflow>()`, `AddScoped<IBankReferenceSource, SqlBankReferenceSource>()`, `AddScoped<ILegalEntityService, LegalEntityService>()`, `AddScoped<IFinanceMonthlySource, SqlFinanceMonthlySource>()`, `AddScoped<IReportService, ReportService>()`, `AddScoped<ILimitService, LimitService>()`, `AddScoped<ICapitalService, CapitalService>()`, `AddHttpClient<HttpApiEmailService>(client => client.Timeout = TimeSpan.FromSeconds(15))`, `AddScoped<IEmailService>(provider => provider.GetRequiredService<HttpApiEmailService>())`
 - `RelatedPartiesRegister/IoC/Extensions/Authentication/AuthenticationServiceExtensions.cs`: `AddScoped<IClaimsTransformation, RoleClaimsTransformation>()`
 - `RelatedPartiesRegister/IoC/Extensions/Databases/DatabaseExtensions.cs`: `AddScoped<ConnectedPartiesDbContext>(provider =>`
 - `RelatedPartiesRegister/Program.cs`: `AddHostedService<RBBH.ConnectedParties.Services.AutoLockHostedService>()`, `AddHostedService<RBBH.ConnectedParties.Services.NotificationDeliveryWorker>()`, `AddHostedService<RBBH.ConnectedParties.Services.DeploymentReleaseWorker>()`
@@ -1845,7 +1845,6 @@ The following test source files are reference evidence of intended coverage, not
 - `RelatedPartiesRegister/Tests/Backend.UnitTests/RelatedPersons/RelationshipTreeContractTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.UnitTests/Services/CodeListServiceTests/CodeListServiceTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.UnitTests/Services/EmailDiagnosticsTests.cs`
-- `RelatedPartiesRegister/Tests/Backend.UnitTests/Services/GitHubReleaseNotesServiceTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.UnitTests/Services/LegalEntityServiceTests/CreateLegalEntityTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.UnitTests/Services/LegalEntityServiceTests/LegalImportValidationTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.UnitTests/Services/LimitServiceTests/LimitServiceTests.cs`

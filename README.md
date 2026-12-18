@@ -84,7 +84,7 @@ Vendored source revision and integrity receipts remain in `RelatedPartiesRegiste
 | Runtime localization | LocalizationApi | api/localization | RuntimeLocalizationCatalog, BackendLocalizationFilter |
 | Audit | AuditApi | api/audit-logs | AuditService, BusinessAudit |
 | Notices | NotificationsApi | api/notifications | NotificationDispatcher, HttpApiEmailService, UserAccountNotices, HrRelationshipNotices |
-| Release notes | ReleaseNotesApi | api/release-notes | TrackedReleaseService, GitHubReleaseNotesService |
+| Release notes | ReleaseNotesApi | api/release-notes | TrackedReleaseService |
 
 The API retains backend authentication, modules and email-log endpoints. A missing portal consumer does not make a published API endpoint unused; check external consumers before removal.
 
@@ -92,7 +92,7 @@ The API retains backend authentication, modules and email-log endpoints. A missi
 
 - **AutoLockHostedService:** performs the 08:00 server-local check for the last working day of the month; no retroactive missed check on restart. Align the timezone to Europe/Sarajevo.
 - **NotificationDeliveryWorker:** 30-second loop for lifecycle staging, queued email/in-app notifications, expired relationships and backlog metrics. Lifecycle staging uses a transactional SQL batch in the backend, not a custom stored procedure. Queued deliveries continue if staging fails.
-- **DeploymentReleaseWorker:** optionally consumes `ReleaseNotes:DeploymentPayload` (compressed base64 JSON), validates environment, then retries transient database failures. See release-note configuration below.
+- **DeploymentReleaseWorker:** registers the release metadata packaged with the deployed API image and retries transient database failures. A legacy `ReleaseNotes:DeploymentPayload` override remains supported. See release-note configuration below.
 
 ## Business rules
 
@@ -313,9 +313,11 @@ The app shows the generated commit list and an editable comment in **Release
 Notes**. Assign the **IT Admin** role to active, confirmed users who should
 receive in-app and email reminders. IT Admin and the system administrator can
 edit notes. The IT Admin role adds only `RELEASE_NOTES_MANAGE` to the normal
-application baseline. Older GitHub Releases remain accessible on the same page.
+application baseline. The release list reads only persisted deployment history; it never calls the old public repository.
 Apply migration `20261128170000_TrackReleaseNotes` before enabling ingestion.
-The three supplied workflows do not submit release metadata. The current ingestion path is the optional startup worker using `ReleaseNotes__DeploymentPayload`, not a public HTTP release-event endpoint. Tools under `RelatedPartiesRegister/Tools/release-notes` prepare/preview metadata. The worker currently accepts UAT metadata only under runtime environment UAT, but the supplied OCP workflow uses Development for UAT; align that explicit environment contract before enabling automatic ingestion.
+The build workflow generates `deployment-release.json` using the actual checked-out repository and exact image commit. On OCP startup, `Development`/ `UAT` maps to UAT and `Production` to PROD. The worker registers the metadata once per environment/version, preserving comments and notification idempotency. Semver images use `vX.Y.Z+<12-character commit>` so reused tags preserve each revision. Untagged images use the full commit SHA. Metadata is packaged into the image: no OCP GitHub access, PAT, new OCP variable, or SQL change is required if the tracking migration is already applied. Older deployments are not fabricated. The first baseline includes history since the previous reachable semantic-version tag (or full reachable history if none). Remove any stale legacy `ReleaseNotes__DeploymentPayload` override to use the image metadata.
+
+For IIS sign-out, Keycloak must allow the exact portal callback URL `https://rpregister.cbswebuat.mbdom.rbbh/signout-callback-oidc` (UAT) or `https://rpregister.mbdom.rbbh/signout-callback-oidc` (PROD). ID token hints are request-local and excluded from protected OIDC state. Keep IIS request filtering enabled. A fresh Kerberos/SPNEGO login may happen automatically after logout returns to the protected portal.
 
 The optional Lighthouse utility audits application routes on mobile and desktop.
 Artifacts contain Lighthouse HTML/JSON, per-route diagnostic reports and a CSV

@@ -19,7 +19,7 @@ else
         <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" />
         <RbiButton OnClick="LoadAsync" Disabled="_refreshing">@T["state.retry"]</RbiButton>
     }
-    else if (_notes.Items.Count == 0 && _tracked.Items.Count == 0 && !_refreshing)
+    else if (_tracked.Items.Count == 0 && !_refreshing)
     {
         <div class="registry-surface"><RegistryEmpty Body="@T["release.empty"]" /></div>
     }
@@ -41,34 +41,10 @@ else
         <div class="registry-controls">
             <RbiButton Variant="RbiButtonVariant.Secondary" Disabled="@(_page == 1 || _refreshing)" OnClick="() => PageAsync(-1)">@T["legal.previous"]</RbiButton>
             <RbiButton Variant="RbiButtonVariant.Secondary" Disabled="@(!_tracked.HasNext || _refreshing)" OnClick="() => PageAsync(1)">@T["legal.next"]</RbiButton>
-            <RbiButton Variant="RbiButtonVariant.Secondary" Disabled="_refreshing" OnClick="LoadOlderAsync">@T["release.older"]</RbiButton>
+
         </div>
     }
-    @if (_notes.Items.Count > 0)
-    {
-        <ul class="notification-list" aria-label="@T["release.title"]">
-            @foreach (var item in _notes.Items)
-            {
-                <li @key="item.Tag" class="notification">
-                    <div class="notification__text">
-                        <h2 class="notification__title">@item.Title</h2>
-                        <p class="app-hint">@T.Format("release.version", item.Tag)</p>
-                        @if (item.PublishedAt is { } published)
-                        {
-                            <time class="notification__time" datetime="@published.ToString("O")">@published.ToString("d")</time>
-                        }
-                        <p class="notification__body" style="white-space: pre-wrap;">@item.Body</p>
-                    </div>
-                    @if (!string.IsNullOrEmpty(item.Url))
-                    {
-                        <div class="notification__actions">
-                            <RbiButton Href="@item.Url" target="_blank" rel="noopener noreferrer" Variant="RbiButtonVariant.Secondary">@T["release.github"]</RbiButton>
-                        </div>
-                    }
-                </li>
-            }
-        </ul>
-    }
+
 }
 @if (_details is { } details)
 {
@@ -119,7 +95,6 @@ else
     private string _environment = "uat";
     private string? _openedVersion;
     private int _page = 1, _visibleCommits = 50;
-    private ReleaseNoteEntries _notes = new([]);
     private TrackedReleasePage _tracked = new([], false);
     private TrackedReleaseDetails? _details;
     private string _comment = "";
@@ -164,28 +139,15 @@ else
         if (_disposed || _refreshing) return;
         _refreshing = true;
         _error = null;
-        _notes = new([]);
         _tracked = new([], false);
         try
         {
             if ((await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated != true) return;
             _tracked = await Api.TrackedAsync(_environment, _page, _token);
-            if (_page == 1 && _tracked.Items.Count == 0)
-                _notes = await Api.ListAsync(_environment, _token);
         }
         catch (RegistryApiException exception) { _error = exception.MessageKey; }
         catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
         finally { _loading = false; _refreshing = false; }
-    }
-
-    private async Task LoadOlderAsync()
-    {
-        _refreshing = true;
-        _error = null;
-        try { _notes = await Api.ListAsync(_environment, _token); }
-        catch (RegistryApiException exception) { _error = exception.MessageKey; }
-        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
-        finally { _refreshing = false; }
     }
 
     private Task OpenAsync(TrackedReleaseRow release) => OpenAsync(() => Api.DetailsAsync(release.Id, _token));
