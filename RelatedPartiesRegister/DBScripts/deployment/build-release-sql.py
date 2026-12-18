@@ -113,6 +113,7 @@ for target, source in {
     "PROD-00-reset-empty-database.sql": here / "PROD-00-reset-empty-database.sql",
     "PROD-04-first-admin.sql": here / "PROD-04-first-admin.sql",
     "99-postflight.sql": here / "99-postflight.sql",
+    "UAT-05-clear-test-data.sql": here / "UAT-05-clear-test-data.sql",
 }.items():
     shutil.copyfile(source, out / target)
 print(f"Generated SQL package: {out}. Review and rehearse on disposable SQL Server first.")
