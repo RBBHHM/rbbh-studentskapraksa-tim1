@@ -26,7 +26,7 @@ for (const scheme of ["light", "dark"] as const) for (const route of routes) {
         if (!element || element === document.body) return null;
         const style = getComputedStyle(element);
         const ring = (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || (style.boxShadow !== "none" && style.boxShadow !== "");
-        const parentRing = element.closest("label, summary, [role=option], .registry-search") ? (() => { const parent = getComputedStyle(element.closest("label, summary, [role=option], .registry-search") as HTMLElement); return (parent.outlineStyle !== "none" && parseFloat(parent.outlineWidth) > 0) || parent.boxShadow !== "none"; })() : false;
+        const parentRing = element.closest("label, summary, [role=option], .registry-search, .role-catalog-search") ? (() => { const parent = getComputedStyle(element.closest("label, summary, [role=option], .registry-search, .role-catalog-search") as HTMLElement); return (parent.outlineStyle !== "none" && parseFloat(parent.outlineWidth) > 0) || parent.boxShadow !== "none"; })() : false;
         const box = element.getBoundingClientRect();
         return { id: `${element.tagName}|${element.id}|${element.getAttribute("href") ?? ""}|${(element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 30)}|${Math.round(box.x)}|${Math.round(box.y)}`, visible: ring || parentRing };
       });
@@ -38,3 +38,43 @@ for (const scheme of ["light", "dark"] as const) for (const route of routes) {
     expect(hidden).toEqual([]);
   });
 }
+
+
+// A text input receives focus-visible even when clicked. Only the composite
+// wrapper should paint a focus indicator, including keyboard/high-contrast use.
+for (const colorScheme of ["light", "dark"] as const) for (const forcedColors of ["none", "active"] as const) {
+  test(`composite search has exactly one focus ring (${colorScheme}, ${forcedColors})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, forcedColors });
+    await page.goto("/app/physical-persons"); await interactive(page);
+    const search = page.locator("#physical-search");
+    await search.click();
+    await search.pressSequentially("test");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveCSS("outline-style", "none");
+    await expect(search).toHaveCSS("box-shadow", "none");
+    await expect(search.locator("..")).toHaveCSS("outline-style", "solid");
+    await search.blur();
+    if (admin) {
+      await page.goto("/app/admin/role-catalog"); await interactive(page);
+      const roleSearch = page.locator("#rolecatalog-search");
+      await roleSearch.click();
+      await roleSearch.pressSequentially("test");
+      await expect(roleSearch).toHaveCSS("outline-style", "none");
+      await expect(roleSearch.locator("..")).toHaveCSS("outline-style", "solid");
+    }
+  });
+}
+
+test("compact published desktop density scales the entire portal without changing mobile scale", async ({ page }) => {
+  await page.goto("/app"); await interactive(page);
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-display-density", "standard");
+  const header = page.locator(".app-header__bar");
+  const standardHeight = (await header.boundingBox())!.height;
+  // Exercise the exact server-emitted UAT attribute without live UAT credentials.
+  await html.evaluate(node => node.setAttribute("data-display-density", "compact"));
+  await expect.poll(async () => (await header.boundingBox())!.height / standardHeight).toBeCloseTo(.8, 1);
+  await expect.poll(() => page.evaluate(() => document.documentElement.getBoundingClientRect().width <= window.innerWidth + 1)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(html).toHaveCSS("zoom", "1");
+});
