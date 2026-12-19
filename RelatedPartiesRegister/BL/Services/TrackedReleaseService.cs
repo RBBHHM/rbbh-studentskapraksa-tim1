@@ -28,12 +28,14 @@ public sealed partial class TrackedReleaseService(ConnectedPartiesDbContext db)
     public async Task<TrackedReleasePage> ListAsync(string environment, int page, CancellationToken ct)
     {
         const int pageSize = 20;
-        var rows = await db.TrackedReleases.AsNoTracking().Where(row => row.Environment == environment)
-            .OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id)
+        var query = db.TrackedReleases.AsNoTracking().Where(row => row.Environment == environment);
+        var total = await query.CountAsync(ct);
+        var rows = await query.OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id)
             .Skip((page - 1) * pageSize).Take(pageSize + 1)
             .Select(row => new TrackedReleaseSummary(row.Id, row.Version, row.Head, row.CommitCount,
-                row.CreatedAt, row.ModifiedAt, row.ModifiedBy)).ToListAsync(ct);
-        return new(rows.Take(pageSize).ToArray(), rows.Count > pageSize);
+                row.CreatedAt, row.ModifiedAt, row.ModifiedBy,
+                row.Comment.Length > 240 ? row.Comment.Substring(0, 240) : row.Comment)).ToListAsync(ct);
+        return new(rows.Take(pageSize).ToArray(), rows.Count > pageSize, Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)));
     }
 
     public async Task<TrackedReleaseDetails?> DetailsAsync(long id, CancellationToken ct)
@@ -138,8 +140,8 @@ public sealed record RegisterTrackedRelease(string Environment, string Version, 
     DateTimeOffset CreatedAt, TrackedReleaseCommit[] Commits);
 public sealed record TrackedReleaseCommit(string Sha, string Message);
 public sealed record TrackedReleaseSummary(long Id, string Version, string Head, int CommitCount, DateTimeOffset CreatedAt,
-    DateTimeOffset? ModifiedAt, string? ModifiedBy);
-public sealed record TrackedReleasePage(IReadOnlyList<TrackedReleaseSummary> Items, bool HasNext);
+    DateTimeOffset? ModifiedAt, string? ModifiedBy, string Comment = "");
+public sealed record TrackedReleasePage(IReadOnlyList<TrackedReleaseSummary> Items, bool HasNext, int? TotalPages = null);
 public sealed record TrackedReleaseDetails(long Id, string? PreviousHead, string Head, string Comment, DateTimeOffset? ModifiedAt,
     IReadOnlyList<TrackedReleaseCommit> Commits);
 public sealed record EditReleaseNotes([System.ComponentModel.DataAnnotations.StringLength(12000)] string Comment,

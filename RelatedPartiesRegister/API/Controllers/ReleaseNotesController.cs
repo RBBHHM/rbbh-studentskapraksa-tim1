@@ -10,7 +10,7 @@ namespace RBBH.ConnectedParties.API.Controllers;
 [ApiController]
 [Route("api/release-notes")]
 [Authorize(Policy = ApplicationPolicies.ApplicationAccess)]
-public sealed class ReleaseNotesController(TrackedReleaseService tracked) : ControllerBase
+public sealed class ReleaseNotesController(TrackedReleaseService tracked, ILogger<ReleaseNotesController> logger) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -57,7 +57,19 @@ public sealed class ReleaseNotesController(TrackedReleaseService tracked) : Cont
     [Authorize(Policy = ApplicationPolicies.ReleaseNotesWrite)]
     public async Task<IActionResult> Edit(long id, EditReleaseNotes input, CancellationToken ct)
     {
-        var result = await tracked.UpdateAsync(id, input, AuthenticatedActor.Username(User), ct);
-        return result is null ? NotFound() : Ok(result);
+        logger.LogInformation("Release comment update received. TraceId {TraceId}", System.Diagnostics.Activity.Current?.TraceId.ToString());
+        try
+        {
+            var result = await tracked.UpdateAsync(id, input, AuthenticatedActor.Username(User), ct);
+            if (result is null) return NotFound();
+            logger.LogInformation("Release comment update saved. TraceId {TraceId}", System.Diagnostics.Activity.Current?.TraceId.ToString());
+            return Ok(result);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException error)
+        {
+            logger.LogError("Release comment database update failed. SqlNumber {SqlNumber}. TraceId {TraceId}",
+                (error.InnerException as Microsoft.Data.SqlClient.SqlException)?.Number, System.Diagnostics.Activity.Current?.TraceId.ToString());
+            throw;
+        }
     }
 }

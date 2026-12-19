@@ -87,6 +87,8 @@ public sealed class ReleaseNotesApiTests
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, "denied")]
     [InlineData(HttpStatusCode.Conflict, "request.concurrent_change")]
+    [InlineData(HttpStatusCode.NotFound, "gateway.not_found")]
+    [InlineData(HttpStatusCode.MethodNotAllowed, "gateway.method_not_allowed")]
     public async Task EditSendsExpectedRevisionAndPreservesStructuredErrors(HttpStatusCode status, string code)
     {
         var revision = new DateTimeOffset(2026, 11, 28, 20, 0, 0, TimeSpan.Zero);
@@ -103,6 +105,34 @@ public sealed class ReleaseNotesApiTests
             provider.GetRequiredService<IReleaseNotesApi>().SaveAsync(42, "Nova napomena", revision));
         Assert.Equal(status, error.StatusCode);
         Assert.Equal(code, error.Code);
+    }
+
+    [Fact]
+    public async Task InitialCommentWithNoPreviousRevisionUsesExistingPutRoute()
+    {
+        await using var provider = Client(request =>
+        {
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Equal("/api/release-notes/tracked/42", request.RequestUri!.AbsolutePath);
+            using var json = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            Assert.Equal("Initial comment", json.RootElement.GetProperty("comment").GetString());
+            Assert.True(!json.RootElement.TryGetProperty("expectedModifiedAt", out var revision) ||
+                        revision.ValueKind == JsonValueKind.Null);
+            return Json(HttpStatusCode.OK, """{"id":42,"head":"sha","comment":"Initial comment","modifiedAt":"2026-12-19T20:00:00Z","commits":[]}""");
+        });
+        var saved = await provider.GetRequiredService<IReleaseNotesApi>().SaveAsync(42, "Initial comment", null);
+        Assert.Equal("Initial comment", saved.Comment);
+        Assert.NotNull(saved.ModifiedAt);
+    }
+
+    [Fact]
+    public async Task UnrelatedSuccessfulResponseDoesNotReportCommentSaved()
+    {
+        await using var provider = Client(_ => Json(HttpStatusCode.OK,
+            """{"id":99,"head":"sha","comment":"Unexpected","modifiedAt":"2026-12-19T20:00:00Z","commits":[]}"""));
+        var error = await Assert.ThrowsAsync<RegistryApiException>(() =>
+            provider.GetRequiredService<IReleaseNotesApi>().SaveAsync(42, "Initial comment", null));
+        Assert.Equal(HttpStatusCode.OK, error.StatusCode);
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body, string type = "application/json") =>

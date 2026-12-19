@@ -27,6 +27,8 @@ namespace RBBH.ConnectedParties.IoC.Extensions.Logging
                         .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
                         .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                         .MinimumLevel.Override("System", LogEventLevel.Warning)
+                        .MinimumLevel.Override("RBBH.ConnectedParties.API.Controllers.ReleaseNotesController", LogEventLevel.Information)
+                        .MinimumLevel.Override("RBBH.ConnectedParties.Services.DeploymentReleaseWorker", LogEventLevel.Information)
                         .Enrich.FromLogContext()
                         .Enrich.With(new HeaderEnricher(new HttpContextAccessor()))
             );

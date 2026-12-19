@@ -1,4 +1,5 @@
 using RBI.ApiCore;
+using Microsoft.Extensions.Logging;
 
 namespace RBBH.RelatedPartiesRegister.Web.Api;
 
@@ -7,8 +8,8 @@ public sealed record ReleaseNoteEntry(string Tag, string Title, string Body,
 public sealed record ReleaseNoteEntries(IReadOnlyList<ReleaseNoteEntry> Items);
 
 public sealed record TrackedReleaseRow(long Id, string Version, string Head, int CommitCount,
-    DateTimeOffset CreatedAt, DateTimeOffset? ModifiedAt, string? ModifiedBy);
-public sealed record TrackedReleasePage(IReadOnlyList<TrackedReleaseRow> Items, bool HasNext);
+    DateTimeOffset CreatedAt, DateTimeOffset? ModifiedAt, string? ModifiedBy, string Comment = "");
+public sealed record TrackedReleasePage(IReadOnlyList<TrackedReleaseRow> Items, bool HasNext, int? TotalPages = null);
 public sealed record TrackedCommit(string Sha, string Message);
 public sealed record TrackedReleaseDetails(long Id, string? PreviousHead, string Head, string Comment,
     DateTimeOffset? ModifiedAt, IReadOnlyList<TrackedCommit> Commits);
@@ -22,7 +23,7 @@ public interface IReleaseNotesApi
     Task<ReleaseNoteEntries> ListAsync(string environment = "uat", CancellationToken token = default);
 }
 
-public sealed class ReleaseNotesApi(IRbiApiTransport transport) : IReleaseNotesApi
+public sealed class ReleaseNotesApi(IRbiApiTransport transport, ILogger<ReleaseNotesApi> logger) : IReleaseNotesApi
 {
     public async Task<ReleaseNoteEntries> ListAsync(string environment = "uat", CancellationToken token = default)
     {
@@ -48,9 +49,25 @@ public sealed class ReleaseNotesApi(IRbiApiTransport transport) : IReleaseNotesA
         Value(await transport.GetAsync<TrackedReleaseDetails>($"api/release-notes/tracked/{Uri.EscapeDataString(environment)}/{Uri.EscapeDataString(version)}", token), token);
 
     public async Task<TrackedReleaseDetails> SaveAsync(long id, string comment, DateTimeOffset? expectedModifiedAt,
-        CancellationToken token = default) =>
-        Value(await transport.SendAsync<TrackedReleaseDetails>(HttpMethod.Put, $"api/release-notes/tracked/{id:D}",
-            new { comment, expectedModifiedAt }, token), token);
+        CancellationToken token = default)
+    {
+        var result = await transport.SendAsync<TrackedReleaseDetails>(HttpMethod.Put, $"api/release-notes/tracked/{id:D}",
+            new { comment, expectedModifiedAt }, token);
+        token.ThrowIfCancellationRequested();
+        if (!result.IsSuccess || result.Value is null)
+        {
+            // Never log the comment, user identity, token, concrete URL or upstream response body.
+            logger.LogWarning("Release comment save failed. Method PUT. Route api/release-notes/tracked/{ReleaseIdTemplate}. Status {StatusCode}. ErrorKind {ErrorKind}",
+                "{id}", (int?)result.Error?.StatusCode, result.Error?.Kind);
+        }
+        var saved = Value(result, token);
+        if (saved.Id != id || saved.ModifiedAt is null || saved.Comment != comment.Trim())
+        {
+            logger.LogWarning("Release comment save returned an unexpected response contract. Method PUT.");
+            throw new RegistryApiException(System.Net.HttpStatusCode.OK);
+        }
+        return saved;
+    }
 
     private static T Value<T>(RbiApiResult<T> result, CancellationToken token)
     {

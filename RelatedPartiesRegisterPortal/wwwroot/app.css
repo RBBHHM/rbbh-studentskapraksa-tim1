@@ -848,3 +848,39 @@ h1[tabindex="-1"]:focus, h1:focus-visible { outline: none; }
 }
 /* The decorative checkbox must not intercept the native input's pointer events. */
 .role-request-choice .rbi-choice__input { z-index: 1; }
+
+
+/* Deployment notes: flat, readable entries and a compact RBI dialog. */
+.release-workspace { display: grid; gap: 1.25rem; max-width: 76rem; }
+.release-environments { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.release-list { display: grid; gap: .875rem; }
+.release-card { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.25rem 1.5rem; min-width: 0; background: var(--surface-default); border: 1px solid var(--border-subtle); border-radius: .5rem; }
+.release-card__content { min-width: 0; flex: 1; display: grid; gap: .625rem; }
+.release-card__heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .75rem; }
+.release-card__heading h2 { font-size: 1.125rem; font-weight: var(--font-weight-semibold, 600); margin: 0; overflow-wrap: anywhere; }
+.release-card__meta, .release-detail__meta { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; font-size: var(--font-size-sm); color: var(--text-secondary); }
+.release-hash { display: inline-block; padding: .2rem .45rem; border: 1px solid var(--border-subtle); border-radius: .25rem; font-size: .8rem; line-height: 1.4; overflow-wrap: anywhere; }
+.release-card__comment { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rbi-dialog.app-form-dialog.release-dialog:not(.rbi-command-dialog) { width: min(calc(100vw - 2rem), 48rem); }
+.release-dialog .rbi-modal__body { min-width: 0; }
+.release-detail { display: grid; gap: 1.5rem; }
+.release-comment, .release-changes { display: grid; gap: .875rem; min-width: 0; }
+.release-comment { padding: 1rem; border: 1px solid var(--border-subtle); border-radius: .5rem; }
+.release-detail h3 { font-size: 1rem; font-weight: var(--font-weight-semibold, 600); margin: 0; }
+.release-comment__label { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
+.release-comment .rbi-textarea { width: 100%; min-height: 7rem; box-sizing: border-box; }
+.release-comment__actions { display: flex; justify-content: flex-end; }
+.release-comment__text, .release-commit__body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.release-commit-list { display: grid; border: 1px solid var(--border-subtle); border-radius: .5rem; overflow: hidden; }
+.release-commit { display: grid; gap: .5rem; padding: 1rem; min-width: 0; }
+.release-commit + .release-commit { border-block-start: 1px solid var(--border-subtle); }
+.release-commit__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.release-commit__heading h4 { margin: 0; font-size: .95rem; font-weight: var(--font-weight-medium, 500); overflow-wrap: anywhere; min-width: 0; }
+.release-commit__heading .release-hash { flex-shrink: 0; }
+.release-commit__body { font-size: var(--font-size-sm); color: var(--text-secondary); }
+.release-dialog .rbi-modal__footer { margin-block-start: 1.25rem; padding-block-start: 1rem; border-block-start: 1px solid var(--border-subtle); }
+@media (max-width: 600px) {
+    .release-card { flex-direction: column; align-items: stretch; padding: 1rem; gap: 1rem; }
+    .release-card > button { align-self: flex-end; }
+    .release-commit__heading { flex-wrap: wrap; }
+}

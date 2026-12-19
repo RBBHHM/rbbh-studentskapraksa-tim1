@@ -26,14 +26,15 @@ test("a release link opens the selected version and allows administrators to sav
   await page.goto("/app/release-notes?environment=uat&version=v1.2.3");
   await interactive(page);
   const dialog = page.getByRole("dialog");
-  await expect(dialog.locator("summary")).toBeVisible();
-  await dialog.locator("summary").click();
+  await expect(dialog.locator("details, summary")).toHaveCount(0);
   await expect(dialog.getByText(/Full explanation/)).toBeVisible();
   await dialog.getByLabel("Uredi komentar").fill("Provjerena promjena pretrage.");
   await dialog.getByRole("button", { name: "Sačuvaj" }).click();
   await expect(dialog.getByText("Komentar sačuvan.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Uredi komentar")).toHaveValue("Provjerena promjena pretrage.");
+  await page.getByRole("button", { name: "Zatvori", exact: true }).last().click();
+  await expect(page.getByText("Provjerena promjena pretrage.", { exact: true })).toBeVisible();
 });
 
 test("a tracked PROD link previews the commit and its full message", async ({ page, request }) => {
@@ -41,6 +42,6 @@ test("a tracked PROD link previews the commit and its full message", async ({ pa
   await page.goto("/app/release-notes?environment=prod&version=" + "b".repeat(40));
   await interactive(page);
   const dialog = page.getByRole("dialog");
-  await dialog.locator("summary").click();
+  await expect(dialog.locator("details, summary")).toHaveCount(0);
   await expect(dialog.getByText(/Full production explanation/)).toBeVisible();
 });

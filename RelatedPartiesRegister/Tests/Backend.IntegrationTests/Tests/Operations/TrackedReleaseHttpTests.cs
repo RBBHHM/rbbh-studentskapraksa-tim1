@@ -58,7 +58,23 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
         Assert.Equal(HttpStatusCode.Conflict, (await editor.PutAsJsonAsync(url, new EditReleaseNotes("Stale edit", null))).StatusCode);
         var details = await guest.GetFromJsonAsync<TrackedReleaseDetails>(url);
         Assert.Equal("Deployment summary", details!.Comment);
+        var refreshed = await guest.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=prod");
+        Assert.Equal("Deployment summary", Assert.Single(refreshed!.Items).Comment);
         Assert.Equal("Title\n\nFull body", Assert.Single(details.Commits).Message);
+    }
+
+    [Fact]
+    public async Task AdministratorCanSaveFirstCommentAndReadItBack()
+    {
+        Assert.True(await RegisterAsync("c"));
+        var releases = await Client.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=prod");
+        var release = Assert.Single(releases!.Items);
+        var url = $"api/release-notes/tracked/{release.Id}";
+        using var response = await Client.PutAsJsonAsync(url, new EditReleaseNotes("  Admin comment  ", null));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var details = await Client.GetFromJsonAsync<TrackedReleaseDetails>(url);
+        Assert.Equal("Admin comment", details!.Comment);
+        Assert.NotNull(details.ModifiedAt);
     }
 
     [Theory]
@@ -144,6 +160,8 @@ public sealed class TrackedReleaseHttpTests : AuthenticatedApiFixture
         var prod = await Client.GetFromJsonAsync<TrackedReleasePage>("api/release-notes/tracked?environment=prod");
         Assert.Equal(20, first!.Items.Count);
         Assert.True(first.HasNext);
+        Assert.Equal(2, first.TotalPages);
+        Assert.Equal(2, second!.TotalPages);
         Assert.Equal(first.Items.OrderByDescending(row => row.Id), first.Items);
         Assert.True(Assert.Single(second!.Items).Id < first.Items[^1].Id);
         Assert.False(second.HasNext);
