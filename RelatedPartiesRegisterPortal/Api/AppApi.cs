@@ -45,6 +45,7 @@ public static class AppApi
         Register<ILimitsApi, LimitsApi>(services, "Limits", uri);
         Register<ICapitalApi, CapitalApi>(services, "Capital", uri);
         Register<IReportsApi, ReportsApi>(services, "Reports", uri, 30);
+        Register<IInternalMonthlyReportApi, InternalMonthlyReportApi>(services, "InternalMonthlyReports", uri, 90);
         Register<INotificationsApi, NotificationsApi>(services, "Notifications", uri);
         Register<IAuditApi, AuditApi>(services, "Audit", uri);
         Register<IUsersApi, UsersApi>(services, "Users", uri);

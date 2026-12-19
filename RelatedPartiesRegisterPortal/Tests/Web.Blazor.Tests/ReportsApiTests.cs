@@ -50,6 +50,38 @@ public sealed class ReportsApiTests
     }
 
     [Fact]
+    public async Task OnlyInternalRegulatoryMonthlyUsesDedicatedDeadlineClient()
+    {
+        var ordinaryCalls = new List<string>();
+        var monthlyCalls = new List<string>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddRbiApiClient<IReportsApi, ReportsApi>("Reports", options =>
+            { options.BaseUrl = new("https://api.example.test/"); options.Timeout = TimeSpan.FromSeconds(30); })
+            .ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
+            {
+                ordinaryCalls.Add(request.RequestUri!.PathAndQuery);
+                return Json("{\"id\":\"1\"}");
+            }));
+        services.AddRbiApiClient<IInternalMonthlyReportApi, InternalMonthlyReportApi>("InternalMonthlyReports", options =>
+            { options.BaseUrl = new("https://api.example.test/"); options.Timeout = TimeSpan.FromSeconds(90); })
+            .ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
+            {
+                monthlyCalls.Add(request.RequestUri!.PathAndQuery);
+                Assert.Equal(HttpMethod.Post, request.Method);
+                return Json("{\"id\":\"2\"}");
+            }));
+        await using var provider = services.BuildServiceProvider();
+        var api = provider.GetRequiredService<IReportsApi>();
+        Assert.Equal(2L, (await api.GenerateRegulatoryMonthlyAsync(2000, 1, default)).Id);
+        await api.GenerateRegulatoryDailyAsync(default);
+        await api.GenerateFbaMonthlyAsync(2000, 1);
+        Assert.Equal(new[] { "/api/reports/monthly/2000/1?regulatory=true" }, monthlyCalls);
+        Assert.Equal(new[] { "/api/reports/daily?regulatory=true", "/api/reports/monthly/2000/1?format=fba" }, ordinaryCalls);
+    }
+
+    [Fact]
     public async Task PersistedGenerationIsPostAndNeverAutomaticallyRetried()
     {
         var calls = 0;

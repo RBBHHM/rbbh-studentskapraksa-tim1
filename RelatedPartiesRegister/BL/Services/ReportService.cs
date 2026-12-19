@@ -475,7 +475,9 @@ public partial class ReportService : IReportService
             // Send identifiers once. A join per 500 clients would rescan the same balance repeatedly.
             {
                 await using var command = connection.CreateCommand();
-                command.CommandTimeout = 30;
+                // Allow a bounded SQL execution window and leave time for the portal
+                // to receive a real SQL timeout response rather than cancelling at 30s.
+                command.CommandTimeout = daily ? 30 : 60;
                 command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value =
                     JsonSerializer.Serialize(keys.Select(k => new { k.Type, k.Customer }));
                 core?.Bind(command);
@@ -509,7 +511,7 @@ public partial class ReportService : IReportService
                     ),
                     """ : SqlFinanceMonthlySource.MatchBalancesSql(table!, "[Maticni_broj]", true,
                         "a.Partija, a.Finrep_BS, a.FBA_BS, a.saldo",
-                        $"{core?.DatePredicate} AND a.Finrep_BS IN ({allCodes})") + "\nWITH";
+                        $"{core?.DatePredicate} AND a.Finrep_BS IN ({allCodes})", preferSingleScan: !daily) + "\nWITH";
                 command.CommandText = $"""
                     {prepare}
                     {source},
@@ -528,6 +530,7 @@ public partial class ReportService : IReportService
                     """;
 
                 phase = "ExecuteFinanceQuery";
+                var queryStarted = System.Diagnostics.Stopwatch.StartNew();
                 await using var reader = await command.ExecuteReaderAsync(Cancellation);
                 phase = "ReadFinanceRows";
                 while (await reader.ReadAsync(Cancellation))
@@ -554,11 +557,22 @@ public partial class ReportService : IReportService
                     parties.Add(new MonthlyParty(type, client, names[(type, client)], party, amounts));
                     if (parties.Count > MaximumFinanceRows) throw new BusinessRuleException(503, "report.resource_limit");
                 }
+                if (!daily)
+                    _logger.LogInformation("Internal monthly finance query completed. ReportDate {ReportDate}, Clients {Clients}, RowsRead {RowsRead}, QueryElapsedMs {QueryElapsedMs}, TotalElapsedMs {TotalElapsedMs}, TraceId {TraceId}",
+                        date, keys.Length, parties.Count, queryStarted.ElapsedMilliseconds, started.ElapsedMilliseconds,
+                        System.Diagnostics.Activity.Current?.TraceId.ToString());
             }
         }
         catch (OperationCanceledException) when (Cancellation.IsCancellationRequested)
         {
             if (_actor?.HttpContext is { } http) http.Items["FinancePhase"] = phase;
+            throw;
+        }
+        catch (SqlException) when (!daily && Cancellation.IsCancellationRequested)
+        {
+            // SqlClient can surface an aborted HTTP request as SqlException(0).
+            if (_actor?.HttpContext is { } http) http.Items["FinancePhase"] = phase;
+            Cancellation.ThrowIfCancellationRequested();
             throw;
         }
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)

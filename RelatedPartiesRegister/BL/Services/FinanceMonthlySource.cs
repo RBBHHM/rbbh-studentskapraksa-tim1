@@ -322,12 +322,18 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
     // One key per validated person. Both balance heaps lack a client index.
     // Build the hash table on the small input, then retain only matching balances.
     // SQL equality ignores trailing blanks. LTRIM keeps leading zeroes intact.
-    internal static string MatchBalancesSql(string table, string key, bool typed, string columns, string? period)
+    internal static string MatchBalancesSql(string table, string key, bool typed, string columns, string? period,
+        bool preferSingleScan = false)
     {
         var fields = typed
             ? "Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer'"
             : "Klijent varchar(50) '$'";
         var type = typed ? "Tip" : "CAST('' AS varchar(2))";
+        // Monthly archive heaps make a nested-loops plan especially expensive: each
+        // padded lookup key can trigger another full scan. Hash the small native-key
+        // lookup and scan the source once; keep the existing strategy for other reports.
+        var lookupIndex = preferSingleScan ? "" : "CREATE NONCLUSTERED INDEX IX_ReportLookup ON #Lookup (LookupKey);";
+        var lookupJoin = preferSingleScan ? "INNER HASH JOIN" : "INNER JOIN";
         return $"""
             SET NOCOUNT ON;
             SELECT Klijent, {type} AS Tip INTO #ReportClients
@@ -360,11 +366,11 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 FROM #ReportClients c CROSS JOIN Digit x CROSS JOIN Digit y
                 WHERE x.n + 8*y.n <= @width - DATALENGTH(c.Klijent);
 
-                CREATE NONCLUSTERED INDEX IX_ReportLookup ON #Lookup (LookupKey);
+                {lookupIndex}
 
                 INSERT #MatchedBalances
                 SELECT c.Klijent, c.Tip, {columns}
-                FROM #Lookup c INNER JOIN {table} a ON a.{key} = c.LookupKey
+                FROM #Lookup c {lookupJoin} {table} a ON a.{key} = c.LookupKey
                 WHERE 1 = 1 {period}
                 OPTION (RECOMPILE);
             END
