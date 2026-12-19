@@ -43,14 +43,13 @@ public partial class ReportService
             throw new BusinessRuleException(409, "report.no_eligible_clients");
 
         var financeKeys = register.Select(row => row.FinanceKey!).ToArray();
-        // Exposure and DPD are independent reads, each with its own SQL connection.
-        var exposureTask = finance.ReadForFba(year, month, financeKeys, Cancellation);
-        var dpdTask = ReadFbaMonthlyDpdAsync(settings, date, register);
-        await Task.WhenAll(exposureTask, dpdTask);
-        var exposures = (await exposureTask).ToDictionary(row => row.CustomerKey, StringComparer.Ordinal);
+        // DPD is required for FBA. Read it first so a restricted or unavailable
+        // defaults database fails immediately rather than waiting for a balance scan.
+        var dpd = await ReadFbaMonthlyDpdAsync(settings, date, register);
+        var exposures = (await finance.ReadForFba(year, month, financeKeys, Cancellation))
+            .ToDictionary(row => row.CustomerKey, StringComparer.Ordinal);
         if (financeKeys.Any(key => !exposures.ContainsKey(key)))
             throw new BusinessRuleException(503, "finance.missing_clients");
-        var dpd = await dpdTask;
 
         var codebook = await _context.CodeLists.IgnoreQueryFilters().AsNoTracking()
             .Where(value => value.Definition!.Name.ToUpper() == "OSNOV_POVEZANOSTI")
@@ -198,7 +197,7 @@ public partial class ReportService
                 date, phase, error.GetType().Name, sqlNumber, started.ElapsedMilliseconds,
                 System.Diagnostics.Activity.Current?.TraceId.ToString());
             throw new BusinessRuleException(503,
-                sqlNumber == -2 && phase != "OpenConnection" ? "finance.query_timeout" : "finance.source_unavailable");
+                SqlFinanceMonthlySource.IsQueryTimeout(error as SqlException) && phase != "OpenConnection" ? "finance.query_timeout" : "finance.source_unavailable");
         }
         return result;
     }

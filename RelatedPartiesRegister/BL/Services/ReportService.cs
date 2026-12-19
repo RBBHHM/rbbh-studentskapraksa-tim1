@@ -564,10 +564,10 @@ public partial class ReportService : IReportService
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
             var sql = error as SqlException;
-            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}, ReportDate {ReportDate}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}, Clients {Clients}, RowsRead {RowsRead}, ElapsedMs {ElapsedMs}, SqlConnectionId {SqlConnectionId}, TraceId {TraceId}",
-                daily, date, phase, error.GetType().Name, sql?.Number, keys.Length, parties.Count, started.ElapsedMilliseconds,
+            _logger.LogWarning("Internal finance source unavailable. Daily {Daily}, ReportDate {ReportDate}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}, SqlErrors {SqlErrors}, Clients {Clients}, RowsRead {RowsRead}, ElapsedMs {ElapsedMs}, SqlConnectionId {SqlConnectionId}, TraceId {TraceId}",
+                daily, date, phase, error.GetType().Name, sql?.Number, sql is null ? null : string.Join(",", sql.Errors.Cast<SqlError>().Select(item => item.Number)), keys.Length, parties.Count, started.ElapsedMilliseconds,
                 sql?.ClientConnectionId, System.Diagnostics.Activity.Current?.TraceId.ToString());
-            throw new BusinessRuleException(503, sql?.Number == -2 && phase is ("ExecuteFinanceQuery" or "ReadFinanceRows")
+            throw new BusinessRuleException(503, SqlFinanceMonthlySource.IsQueryTimeout(sql) && phase is ("ExecuteFinanceQuery" or "ReadFinanceRows")
                 ? "finance.query_timeout" : "finance.source_unavailable");
         }
 

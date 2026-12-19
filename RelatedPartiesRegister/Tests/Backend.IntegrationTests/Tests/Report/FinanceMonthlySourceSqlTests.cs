@@ -223,6 +223,30 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
     }
 
     [SqlServerFact]
+    public async Task NativeUnicodeLookupUsesCharacterWidthAndPreservesLeadingZeros()
+    {
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.Parameters.Add("@customers", System.Data.SqlDbType.NVarChar, -1).Value = """["001","1"]""";
+        command.CommandText = """
+            CREATE TABLE #Balances (Maticni_broj nvarchar(8), Saldo int);
+            CREATE INDEX IX_FixtureKey ON #Balances(Maticni_broj);
+            INSERT #Balances VALUES (N'001', 2), (N'    001', 3), (N'001 ', 5), (N'1', 7), (N'01', 99);
+            """ + "\n" + SqlFinanceMonthlySource.MatchBalancesSql("#Balances", "[Maticni_broj]", false, "a.Saldo", null) + "\n" + """
+            SELECT Klijent, SUM(Saldo) FROM #MatchedBalances GROUP BY Klijent ORDER BY Klijent;
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("001", reader.GetString(0));
+        Assert.Equal(10, reader.GetInt32(1));
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("1", reader.GetString(0));
+        Assert.Equal(7, reader.GetInt32(1));
+        Assert.False(await reader.ReadAsync());
+    }
+
+    [SqlServerFact]
     public async Task ConflictingAmountsCannotCancelBeforeValidationOrLeakFromOtherPeriods()
     {
         await using var connection = new SqlConnection(_options.ConnectionString);

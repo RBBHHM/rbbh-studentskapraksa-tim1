@@ -15,7 +15,7 @@ Pregledani su zahtjevi u `requirements/[Related Parties Register] Prepravke.docx
 | 30 09 2026 registar maticni brojevi / NRT usklađivanje | FBA UIKR = finansijska imovina bez ulaganja + ostala nefinansijska imovina + vanbilansne obaveze/limiti, uz isključenje FBA_BS 720; nije identičan bruto internom zbiru. | Validirati protiv referentnog septembarskog presjeka, sa istim registrom i klasifikacijama. |
 | Mjesečni FBA predložak | Fiksni propisani izlaz, uključujući identifikaciju, osnov povezanosti, indikatore i UIKR; DPD iz defaults.dbo.KasnjenjaPL_Dnevna, Dani za FL / DaniPrag za PL. | Provjeriti šablon, sadržaj, null DPD, nerezidente i identifikatore; bez izmišljanja vrijednosti za nedostajući presjek. |
 | Bez partije / bez WCV | Nedostajuća partija grupisana per lice, ne spaja različite klijente; WCV nije dio aktuelnog obračuna. | Provjeriti Excel i kontrolne zbirove. |
-| Arhiva i preuzimanje | Snimljeni snapshot; preuzimanje ne regeneriše izvještaj. Porijeklo ostaje vidljivo u detaljima, ne označava usaglašenost. | Ponovo preuzeti isti izvještaj nakon promjene izvora; uporediti sadržaj. |
+| Arhiva i preuzimanje | Snimljeni snapshot; preuzimanje ne regeneriše izvještaj. Porijeklo ostaje sačuvano u zapisu izvještaja, ne označava usaglašenost. | Ponovo preuzeti isti izvještaj nakon promjene izvora; uporediti sadržaj. |
 | Pregled prekoračenja | Trenutni brojač čita postojeće BAM limite iz legacy exposure modela za PL s jednoznačnim ključem. | Potvrditi s Biznisom da je to željeni opseg; nula ne znači da su svi mogući limiti provjereni. |
 | Obuhvat | Interni izvještaj prikazuje stvarno mapirana lica; nakon generisanja upozorava ako ih je manje od registra. | Provjeriti zašto nedostaju klijenti, te dogovoriti trajni prikaz obuhvata u historiji; postojeća arhiva ne vraća RegistryClients za stare zapise. |
 
@@ -57,8 +57,16 @@ Periodi: katalog služi za historijski pregled. Ako nema čitljivih arhivskih ob
 3. Odabrati 09/2026 ako je dostupan; generisati interni i FBA Excel. Usporediti s potvrđenim mapiranjem i FBA predloškom (isti klijenti, presjek, BAM i iznosi).
 4. Dnevni izvještaj: testirati dozvoljen dan obrade, tačan presjek i nedostupan presjek. Provjeriti da se izvještaj ne sačuva kad stvarni podaci nedostaju.
 5. Testirati FL i PL, vodeće nule, bez partije, prekoračenje jedinstvenog BAM limita i djelimični obuhvat. Ne smije biti dvostrukog brojanja.
-6. Arhiva: provjeriti kolone, datum generisanja, detalje porijekla, ponovno preuzimanje bez duplikata, oba tipa sa paginacijom.
+6. Arhiva: provjeriti kolone, datum generisanja, ponovno preuzimanje bez duplikata, oba tipa sa paginacijom.
 7. Testirati BS/EN/DE i svijetlu/tamnu temu, pristup običnog korisnika (bez generisanja) i korisnika sa potrebnim dozvolama.
 8. Za grešku: u OCP logovima zabilježiti Phase/SqlNumber/TraceId, datum i tip izvještaja; bez tokena, identifikatora klijenata ili lozinki.
 
 Prije PROD obavezno potvrditi finansijske iznose, pokrivenost izvještaja, konačnu klasifikaciju preklapajućih šifri, opseg brojača prekoračenja i stvarni runtime pristup. Nije potrebna nova DB struktura za ovu UI/config izmjenu.
+
+## Lokalna dijagnostika performansi (20.12.2026)
+
+- `finance.calendar_closed` (409) je očekivani rezultat ako bankarski kalendar ne predviđa dnevnu obradu. Nije greška konekcije niti se smije zaobići.
+- `ExecuteFinanceQuery` / `ExecuteExposureQuery` oko 30 sekundi: provjeriti stvarni execution plan i SQL wait/IO. Broj 0 sam po sebi ne dokazuje SQL timeout; broj -2 u bilo kojoj stavci SqlException.Errors prepoznaje se kao timeout.
+- Mali skup klijenata koristi privremenu projekciju istog SQL tipa i kolacije kao Maticni_broj, sa normalizacijom razmaka na maloj strani JOIN-a. Ne forsira se hash plan. Ako postoji upotrebljiv indeks nad izvornim ključem, optimizer ga može koristiti; bez indeksa veliki izvor još uvijek zahtijeva skeniranje. Ne povećava se postojeći command timeout niti se uvode novi trajni objekti.
+- FBA prvo čita obavezni DPD. SQL 923 na `ReadDpdForRegistry` označava restricted mode baze; provjeriti `defaults` s DBA timom. Ne dodjeljivati sysadmin niti mijenjati režim baze iz aplikacije. Dok DPD nije dostupan, FBA se ne generiše.
+- Ako i dalje sporo: DBA treba provjeriti postojeće indekse/statistike i blokade za tačan mjesečni Core/arhivski objekat. Kandidat za procjenu je indeks s vodećim Maticni_broj (odnosno Datum i Maticni_broj kod višestrukih presjeka), uz kolone potrebne za saldo, partiju i FinRep/FBA klasifikaciju. Ne kreirati ga automatski; DBA treba provjeriti tipove, veličinu, workload i plan. Za DPD provjeriti pristup i indeks date/client. Skripta `DBScripts/finrep-lookup-indexes.sql` vraća samo metadata i ne mijenja bazu.

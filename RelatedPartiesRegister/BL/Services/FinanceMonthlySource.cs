@@ -171,6 +171,9 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
     public bool Enabled => Settings.Enabled;
     public bool IsConfigured => Settings.IsConfigured;
     private static BusinessRuleException Unavailable() => new(503, "finance.source_unavailable");
+    internal static bool IsQueryTimeout(SqlException? sql) =>
+        sql is not null && sql.Errors.Cast<SqlError>().Any(error => error.Number == -2);
+
     internal static string Identifier(string value)
     {
         var parts = value.Split('.');
@@ -324,7 +327,6 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var fields = typed
             ? "Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer'"
             : "Klijent varchar(50) '$'";
-        var metadataTable = table.StartsWith('#') ? "tempdb.." + table : table;
         var type = typed ? "Tip" : "CAST('' AS varchar(2))";
         return $"""
             SET NOCOUNT ON;
@@ -335,22 +337,34 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             SELECT TOP (0) c.Klijent, c.Tip, {columns}
             INTO #MatchedBalances FROM #ReportClients c CROSS JOIN {table} a;
 
-            DECLARE @width int = COL_LENGTH(N'{metadataTable}', N'Maticni_broj');
+            -- Read the exact key type and collation from an empty local projection.
+            -- This works even when metadata for the source object is hidden.
+            SELECT TOP (0) c.Klijent, c.Tip, a.{key} AS LookupKey
+            INTO #Lookup FROM #ReportClients c CROSS JOIN {table} a;
+
+            DECLARE @width int;
+            SELECT @width = CASE
+                WHEN system_type_id IN (167, 175) THEN max_length
+                WHEN system_type_id IN (231, 239) THEN max_length / 2
+                ELSE NULL END
+            FROM tempdb.sys.columns
+            WHERE object_id = OBJECT_ID(N'tempdb..#Lookup') AND name = N'LookupKey';
+
             IF @width BETWEEN 1 AND 64 AND (SELECT COUNT(*) FROM #ReportClients) <= 32
             BEGIN
-                -- At most 2048 lookup rows. Avoid trimming every row in the balance heap.
-                SELECT TOP (0) c.Klijent, c.Tip, CONVERT(varchar(64), a.{key}) AS LookupKey
-                INTO #Lookup FROM #ReportClients c CROSS JOIN {table} a;
-
+                -- Build padded keys only on the small registry side. Preserve the
+                -- native type so an existing source index can be used without conversion.
                 WITH Digit(n) AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7)) v(n))
                 INSERT #Lookup (Klijent, Tip, LookupKey)
                 SELECT c.Klijent, c.Tip, REPLICATE(' ', x.n + 8*y.n) + c.Klijent
                 FROM #ReportClients c CROSS JOIN Digit x CROSS JOIN Digit y
                 WHERE x.n + 8*y.n <= @width - DATALENGTH(c.Klijent);
 
+                CREATE NONCLUSTERED INDEX IX_ReportLookup ON #Lookup (LookupKey);
+
                 INSERT #MatchedBalances
                 SELECT c.Klijent, c.Tip, {columns}
-                FROM #Lookup c INNER HASH JOIN {table} a ON a.{key} = c.LookupKey
+                FROM #Lookup c INNER JOIN {table} a ON a.{key} = c.LookupKey
                 WHERE 1 = 1 {period}
                 OPTION (RECOMPILE);
             END
@@ -487,10 +501,10 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException or InvalidCastException or OverflowException)
         {
             var sql = error as SqlException;
-            logger.LogWarning("Finance monthly source unavailable. Year {Year}, Month {Month}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}, Clients {Clients}, RowsRead {RowsRead}, ElapsedMs {ElapsedMs}, SqlConnectionId {SqlConnectionId}, TraceId {TraceId}",
-                year, month, phase, error.GetType().Name, sql?.Number, keys.Length, rows.Count, started.ElapsedMilliseconds,
+            logger.LogWarning("Finance monthly source unavailable. Year {Year}, Month {Month}, Phase {Phase}, FailureType {FailureType}, SqlNumber {SqlNumber}, SqlErrors {SqlErrors}, Clients {Clients}, RowsRead {RowsRead}, ElapsedMs {ElapsedMs}, SqlConnectionId {SqlConnectionId}, TraceId {TraceId}",
+                year, month, phase, error.GetType().Name, sql?.Number, sql is null ? null : string.Join(",", sql.Errors.Cast<SqlError>().Select(item => item.Number)), keys.Length, rows.Count, started.ElapsedMilliseconds,
                 sql?.ClientConnectionId, System.Diagnostics.Activity.Current?.TraceId.ToString());
-            if (sql?.Number == -2 && phase is ("ExecuteExposureQuery" or "ReadExposureRows"))
+            if (IsQueryTimeout(sql) && phase is ("ExecuteExposureQuery" or "ReadExposureRows"))
                 throw new BusinessRuleException(503, "finance.query_timeout");
             throw Unavailable();
         }
