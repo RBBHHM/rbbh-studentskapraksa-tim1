@@ -1,0 +1,32 @@
+name: Database release SQL (offline generation)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install matching EF tool
+        working-directory: RelatedPartiesRegister
+        run: dotnet tool restore
+      - name: Generate SQL without connecting to a database
+        run: python3 RelatedPartiesRegister/DBScripts/deployment/build-release-sql.py database-release
+      - name: Add runbook and checksum manifest
+        run: |
+          cp RelatedPartiesRegister/DBScripts/deployment/README.md database-release/README.md
+          git rev-parse HEAD > database-release/RELEASE-COMMIT.txt
+          (cd database-release && sha256sum *.sql > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: database-release-sql-${{ github.sha }}
+          path: database-release/
+          if-no-files-found: error
+          retention-days: 30

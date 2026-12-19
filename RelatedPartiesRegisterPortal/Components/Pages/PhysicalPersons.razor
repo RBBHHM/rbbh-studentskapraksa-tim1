@@ -1,0 +1,595 @@
+@page "/app/physical-persons"
+@using RBBH.RelatedPartiesRegister.Web.Components.Registry
+@using RBI.DesignSystem.Components.Forms
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject AuthenticationStateProvider AuthenticationState
+@inject IProfileApi Profile
+@inject IRelatedPersonsApi Api
+@inject RuntimeResources Runtime
+@inject IPeriodApi Period
+@inject FileDelivery Files
+
+<PageTitle>@T["person.title"]</PageTitle>
+<HeroBar Title="@T["person.title"]" Description="@T["person.subtitle"]" Eyebrow="@T["nav.area.work"]">
+    <Actions>
+        @if (_authenticated && _canRead && !_loading && _error is null)
+        {
+
+            <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync()" Variant="RbiButtonVariant.Secondary" Class="registry-transfer-action"><RbiIcon Name="RbiIconName.Download" />@T["common.export"]</RbiButton>
+            @if (_canCreate) { <label class="registry-file-button registry-file-button--secondary registry-transfer-action"><RbiIcon Name="RbiIconName.FileUp" /><span>@T["common.import"]</span><InputFile @key="_fileKey" id="physical-import" accept=".xlsx" OnChange="ChooseImport" disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" /></label> }
+            @if (_canCreate)
+            {
+                <RbiButton Disabled="@(_busy || _openingEditor || _refreshing)" OnClick="() => DownloadAsync(template: true)" Variant="RbiButtonVariant.Ghost"><RbiIcon Name="RbiIconName.FileText" />@T["import.download-template"]</RbiButton>
+            }
+            @if (_canCreate) { <RbiButton Disabled="@(_busy || _refreshing || _periodLocked)" Loading="@(_openingEditor && _draft is null)" LoadingLabel="@T["state.loading"]" OnClick="() => Edit(null)"><RbiIcon Name="RbiIconName.Plus" />@T["common.new"]</RbiButton> }
+        }
+    </Actions>
+</HeroBar>
+@if (_loading) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
+else if (_error is not null)
+{
+    <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" Announcement="RbiAlertAnnouncement.Assertive" />
+    <RbiButton OnClick="LoadAsync">@T["state.retry"]</RbiButton>
+}
+else if (!_canRead) { <RbiAlert Title="@T["errors.forbidden"]" /> }
+else
+{
+    @if ((_canCreate || _canEdit || _canDelete) && _periodLocked) { <RbiAlert Title="@T[_periodError ?? "errors.locked"]" /> }
+    @if (!_delete && _action is null && _actionError is not null) { <div role="alert" class="app-toast app-toast--danger"><RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_actionError]" /></div> }
+    @if (_notice is not null) { <div role="status" class="app-toast"><RbiAlert Tone="RbiAlertTone.Success" Title="@T.Format(_notice, _noticeCount)" /></div> }
+    <div class="registry-controls">
+        <RegistrySearch Id="physical-search" @bind-Value="_search" @bind-Value:after="SearchAsync" />
+        <RbiButton Variant="@(_expiry == ExpiryFilter.Upcoming ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)"
+                   aria-pressed="@(_expiry == ExpiryFilter.Upcoming ? "true" : "false")" OnClick="() => ToggleExpiryAsync(ExpiryFilter.Upcoming)">
+            @T["person.expiring-soon"]
+        </RbiButton>
+        <RbiButton Variant="@(_expiry == ExpiryFilter.Expired ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)"
+                   aria-pressed="@(_expiry == ExpiryFilter.Expired ? "true" : "false")" OnClick="() => ToggleExpiryAsync(ExpiryFilter.Expired)">
+            @T["person.expired"]
+        </RbiButton>
+    </div>
+    <div class="registry-surface">
+    @if (_peoplePage.Items.Count == 0) { <RegistryEmpty Body="@T[_expiry == ExpiryFilter.All && string.IsNullOrWhiteSpace(_search) ? "state.empty-body" : "state.no-match"]" /> }
+    else
+    {
+        <RbiTable AccessibleLabel="@T["person.title"]" Class="registry-table registry-persons-table">
+            <thead><tr><th scope="col" class="registry-center">@T["person.type"]</th><th scope="col">@T["person.first-name"]</th><th scope="col">@T["person.last-name"]</th><th scope="col" class="registry-center">@T["person.residency"]</th><th scope="col">@T["person.jmbg"]</th><th scope="col">@T["person.passport"]</th><th scope="col">@T["person.basis"]</th><th scope="col">@T["person.to"]</th><th scope="col" class="registry-center">@T["common.status"]</th>@if (_canEdit || _canDelete) { <th scope="col" class="registry-center registry-actions-cell">@T["common.actions"]</th> }</tr></thead>
+            <tbody>
+                @foreach (var person in _peoplePage.Items)
+                {
+                    <tr @key="person.Id">
+                        <td class="registry-center"><Indicator Kind="@(person.RelatedToPersonId.HasValue ? "family" : person.IsIdentifiedStaff ? "employee" : "related")" Label="@T[person.RelatedToPersonId.HasValue ? "person.family" : person.IsIdentifiedStaff ? "person.employee" : "person.related"]" /></td>
+                        <td>@person.FirstName</td><td>@person.LastName</td>
+                        <td class="registry-center"><Indicator Kind="@(person.Residency == 1 ? "resident" : "nonresident")" Label="@T[person.Residency == 1 ? "person.resident" : "person.nonresident"]" /></td>
+                        <td>@Dash(person.Jmbg)</td><td>@Dash(person.PassportNumber)</td><td>@Dash(person.RelationBasis)</td>
+                        <td>
+                            @if (person.DateTo is { } end)
+                            {
+                                <time datetime="@end.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)">@end.ToString("d", System.Globalization.CultureInfo.CurrentCulture)</time>
+                            }
+                            else { <span>—</span> }
+                        </td>
+                        <td class="registry-center"><Indicator Kind="@person.StatusLabel.ToLowerInvariant()" Label="@T[$"status.{person.StatusLabel.ToLowerInvariant()}"]" /></td>
+                        @if (_canEdit || _canDelete)
+                        {
+                            <td class="registry-actions-cell"><div class="registry-row-actions">
+                                @if (_canEdit)
+                                {
+                                    @if (person.Status != 3) { <span title="@T[Own(person.CreatedBy) ? "common.verify-own" : "common.verify"]"><RbiButton Disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" OnClick="() => Confirm(person, false)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["common.verify"]"><RbiIcon Name="RbiIconName.CheckCircle2" /></RbiButton></span> }
+                                    <RbiButton Disabled="@(_busy || _refreshing || _periodLocked)" OnClick="() => Edit(person)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["common.edit"]" title="@T["common.edit"]"><RbiIcon Name="RbiIconName.Pencil" /></RbiButton>
+                                }
+                                @if (_canDelete) { <RbiButton Disabled="@(_busy || _openingEditor || _refreshing || _periodLocked)" OnClick="() => Confirm(person, true)" Variant="RbiButtonVariant.Ghost" Size="RbiButtonSize.Icon" IconOnly AccessibleLabel="@T["common.deactivate"]" title="@T["common.deactivate"]" Class="registry-danger-icon"><RbiIcon Name="RbiIconName.Trash2" /></RbiButton> }
+                            </div></td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </RbiTable>
+    }
+    </div>
+    @if (TotalPages > 1)
+    {
+        <p class="page-total" role="status">@T.Format("legal.page-summary", _peoplePage.Page, TotalPages, _peoplePage.Total)</p>
+        <RbiPagination CurrentPage="_peoplePage.Page" CurrentPageChanged="ChangePageAsync" TotalPages="TotalPages"
+                       AccessibleLabel="@T["person.title"]" PreviousLabel="@T["common.back"]" PreviousAccessibleLabel="@T["legal.previous"]"
+                       NextLabel="@T["common.actions.continue"]" NextAccessibleLabel="@T["legal.next"]"
+                       PageAccessibleLabel="@(number => T.Format("legal.page", number))" />
+    }
+    <section class="registry-family" aria-labelledby="family-heading">
+        <div class="registry-family__intro">
+            <RbiIcon Name="RbiIconName.Network" Class="registry-family__icon" />
+            <div>
+                <RbiHeading Level="2" VisualLevel="3" id="family-heading" Class="registry-family__title">@T["family.title"]</RbiHeading>
+                <RbiText Tone="RbiTextTone.Secondary" Class="registry-family__description">@T["family.description"]</RbiText>
+            </div>
+        </div>
+        <label for="family-person" class="registry-family__label">@T["family.person"]</label>
+        <div class="registry-family__select app-typeahead">
+            <input id="family-person" type="text" class="rbi-control rbi-select" style="width:100%; cursor:text;"
+                   autocomplete="off" data-app-combobox role="combobox" aria-autocomplete="list"
+                   aria-expanded="@(_familyPickerOpen ? "true" : "false")" aria-controls="family-options"
+                   aria-activedescendant="@(_familyPickerOpen && _familyActive >= 0 ? $"family-option-{_familyActive}" : null)"
+                   placeholder="@T["family.placeholder"]" value="@FamilyInputText"
+                   @onfocus="OpenFamilyPicker" @onclick="OpenFamilyPicker" @onblur="CloseFamilyPicker"
+                   @oninput="TypeFamilyAsync" @onkeydown="FamilyKeyAsync" />
+            @if (_familyPickerOpen)
+            {
+                <ul id="family-options" class="app-typeahead__list" role="listbox" aria-label="@T["family.person"]">
+                    @{ var choices = FamilyChoices; }
+                    @for (var index = 0; index < choices.Count; index++)
+                    {
+                        var person = choices[index];
+                        var position = index;
+                        <li @key="person.Id" id="@($"family-option-{position}")" role="option"
+                            aria-selected="@(person.Id == _treePerson ? "true" : "false")"
+                            class="app-typeahead__option" data-active="@(position == _familyActive ? "true" : "false")"
+                            @onmousedown:preventDefault @onclick="() => SelectFamilyAsync(person)">
+                            @person.FirstName @person.LastName — @T[person.RelatedToPersonId.HasValue ? "person.family" : person.IsIdentifiedStaff ? "person.employee" : "person.related"]
+                        </li>
+                    }
+                    @if (_familySearchError is not null) { <li class="app-typeahead__note" role="presentation">@T[_familySearchError]</li> }
+                    else if (_familySearching) { <li class="app-typeahead__note" role="presentation">@T["state.loading"]</li> }
+                    else if (choices.Count == 0) { <li class="app-typeahead__note" role="presentation">@T["state.no-match"]</li> }
+                    @if (string.IsNullOrWhiteSpace(_familySearch) ? HasMorePeople : _familyResults.Count < _familyTotal)
+                    {
+                        <li class="app-typeahead__option" role="presentation" @onmousedown:preventDefault>
+                            <RbiButton Variant="RbiButtonVariant.Ghost" Disabled="@(_peopleLoading || _familySearching)" OnClick="LoadMoreFamilyAsync">@T["person.load-more"]</RbiButton>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+        @if (_peopleError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_peopleError]" /> }
+        <div class="registry-family__panel">
+        @if (_treePerson is null) { <RbiText Tone="RbiTextTone.Secondary">@T["family.prompt"]</RbiText> }
+        else if (_treeLoading) { <div role="status">@T["state.loading"]</div> }
+        else if (_treeError)
+        {
+            <RbiAlert Tone="RbiAlertTone.Danger" Title="@T["family.unavailable"]" />
+            <RbiButton OnClick="LoadTreeAsync">@T["state.retry"]</RbiButton>
+        }
+        else if (_tree.Count == 0) { <RbiText Tone="RbiTextTone.Secondary">@T["family.empty"]</RbiText> }
+        else { <PersonTree Nodes="_tree" /> }
+        </div>
+    </section>
+}
+
+@if (_draft is { } draft)
+{
+    <RbiDialog Open Class="app-form-dialog" Title="@T[_editingId.HasValue ? "common.edit" : "common.new"]" CloseLabel="@T["common.close"]" Dismissible="@(!_busy)" OpenChanged="CloseEditor">
+        <DialogBody>
+            @if (_openingEditor) { <div role="status" aria-label="@T["state.loading"]"><RbiSkeleton /></div> }
+            @if (_basisUnavailable) { <RbiAlert Title="@T["legal.bases-unavailable"]" /> }
+            @if (_specialBasisUnavailable) { <RbiAlert Title="@T["person.special-bases-unavailable"]" /> }
+            <PhysicalPersonForm MutationBlocked="@(_periodLocked || _openingEditor)" @key="draft" Model="draft" Id="_editingId" People="_people" HasMorePeople="HasMorePeople" PeopleLoading="_peopleLoading" PeopleError="@_peopleError" LoadMorePeople="LoadMorePeopleAsync" Bases="_bases" SpecialBases="_special" Save="SaveAsync" Cancel="() => CloseEditor(false)" />
+        </DialogBody>
+    </RbiDialog>
+}
+<RbiAlertDialog Open="@(_action is not null && _delete)" OpenChanged="CloseAction" Title="@T[_delete ? "person.delete-title" : "person.verify-title"]"
+                Description="@T[_delete ? "person.delete-description" : "person.verify-description"]" CancelLabel="@T["common.cancel"]" ConfirmLabel="@T["common.delete"]"
+                ConfirmLoadingLabel="@T["common.saving"]" Confirming="_busy" OnConfirm="RunActionAsync">
+    @if (_actionError is not null) { <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_actionError]" /> }
+</RbiAlertDialog>
+<RbiDialog Open="@(_importResult is not null || _importError is not null)" OpenChanged="CloseImport" Class="app-result-dialog" Title="@T["import.result-title"]" Description="@(_importResult is { } summary ? T.Format("import.result", summary.Imported, summary.Failed) : null)" CloseLabel="@T["common.close"]" Dismissible="@(!_busy)">
+    <DialogBody>
+        @if (_importError is not null) { <div class="app-result app-result--danger" role="alert">@T[_importError]</div> }
+        else if (_importResult is { } result)
+        {
+            @if (result.Errors.Count > 0)
+            {
+                <div class="app-result app-result--danger" role="status">
+                    <p><strong>@T["import.fix-title"]</strong></p>
+                    <ol>
+                        @if (result.Details.Count > 0)
+                        {
+                            @foreach (var row in result.Details.GroupBy(issue => issue.Row).OrderBy(group => group.Key))
+                            {
+                                <li>
+                                    <strong>@T.Format("import.row-detail", row.Key, string.Empty)</strong>
+                                    <ul>
+                                        @foreach (var issue in row)
+                                        {
+                                            var (field, message) = ImportFeedback.Describe(issue, T);
+                                            <li>
+                                                @if (field is not null)
+                                                {
+                                                    <strong>@field</strong><text>: </text>
+                                                }
+                                                <span>@message</span>
+                                            </li>
+                                        }
+                                    </ul>
+                                </li>
+                            }
+                        }
+                        else
+                        {
+                            @foreach (var error in result.Errors)
+                            {
+                                <li>@error</li>
+                            }
+                        }
+                    </ol>
+                </div>
+            }
+            else { <div class="app-result app-result--success" role="status">@T["import.success"]</div> }
+        }
+    </DialogBody>
+    <DialogFooter><RbiButton OnClick="() => CloseImport(false)" Disabled="_busy">@T["common.close"]</RbiButton></DialogFooter>
+</RbiDialog>
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _token;
+    private bool _disposed;
+    public PhysicalPersons() => _token = _lifetime.Token;
+    private CancellationTokenSource? _treeRequest;
+    private IReadOnlyList<RelatedPerson> _people = [];
+    private int _peopleOptionPage, _peopleOptionTotal, _peopleOptionSize = 30;
+    private bool _peopleLoading;
+    private string? _peopleError;
+    private bool HasMorePeople => _peopleOptionPage * _peopleOptionSize < _peopleOptionTotal;
+    private IReadOnlyList<PersonTreeNode> _tree = [];
+    private IReadOnlyList<ReferenceOption> _bases = [], _special = [];
+    private PhysicalPersonDraft? _draft;
+    private long? _editingId, _treePerson;
+    private RelatedPerson? _action;
+    private IBrowserFile? _importFile;
+    private Guid _fileKey = Guid.NewGuid();
+    private ImportResult? _importResult;
+    private int _noticeCount;
+    private enum ExpiryFilter { All, Upcoming, Expired }
+    private ExpiryFilter _expiry;
+    private string? _search, _error, _notice, _actionError, _importError;
+    private string? _periodError;
+    private bool _periodLocked = true;
+    private bool _authenticated, _loading = true, _busy, _canRead, _canCreate, _canEdit, _canDelete, _treeLoading, _treeError, _delete, _importOpen, _basisUnavailable, _specialBasisUnavailable;
+    private bool _loaded, _refreshing, _openingEditor;
+    private static string Dash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+    private PeoplePage _peoplePage = new([], 0, 1, 30);
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_peoplePage.Total / (double)_peoplePage.PageSize));
+    private readonly LatestPageRequest _pageRequest = new();
+    private string? _self;
+    // Four-eyes: the person who entered a record cannot verify it (the backend remains authoritative).
+    private bool Own(string? createdBy) => !string.IsNullOrWhiteSpace(_self) && string.Equals(createdBy?.Trim(), _self.Trim(), StringComparison.OrdinalIgnoreCase);
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        if (_disposed) return;
+        _loading = !_loaded; _refreshing = true; _error = null;
+        try
+        {
+            _authenticated = (await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true;
+            if (!_authenticated) return;
+            var profile = await Profile.GetAsync(_token); _self = profile.Username;
+            _canRead = profile.Permissions.Contains("FL_VIEW"); _canCreate = profile.Permissions.Contains("FL_CREATE");
+            _canEdit = profile.Permissions.Contains("FL_EDIT"); _canDelete = profile.Permissions.Contains("FL_DELETE");
+            if (!_canRead) return;
+            _periodLocked = true;
+            var period = InitialPeriod.ReadAsync(Period, _token);
+            await Task.WhenAll(period, LoadPageAsync(_peoplePage.Page));
+            (_periodLocked, _periodError) = await period;
+            var previousSelection = FamilyChoices.FirstOrDefault(person => person.Id == _treePerson);
+            _people = [];
+            _peopleOptionPage = 0;
+            _peopleOptionTotal = 0;
+            if (_peoplePage.Page == 1 && _expiry == ExpiryFilter.All && string.IsNullOrWhiteSpace(_search))
+                ApplyPeopleOptions(_peoplePage);
+            else
+                await LoadMorePeopleAsync();
+            if (previousSelection is not null && !_people.Any(person => person.Id == previousSelection.Id))
+                await IncludeSelectedPersonAsync(previousSelection.Id);
+            _loaded = true;
+            if (_treePerson is { } selected && !_people.Any(person => person.Id == selected)) _treePerson = null;
+            await LoadTreeAsync();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (RegistryApiException exception) { _error = exception.MessageKey; }
+        finally { _loading = false; _refreshing = false; }
+    }
+    private void ApplyPeopleOptions(PeoplePage page)
+    {
+        _people = _people.Concat(page.Items).DistinctBy(person => person.Id).ToArray();
+        _peopleOptionPage = page.Page;
+        _peopleOptionTotal = page.Total;
+        _peopleOptionSize = page.PageSize;
+    }
+
+    private readonly LatestPageRequest _familySearchRequest = new();
+    private IReadOnlyList<RelatedPerson> _familyResults = [];
+    private string? _familySearch, _familySearchError;
+    private int _familyResultPage, _familyTotal;
+    private bool _familySearching, _familyPickerOpen;
+    private int _familyActive = -1;
+    private string FamilyInputText => _familyPickerOpen ? _familySearch ?? string.Empty :
+        _familySelection is { } selected && selected.Id == _treePerson ? $"{selected.FirstName} {selected.LastName}" : string.Empty;
+
+    private void OpenFamilyPicker() => _familyPickerOpen = true;
+
+    private async Task CloseFamilyPicker()
+    {
+        _familyPickerOpen = false;
+        _familyActive = -1;
+        _familySearch = null;
+        await SearchFamilyAsync();
+    }
+
+    private Task TypeFamilyAsync(ChangeEventArgs args)
+    {
+        _familyPickerOpen = true;
+        _familyActive = -1;
+        _familySearch = args.Value?.ToString();
+        return SearchFamilyAsync();
+    }
+
+    private async Task FamilyKeyAsync(KeyboardEventArgs args)
+    {
+        var choices = FamilyChoices;
+        switch (args.Key)
+        {
+            case "ArrowDown":
+                _familyPickerOpen = true;
+                if (choices.Count > 0) _familyActive = (_familyActive + 1) % choices.Count;
+                break;
+            case "ArrowUp":
+                if (choices.Count > 0) _familyActive = _familyActive <= 0 ? choices.Count - 1 : _familyActive - 1;
+                break;
+            case "Enter":
+                if (_familyPickerOpen && _familyActive >= 0 && _familyActive < choices.Count)
+                    await SelectFamilyAsync(choices[_familyActive]);
+                break;
+            case "Escape":
+                await CloseFamilyPicker();
+                break;
+        }
+    }
+
+    private async Task SelectFamilyAsync(RelatedPerson person)
+    {
+        _treePerson = person.Id;
+        _familySelection = person;
+        _familyActive = -1;
+        _familyPickerOpen = false;
+        _familySearch = null;
+        await SearchFamilyAsync();
+        await LoadTreeAsync();
+    }
+    private RelatedPerson? _familySelection;
+
+    private IReadOnlyList<RelatedPerson> FamilyChoices
+    {
+        get
+        {
+            // Both paged sources are already deduplicated. Avoid rebuilding a hash
+            // set and array on every render/keyboard event.
+            var choices = string.IsNullOrWhiteSpace(_familySearch) ? _people : _familyResults;
+            return _familySelection is { } selected && selected.Id == _treePerson &&
+                !choices.Any(person => person.Id == selected.Id)
+                ? [.. choices, selected] : choices;
+        }
+    }
+
+    private Task SearchFamilyAsync()
+    {
+        _familyResults = [];
+        _familyTotal = 0;
+        _familySearchError = null;
+        return LoadFamilyResultsAsync(1, debounce: true);
+    }
+
+    private Task LoadMoreFamilyAsync() => string.IsNullOrWhiteSpace(_familySearch)
+        ? LoadMorePeopleAsync()
+        : LoadFamilyResultsAsync(_familyResultPage + 1, debounce: false);
+
+    private async Task LoadFamilyResultsAsync(int page, bool debounce)
+    {
+        var search = _familySearch?.Trim();
+        _familySearching = !string.IsNullOrEmpty(search);
+        await _familySearchRequest.RunAsync(_token, debounce && _familySearching, async token =>
+        {
+            if (string.IsNullOrEmpty(search)) return;
+            var results = await Api.PageAsync(page, search, token);
+            token.ThrowIfCancellationRequested();
+            _familyResults = _familyResults.Concat(results.Items).DistinctBy(person => person.Id).ToArray();
+            _familyResultPage = results.Page;
+            _familyTotal = results.Total;
+            _familySearchError = null;
+        }, exception => _familySearchError = exception.MessageKey, () => _familySearching = false);
+    }
+
+    private async Task LoadMorePeopleAsync()
+    {
+        if (_peopleLoading || _disposed) return;
+        _peopleLoading = true;
+        _peopleError = null;
+        try { ApplyPeopleOptions(await Api.PageAsync(_peopleOptionPage + 1, null, _token)); }
+        catch (RegistryApiException exception) { _peopleError = exception.MessageKey; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _peopleLoading = false; }
+    }
+
+    private async Task IncludeSelectedPersonAsync(long id)
+    {
+        if (_people.Any(person => person.Id == id)) return;
+        try
+        {
+            var person = await Api.GetAsync(id, _token);
+            if (!_people.Any(item => item.Id == id)) _people = [.. _people, person];
+        }
+        catch (RegistryApiException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound) { }
+    }
+
+    private Task ToggleExpiryAsync(ExpiryFilter filter)
+    {
+        _expiry = _expiry == filter ? ExpiryFilter.All : filter;
+        return LoadPageAsync(1);
+    }
+
+    private Task SearchAsync() => LoadPageAsync(1, debounce: true);
+    private Task ChangePageAsync(int page) => LoadPageAsync(page);
+
+    private async Task LoadPageAsync(int page, bool debounce = false)
+    {
+        if (_disposed) return;
+        var search = _search;
+        var expiry = _expiry;
+        _refreshing = true;
+        await _pageRequest.RunAsync(_token, debounce, async token =>
+        {
+            var result = await Api.PageAsync(page, search, token, expiry == ExpiryFilter.Upcoming, expiry == ExpiryFilter.Expired);
+            var lastPage = Math.Max(1, (int)Math.Ceiling(result.Total / (double)result.PageSize));
+            if (page > lastPage) result = await Api.PageAsync(lastPage, search, token, expiry == ExpiryFilter.Upcoming, expiry == ExpiryFilter.Expired);
+            token.ThrowIfCancellationRequested();
+            _peoplePage = result;
+            _error = null;
+        }, exception => _error = exception.MessageKey, () => _refreshing = false);
+    }
+
+    private async Task Edit(RelatedPerson? person)
+    {
+        if (_periodLocked || _busy || _openingEditor || _refreshing || _disposed || !_authenticated || (person is null ? !_canCreate : !_canEdit)) return;
+        // Keep the launching button focusable while loading codebooks: disabling
+        // it would erase the modal's return-focus target before the modal opens.
+        _openingEditor = true;
+        if (person is null)
+        {
+            _editingId = null;
+            _bases = []; _special = []; _basisUnavailable = _specialBasisUnavailable = false;
+            _draft = new();
+            StateHasChanged();
+        }
+        try
+        {
+            if (person is not null) person = await Api.GetAsync(person.Id, _token);
+            if (person?.RelatedToPersonId is { } parentId) await IncludeSelectedPersonAsync(parentId);
+            _editingId = person?.Id;
+            var bases = LoadOptionsAsync("OSNOV_POVEZANOSTI");
+            var special = LoadOptionsAsync("OSNOV_POSEBNOG_ODNOSA");
+            await Task.WhenAll(bases, special);
+            _basisUnavailable = bases.Result.Count == 0;
+            _specialBasisUnavailable = special.Result.Count == 0;
+            _bases = IncludeSavedOption(bases.Result.Select(Runtime.LocalizeRelationshipBasis).ToArray(), person?.RelationBasis);
+            _special = IncludeSavedOption(special.Result, person?.SpecialRelationBasis);
+            if (person is not null) _draft = PhysicalPersonDraft.From(person);
+        }
+        catch (RegistryApiException exception) { _error = exception.MessageKey; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _openingEditor = false; }
+    }
+    private async Task<IReadOnlyList<ReferenceOption>> LoadOptionsAsync(string category)
+    {
+        try { return await _editorOptions.GetAsync(Api, category, _token); }
+        catch (RegistryApiException) { return []; }
+    }
+
+    private static IReadOnlyList<ReferenceOption> IncludeSavedOption(IReadOnlyList<ReferenceOption> options, string? saved) =>
+        string.IsNullOrWhiteSpace(saved) || options.Any(option => option.Kod == saved)
+            ? options
+            : [.. options, new(saved, saved, null)];
+
+    private readonly EditorOptionsCache _editorOptions = new();
+    private void CloseEditor(bool open) { if (!open && !_busy) _draft = null; }
+    private async Task SaveAsync(PersonRequest request)
+    {
+        if (!_authenticated || (_editingId.HasValue ? !_canEdit : !_canCreate)) throw new RegistryApiException(System.Net.HttpStatusCode.Forbidden);
+        if (_periodLocked) throw new RegistryApiException((System.Net.HttpStatusCode)423);
+        if (_busy) return;
+        _busy = true;
+        try { await Api.SaveAsync(_editingId, request, _token); _notice = "toast.saved"; await LoadAsync(); }
+        catch (RegistryApiException exception) when ((int?)exception.StatusCode == 423) { _periodLocked = true; await InvokeAsync(StateHasChanged); throw; }
+        finally { _busy = false; }
+        _draft = null;
+    }
+    private async Task Confirm(RelatedPerson person, bool delete)
+    {
+        if (!_authenticated || _periodLocked || (delete ? !_canDelete : !_canEdit) || _openingEditor || _refreshing || _busy) return;
+        _delete = delete;
+        if (!delete && Own(person.CreatedBy))
+        {
+            _action = null;
+            _actionError = "common.verify-own";
+            return;
+        }
+
+        _action = person;
+        _actionError = null;
+        if (!delete) await RunActionAsync();
+    }
+    private void CloseAction(bool open) { if (!open && !_busy) _action = null; }
+    private async Task RunActionAsync()
+    {
+        if (!_authenticated || (_delete ? !_canDelete : !_canEdit) || _busy || _action is null) return;
+        if (_periodLocked) { _actionError = "errors.locked"; return; }
+        _busy = true;
+        try
+        {
+            if (_delete) await Api.DeleteAsync(_action.Id, _token); else await Api.VerifyAsync(_action.Id, _token);
+            _notice = _delete ? "toast.deleted" : "toast.verified"; _action = null; await LoadAsync();
+        }
+        catch (RegistryApiException exception)
+        {
+            if ((int?)exception.StatusCode == 423) _periodLocked = true;
+            var key = exception.MessageKey;
+            _actionError = key == "errors.verification.shared.role.required" && T[key] == key
+                ? "errors.forbidden" : key;
+            if (!_delete) _action = null;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _busy = false; }
+    }
+    private async Task DownloadAsync(bool template = false)
+    {
+        if (!_authenticated || !_canRead || _busy || (template && !_canCreate)) return;
+        _busy = true;
+        try
+        {
+            var file = template ? await Api.DownloadImportTemplateAsync(_token) : await Api.ExportAsync(_token);
+            await Files.DownloadAsync(file, _token);
+        }
+        catch (RegistryApiException exception) { _error = exception.MessageKey; }
+        catch (JSDisconnectedException) { }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _busy = false; }
+    }
+    private async Task LoadTreeAsync()
+    {
+        if (!_authenticated || !_canRead || _disposed) return;
+        _treeRequest?.Cancel(); _treeRequest?.Dispose(); _treeRequest = CancellationTokenSource.CreateLinkedTokenSource(_token);
+        var token = _treeRequest.Token;
+        _tree = []; _treeError = false; _treeLoading = _treePerson.HasValue;
+        _familySelection = FamilyChoices.FirstOrDefault(person => person.Id == _treePerson);
+        if (_treePerson is not { } id) return;
+        try { var result = await Api.TreeAsync(id, token); token.ThrowIfCancellationRequested(); _tree = result; }
+        catch (RegistryApiException) { if (!token.IsCancellationRequested) _treeError = true; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { if (!token.IsCancellationRequested) _treeLoading = false; }
+    }
+    private void CloseImport(bool open) { if (!_busy) { _importOpen = open; if (!open) { _importFile = null; _importResult = null; _importError = null; _fileKey = Guid.NewGuid(); } } }
+    private async Task ChooseImport(InputFileChangeEventArgs args)
+    {
+        _importFile = null; _importResult = null; _importError = null;
+        if (!_authenticated || !_canCreate) { _importError = "errors.forbidden"; return; }
+        var file = args.File;
+        if (file.Size is <= 0 or > 10485760 || !file.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase)) { _importError = "import.invalid-file"; return; }
+        _importFile = file;
+        await ImportAsync();
+    }
+    private async Task ImportAsync()
+    {
+        if (!_authenticated || !_canCreate) { _importError = "errors.forbidden"; return; }
+        if (_periodLocked) { _importError = "errors.locked"; return; }
+        if (_busy || _importFile is null) return; _busy = true; _importError = null;
+        try
+        {
+            await using var stream = _importFile.OpenReadStream(10485760, _token);
+            _importResult = await Api.ImportAsync(stream, _importFile.Name, _token); if (_importResult.Failed == 0) { _notice = "toast.import"; _noticeCount = _importResult.Imported; } _importFile = null;
+            await LoadAsync();
+        }
+        catch (RegistryApiException exception) { _importError = exception.StatusCode == System.Net.HttpStatusCode.BadRequest ? "import.invalid-workbook" : exception.MessageKey; }
+        catch (IOException) { _importError = "import.invalid-file"; }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        finally { _busy = false; }
+    }
+    public void Dispose() { _disposed = true; _lifetime.Cancel(); _treeRequest?.Cancel(); _treeRequest?.Dispose(); _lifetime.Dispose(); }
+}

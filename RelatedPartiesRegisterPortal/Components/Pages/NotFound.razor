@@ -1,0 +1,21 @@
+@page "/not-found"
+@attribute [AllowAnonymous]
+@inject AppText L
+@inject RuntimeResources Resources
+@inject AuthenticationStateProvider AuthenticationState
+
+<PageTitle>@Title</PageTitle>
+
+<HeroBar Title="@Title" Description="@Description" />
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        // Public error routes must not call the protected language API before SSO.
+        if ((await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+            await Resources.EnsureAsync();
+    }
+
+    private string Title => L["errors.not-found.title"];
+    private string Description => L["errors.not-found.description"];
+}
