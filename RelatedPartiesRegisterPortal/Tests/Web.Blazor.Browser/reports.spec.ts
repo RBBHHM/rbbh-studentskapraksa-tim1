@@ -97,14 +97,12 @@ test("BS/EN reporting copy and API culture persist", async ({ page, request }) =
   await page.reload(); await interactive(page); await expect(page.getByRole("heading", { name: "Regulatory reporting", exact: true })).toBeVisible();
   expect((await (await request.get("/__fixtures/culture", { headers })).json()).language).toBe("en");
 });
-test("report archive states the data origin as origin only, not as bank reconciliation", async ({ page, request }, info) => {
-  await request.post("/__fixtures/lock", { headers }); await open(page);
-  const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Generiši dnevni", exact: true }).click(); await pending;
+test("report archive exposes only download under actions", async ({ page, request }) => {
+  await request.post("/__fixtures/report-existing", { headers }); await open(page);
   await expect(page.getByRole("columnheader", { name: "Izvor podataka", exact: true })).toHaveCount(0);
   await expect(page.getByRole("columnheader", { name: "Izloženost (BAM)", exact: true })).toBeVisible();
   const row = page.getByRole("row", { name: /Dnevni/ });
-  await row.getByRole("button", { name: "Detalji", exact: true }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText(/Lokalni snimak|Finansijski izvor|Nepoznato porijeklo/);
-  await expect(dialog).not.toContainText(/usaglašen(?!ost)/i);
+  await expect(row.getByRole("button", { name: "Detalji", exact: true })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Preuzmi", exact: true })).toBeVisible();
+  await expect(page.getByText("@T[_periodsMessage]", { exact: true })).toHaveCount(0);
 });

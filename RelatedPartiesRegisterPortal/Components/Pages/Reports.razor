@@ -127,7 +127,20 @@ else if (_authenticated)
                     <RbiAlert Tone="@(_periodsLoadFailed ? RbiAlertTone.Warning : RbiAlertTone.Information)"
                               Title="@T[_periodsLoadFailed ? "reports.periods-load-error" : "reports.periods-unavailable"]"
                               Announcement="RbiAlertAnnouncement.Polite">
-                        @@T[_periodsMessage]
+                        <div>@T[_periodsMessage]</div>
+                        @if (_periodsTraceId is not null)
+                        {
+                            <div>
+                                @if (T["reports.failure-reference"] == "reports.failure-reference")
+                                {
+                                    <code>@_periodsTraceId</code>
+                                }
+                                else
+                                {
+                                    @T.Format("reports.failure-reference", _periodsTraceId)
+                                }
+                            </div>
+                        }
                     </RbiAlert>
                     <div><RbiButton Disabled="@(_busy || _loadingPeriods)" OnClick="LoadPeriodsAsync" Variant="RbiButtonVariant.Secondary">@T["state.retry"]</RbiButton></div>
                 </div>
@@ -187,7 +200,6 @@ else if (_authenticated)
                         <td><div class="reports-created"><time datetime="@report.CreatedAt.ToString("O")">@report.CreatedAt.ToString("g", System.Globalization.CultureInfo.CurrentCulture)</time><span>@report.CreatedBy</span></div></td>
                         <td>
                             <div class="reports-row-actions">
-                                <RbiButton Size="RbiButtonSize.Small" Variant="RbiButtonVariant.Secondary" Disabled="_busy" OnClick="() => OpenReportDetails(report)">@T["rolecatalog.details"]</RbiButton>
                                 <RbiButton Size="RbiButtonSize.Small" Disabled="_busy" OnClick="() => DownloadSnapshotAsync(report.Id)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.download"]</RbiButton>
                             </div>
                         </td>
@@ -229,37 +241,6 @@ else
     </div>
 }
 
-@if (_reportDetails is { } selectedReport)
-{
-    <RbiDialog Open Class="app-form-dialog" Title="@T["rolecatalog.details"]" CloseLabel="@T["common.close"]" OpenChanged="CloseReportDetails">
-        <DialogBody>
-            <div class="reports-detail">
-                <div class="reports-detail-heading">
-                    <RbiBadge Tone="RbiBadgeTone.Neutral">@TypeLabel(selectedReport)</RbiBadge>
-                    <strong>@DateLabel(selectedReport)</strong>
-                </div>
-                <div class="reports-metrics">
-                    <div><span>@T["reports.clients"]</span><strong>@selectedReport.TotalClients</strong></div>
-                    <div><span>@T["reports.breached"]</span><strong>@selectedReport.ClientsWithBreachedLimit</strong></div>
-                    <div><span>@T["reports.exposure"] (BAM)</span><strong>@selectedReport.TotalExposure.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)</strong></div>
-                </div>
-                @if (selectedReport.RegistryClients is int registered && registered > selectedReport.TotalClients)
-                {
-                    <RbiAlert Tone="RbiAlertTone.Warning" Title="@T.Format("reports.partial-coverage", selectedReport.TotalClients, registered)" />
-                }
-                <dl class="reports-detail-meta">
-                    <dt>@T["reports.author"]</dt><dd>@selectedReport.CreatedBy</dd>
-                    <dt>@T["audit.fields.createdat"]</dt><dd>@selectedReport.CreatedAt.ToString("g", System.Globalization.CultureInfo.CurrentCulture)</dd>
-                    <dt>@T["reports.source"]</dt><dd data-authoritative="@(selectedReport.IsAuthoritative ? "true" : "false")">@SourceLabel(selectedReport)</dd>
-                </dl>
-            </div>
-        </DialogBody>
-        <DialogFooter>
-            <RbiButton Variant="RbiButtonVariant.Secondary" OnClick="() => CloseReportDetails(false)">@T["common.close"]</RbiButton>
-        </DialogFooter>
-    </RbiDialog>
-}
-
 @code {
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
@@ -267,9 +248,8 @@ else
     private ReportArchive _daily = new([], 0, 1, 100), _monthly = new([], 0, 1, 100);
     private int _dailyPage = 1, _monthlyPage = 1;
     private string? _identifier, _loadError, _actionError, _actionTitle, _selectedPeriod, _actionTraceId;
-    private ReportEntry? _generated, _reportDetails;
-    private void OpenReportDetails(ReportEntry report) => _reportDetails = _generated?.Id == report.Id ? _generated : report;
-    private void CloseReportDetails(bool open) { if (!open) _reportDetails = null; }
+    private ReportEntry? _generated;
+    private string? _periodsTraceId;
     private string? _activeGeneration;
     private bool _downloadFailed, _loadingPeriods, _periodsLoadFailed;
     private bool _disposed, _authenticated, _canRead, _canGenerate, _busy, _refreshing = true;
@@ -290,14 +270,6 @@ else
     private static string DateLabel(ReportEntry report) =>
         report.ReportDate.ToString("dd.MM.yyyy.", System.Globalization.CultureInfo.InvariantCulture);
     private IEnumerable<ReportEntry> Records => _daily.Items.Concat(_monthly.Items).OrderByDescending(item => item.CreatedAt);
-    // The origin flag says where the numbers came from; it is not a statement that the report was reconciled with the bank.
-    private string SourceLabel(ReportEntry report) => report.DataSource switch
-    {
-        "finance.monthly.fba" => T["reports.source.fba"],
-        "finance.monthlyhistory" or "finance.monthly.parties" or "finance.daily.analitika" or "finance.daily.analitika.metrics" or "finance.daily.analstanja" => T["reports.source.finance"],
-        "local.clientlimits" => T["reports.source.local"],
-        _ => T["reports.source.unknown"]
-    };
     protected override Task OnInitializedAsync() => LoadAsync();
     private async Task LoadAsync()
     {
@@ -357,6 +329,7 @@ else
         if (_loadingPeriods) return;
         _loadingPeriods = true;
         _periodsLoadFailed = false;
+        _periodsTraceId = null;
         _periods = [];
         _selectedPeriod = null;
         _periodsMessage = "reports.periods-empty";
@@ -381,6 +354,7 @@ else
         }
         catch (RegistryApiException error)
         {
+            _periodsTraceId = error.TraceId is { Length: > 0 and <= 128 } ? error.TraceId : null;
             if (error.StatusCode == HttpStatusCode.Forbidden)
                 _periodsMessage = "errors.forbidden";
             else
