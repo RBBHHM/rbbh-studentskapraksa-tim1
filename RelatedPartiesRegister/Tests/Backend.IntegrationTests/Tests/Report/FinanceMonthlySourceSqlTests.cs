@@ -247,6 +247,27 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
     }
 
     [SqlServerFact]
+    public async Task MonthlyAccessPathOnlyRecognizesUsableLeadingCustomerIndexes()
+    {
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE #BalancePath (Datum varchar(10), Maticni_broj varchar(50), Saldo int);
+            CREATE INDEX IX_Date ON #BalancePath(Datum, Maticni_broj);
+            CREATE INDEX IX_Filtered ON #BalancePath(Maticni_broj) WHERE Saldo > 0;
+            """;
+        await command.ExecuteNonQueryAsync();
+        Assert.False(await SqlFinanceMonthlySource.HasLeadingClientIndexAsync(connection, "#BalancePath", "Maticni_broj", default));
+        command.CommandText = "CREATE INDEX IX_Client ON #BalancePath(Maticni_broj) INCLUDE (Saldo);";
+        await command.ExecuteNonQueryAsync();
+        Assert.True(await SqlFinanceMonthlySource.HasLeadingClientIndexAsync(connection, "#BalancePath", "Maticni_broj", default));
+        command.CommandText = "ALTER INDEX IX_Client ON #BalancePath DISABLE;";
+        await command.ExecuteNonQueryAsync();
+        Assert.False(await SqlFinanceMonthlySource.HasLeadingClientIndexAsync(connection, "#BalancePath", "Maticni_broj", default));
+    }
+
+    [SqlServerFact]
     public async Task InternalMonthlySingleScanPreservesPeriodCodesAndPaddedClientKeys()
     {
         await using var connection = new SqlConnection(_options.ConnectionString);

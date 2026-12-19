@@ -79,7 +79,43 @@ body { background: var(--surface-default); color: var(--text-primary); }
   gap: .75rem;
   margin-block-end: 1.25rem;
 }
-.reports-generation .reports-loading { display: flex; align-items: center; color: var(--text-secondary); }
+.reports-loading { display: flex; align-items: center; gap: .625rem; color: var(--text-secondary); margin-block: .75rem; }
+.reports-generation-status {
+  display: grid;
+  gap: .75rem;
+  padding: .875rem 1rem;
+  margin-block: .75rem 1.25rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radii-sm, .25rem);
+  background: var(--surface-faint, var(--surface-subtle));
+}
+.reports-generation-status__header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.reports-generation-status__copy { display: grid; gap: .25rem; min-width: 0; }
+.reports-generation-status__copy > span { color: var(--text-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.reports-generation-status__period { margin-inline-start: .5rem; font-weight: var(--font-weight-medium); }
+.reports-generation-status .reports-spinner { inline-size: 1.25rem; block-size: 1.25rem; }
+.reports-progress-track:indeterminate {
+  appearance: none;
+  border: 0;
+  height: .375rem;
+  background: var(--surface-muted);
+  color: var(--surface-brand);
+}
+.reports-progress-track:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(90deg, var(--surface-muted) 0 35%, var(--surface-brand) 35% 65%, var(--surface-muted) 65% 100%);
+  background-size: 220% 100%;
+  animation: reports-progress-slide 1.5s ease-in-out infinite alternate;
+}
+.reports-progress-track:indeterminate::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--surface-muted) 0 35%, var(--surface-brand) 35% 65%, var(--surface-muted) 65% 100%);
+  background-size: 220% 100%;
+  animation: reports-progress-slide 1.5s ease-in-out infinite alternate;
+}
+@keyframes reports-progress-slide { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .reports-progress-track:indeterminate::-webkit-progress-bar { animation: none; }
+  .reports-progress-track:indeterminate::-moz-progress-bar { animation: none; }
+}
 .reports-spinner {
   display: inline-block;
   flex: 0 0 auto;

@@ -472,6 +472,18 @@ public partial class ReportService : IReportService
                 await SqlFinanceMonthlySource.EnsureMonthlyTableAsync(connection, table, Cancellation);
             phase = "ReadDailySnapshot";
             var dailySnapshot = analytical ? await ReadDailySnapshotAsync(connection, date) : (DateTime?)null;
+            var preferSingleScan = false;
+            if (!daily && !analytical)
+            {
+                phase = "InspectMonthlyAccessPath";
+                // For a small set, an index starting with the native customer key
+                // allows the optimizer to seek. Otherwise avoid repeated heap scans.
+                preferSingleScan = keys.Length > 32 ||
+                    !await SqlFinanceMonthlySource.HasLeadingClientIndexAsync(connection, table!, "Maticni_broj", Cancellation);
+                _logger.LogInformation("Internal monthly finance access path. ReportDate {ReportDate}, Strategy {Strategy}, Clients {Clients}, TraceId {TraceId}",
+                    date, preferSingleScan ? "SingleScan" : "IndexedLookup", keys.Length,
+                    System.Diagnostics.Activity.Current?.TraceId.ToString());
+            }
             // Send identifiers once. A join per 500 clients would rescan the same balance repeatedly.
             {
                 await using var command = connection.CreateCommand();
@@ -511,7 +523,7 @@ public partial class ReportService : IReportService
                     ),
                     """ : SqlFinanceMonthlySource.MatchBalancesSql(table!, "[Maticni_broj]", true,
                         "a.Partija, a.Finrep_BS, a.FBA_BS, a.saldo",
-                        $"{core?.DatePredicate} AND a.Finrep_BS IN ({allCodes})", preferSingleScan: !daily) + "\nWITH";
+                        $"{core?.DatePredicate} AND a.Finrep_BS IN ({allCodes})", preferSingleScan: preferSingleScan) + "\nWITH";
                 command.CommandText = $"""
                     {prepare}
                     {source},

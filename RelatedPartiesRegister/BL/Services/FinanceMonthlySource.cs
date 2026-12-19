@@ -319,7 +319,40 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             throw new BusinessRuleException(409, "finance.period_not_configured");
     }
 
-    // One key per validated person. Both balance heaps lack a client index.
+    // An archive can be a heap today and indexed tomorrow. Metadata is optional:
+    // if a SELECT-only login cannot see indexes, use the bounded one-scan plan.
+    internal static async Task<bool> HasLeadingClientIndexAsync(SqlConnection connection, string table,
+        string key, CancellationToken ct)
+    {
+        var parts = table.Split('.');
+        var temporary = table.StartsWith('#');
+        var catalog = temporary ? "tempdb." : parts.Length == 3 ? Identifier(parts[0].Trim('[', ']')) + "." : "";
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 5;
+        command.CommandText = $"""
+            SELECT CONVERT(bit, CASE WHEN EXISTS (
+                SELECT 1 FROM {catalog}sys.indexes AS i
+                JOIN {catalog}sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+                JOIN {catalog}sys.columns AS c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+                WHERE i.object_id = OBJECT_ID(@objectName)
+                  AND i.type IN (1, 2) AND i.is_disabled = 0 AND i.is_hypothetical = 0
+                  AND i.has_filter = 0 AND ic.key_ordinal = 1 AND c.name = @key
+            ) THEN 1 ELSE 0 END);
+            """;
+        command.Parameters.Add("@objectName", SqlDbType.NVarChar, 776).Value = temporary ? "tempdb.." + table : table;
+        command.Parameters.Add("@key", SqlDbType.NVarChar, 128).Value = key;
+        try
+        {
+            return await command.ExecuteScalarAsync(ct) is true;
+        }
+        catch (SqlException error) when (!ct.IsCancellationRequested && (error.Number is 229 or 297 or -2))
+        {
+            // Lack of metadata permission or a slow catalog must not block the report.
+            return false;
+        }
+    }
+
+    // One key per validated person. Monthly archive heaps may lack a client index.
     // Build the hash table on the small input, then retain only matching balances.
     // SQL equality ignores trailing blanks. LTRIM keeps leading zeroes intact.
     internal static string MatchBalancesSql(string table, string key, bool typed, string columns, string? period,

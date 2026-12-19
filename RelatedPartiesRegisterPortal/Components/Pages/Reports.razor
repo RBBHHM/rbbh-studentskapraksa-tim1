@@ -147,14 +147,16 @@ else if (_authenticated)
             }
         </section>
     }
-    @if (_busy || _loadingPeriods)
+    @if (_activeGeneration is not null)
+    {
+        <ReportGenerationStatus LoadingLabel="@T["state.loading"]" ReportLabel="@GenerationTypeLabel()"
+                                PeriodLabel="@(_activePeriod?.ToString("Y", System.Globalization.CultureInfo.CurrentCulture))" />
+    }
+    else if (_busy || _loadingPeriods)
     {
         <div class="reports-loading" role="status">
-            @if (_activeGeneration is null)
-            {
-                <span class="reports-spinner" aria-hidden="true"></span>
-            }
-            <span class="app-visually-hidden">@T["state.loading"]</span>
+            <span class="reports-spinner" aria-hidden="true"></span>
+            <span>@T["state.loading"]</span>
         </div>
     }
 
@@ -251,6 +253,7 @@ else
     private ReportEntry? _generated;
     private string? _periodsTraceId;
     private string? _activeGeneration;
+    private DateOnly? _activePeriod;
     private bool _downloadFailed, _loadingPeriods, _periodsLoadFailed;
     private bool _disposed, _authenticated, _canRead, _canGenerate, _busy, _refreshing = true;
     private int DailyPages => Math.Max(1, (int)Math.Ceiling(_daily.Total / (double)Math.Max(1, _daily.PageSize)));
@@ -259,6 +262,12 @@ else
     private string _periodsMessage = "reports.periods-empty";
 
     private bool ValidIdentifier => ReportsApi.ValidIdentifier(_identifier);
+    private string GenerationTypeLabel() => _activeGeneration switch
+    {
+        "reports.generate-monthly" => T["reports.monthly"],
+        "reports.generate-fba" => T["reports.fba-type"],
+        _ => T["reports.daily"]
+    };
     private string TypeLabel(ReportEntry report) => report switch
     {
         { DataSource: "finance.monthly.fba" } => T["reports.fba-type"],
@@ -406,6 +415,7 @@ else
         _generated = null;
         _downloadFailed = false;
         _activeGeneration = fba ? "reports.generate-fba" : monthly ? "reports.generate-monthly" : "reports.generate-daily";
+        _activePeriod = monthly ? period.Date : null;
         _actionError = _actionTitle = _actionTraceId = null;
         try
         {
@@ -441,6 +451,7 @@ else
         finally
         {
             _activeGeneration = null;
+            _activePeriod = null;
             _busy = false;
         }
     }
