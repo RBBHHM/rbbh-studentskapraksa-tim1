@@ -100,8 +100,11 @@ test("BS/EN reporting copy and API culture persist", async ({ page, request }) =
 test("report archive states the data origin as origin only, not as bank reconciliation", async ({ page, request }, info) => {
   await request.post("/__fixtures/lock", { headers }); await open(page);
   const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Generiši dnevni", exact: true }).click(); await pending;
-  await expect(page.getByRole("columnheader", { name: "Izvor podataka", exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Izvor podataka", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Izloženost (BAM)", exact: true })).toBeVisible();
   const row = page.getByRole("row", { name: /Dnevni/ });
-  await expect(row).toContainText(/Lokalni snimak|Finansijski izvor|Nepoznato porijeklo/);
-  await expect(row).not.toContainText(/usaglašen(?!ost)/i);
+  await row.getByRole("button", { name: "Detalji", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(/Lokalni snimak|Finansijski izvor|Nepoznato porijeklo/);
+  await expect(dialog).not.toContainText(/usaglašen(?!ost)/i);
 });

@@ -99,6 +99,20 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
     }
 
     [SqlServerFact]
+    public async Task RecentArchiveSelectWorksWithoutSysTablesEntry()
+    {
+        _options.MonthlyTables.Clear();
+        _options.ArchiveSchema = "dbo";
+        _options.ArchiveTablePrefix = "FinanceSnapshot_";
+        var today = DateTime.UtcNow.Date;
+        var monthEnd = new DateTime(today.Year, today.Month, 1).AddDays(-1);
+        var suffix = monthEnd.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
+        await _db.Database.ExecuteSqlRawAsync($"CREATE VIEW dbo.FinanceSnapshot_{suffix} AS SELECT Party, Balance, OffBalance FROM dbo.FinanceFixture;");
+        Assert.Equal(new[] { monthEnd.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture) }, await Source().ListPeriods(default));
+        Assert.Equal(new FinanceExposure("001", 125.25m, 74.75m), Assert.Single(await Source().Read(monthEnd.Year, monthEnd.Month, ["001"], default)));
+    }
+
+    [SqlServerFact]
     public async Task RawFinrepRowsUseApprovedGrossComponentsWithoutDoubleCountingOrNetting()
     {
         await _db.Database.ExecuteSqlRawAsync("""

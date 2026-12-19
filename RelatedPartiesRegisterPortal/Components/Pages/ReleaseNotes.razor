@@ -35,7 +35,7 @@ else
                     <article @key="release.Id" class="release-card">
                         <div class="release-card__content">
                             <div class="release-card__heading">
-                                <h2>@(_environment.ToUpperInvariant()) @DisplayVersion(release.Version, release.Head)</h2>
+                                <h2>@T[_environment == "uat" ? "release.uat" : "release.prod"] @DisplayVersion(release.Version, release.Head)</h2>
                                 <RbiBadge Tone="RbiBadgeTone.Neutral">@T["release.commits"] (@release.CommitCount)</RbiBadge>
                                 @if (release.ModifiedAt is null)
                                 {
@@ -71,7 +71,7 @@ else
         <DialogBody>
             <div class="release-detail">
                 <div class="release-detail__meta">
-                    <RbiBadge Tone="RbiBadgeTone.Neutral">@_environment.ToUpperInvariant()</RbiBadge>
+                    <RbiBadge Tone="RbiBadgeTone.Neutral">@T[_environment == "uat" ? "release.uat" : "release.prod"]</RbiBadge>
                     @if (_selectedDate is { } date)
                     {
                         <time datetime="@date.ToString("O")">@date.ToLocalTime().ToString("g")</time>

@@ -62,8 +62,12 @@ public sealed class FinanceMonthlyOptions
         if (string.IsNullOrWhiteSpace(column)) return null;
         var table = daily ? "[FinRep_db].[Core].[Bilans_Stanja_Dnevni]" : MonthlyCore;
         var field = SqlFinanceMonthlySource.Identifier(column);
-        var dates = await CoreDatesAsync(connection, table, field, ct);
-        if (dates.TryGetValue(date, out var raw)) return new(table, $"AND {field} = @coreDate", raw);
+        try
+        {
+            var dates = await CoreDatesAsync(connection, table, field, ct);
+            if (dates.TryGetValue(date, out var raw)) return new(table, $"AND {field} = @coreDate", raw);
+        }
+        catch (SqlException error) when (error.Number == 208) { } // Core may be between publications; try the exact historical snapshot.
         if (!daily) return null;
         return await ResolveDailyHistoryAsync(connection, "FinRep_db", date, ct);
     }
@@ -74,29 +78,27 @@ public sealed class FinanceMonthlyOptions
     {
         var db = SqlFinanceMonthlySource.Identifier(database);
         var suffix = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT t.name
-            FROM {db}.sys.tables t
-            JOIN {db}.sys.schemas s ON s.schema_id = t.schema_id
-            WHERE s.name = N'DailyHistory' AND t.name IN (@standard, @compact);
-            """;
-        command.Parameters.Add("@standard", SqlDbType.NVarChar, 128).Value = "Bilans_Stanja_Dnevni_" + suffix;
-        command.Parameters.Add("@compact", SqlDbType.NVarChar, 128).Value = "Bilans_Stanja_Dnevni" + suffix;
-        string name;
-        await using (var reader = await command.ExecuteReaderAsync(ct))
+        // Try the two approved exact names directly. Object Explorer/catalog visibility is not a prerequisite for SELECT.
+        var field = SqlFinanceMonthlySource.Identifier(DailyCoreDateColumn);
+        var available = new List<(string Table, Dictionary<DateOnly, string> Dates)>();
+        foreach (var name in new[] { "Bilans_Stanja_Dnevni_" + suffix, "Bilans_Stanja_Dnevni" + suffix })
         {
-            if (!await reader.ReadAsync(ct)) throw new BusinessRuleException(503, "finance.daily_snapshot");
-            name = reader.GetString(0);
-            if (await reader.ReadAsync(ct)) throw new BusinessRuleException(409, "finance.registry_reconciliation");
+            var table = $"{db}.[DailyHistory].{SqlFinanceMonthlySource.Identifier(name)}";
+            try
+            {
+                available.Add((table, await CoreDatesAsync(connection, table, field, ct)));
+            }
+            catch (SqlException error) when (error.Number == 208) { } // Exact object absent.
         }
 
-        var table = $"{db}.[DailyHistory].{SqlFinanceMonthlySource.Identifier(name)}";
-        var field = SqlFinanceMonthlySource.Identifier(DailyCoreDateColumn);
-        var dates = await CoreDatesAsync(connection, table, field, ct);
-        if (!dates.TryGetValue(date, out var raw))
+        if (available.Count == 0)
             throw new BusinessRuleException(503, "finance.daily_snapshot");
-        return new(table, $"AND {field} = @coreDate", raw);
+        if (available.Count != 1)
+            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+        var snapshot = available[0];
+        if (!snapshot.Dates.TryGetValue(date, out var raw))
+            throw new BusinessRuleException(503, "finance.daily_snapshot");
+        return new(snapshot.Table, $"AND {field} = @coreDate", raw);
     }
 
     public string ConnectionString { get; set; } = "";
@@ -198,10 +200,14 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 {
                     phase = "ReadCorePeriods";
                     var field = Identifier(Settings.MonthlyCoreDateColumn);
-                    var dates = await Settings.CoreDatesAsync(connection, FinanceMonthlyOptions.MonthlyCore, field, ct);
-                    foreach (var day in dates.Keys)
-                        if (day.Year >= 2000 && day < today && day.Day == DateTime.DaysInMonth(day.Year, day.Month))
-                            periods.Add(day.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+                    try
+                    {
+                        var dates = await Settings.CoreDatesAsync(connection, FinanceMonthlyOptions.MonthlyCore, field, ct);
+                        foreach (var day in dates.Keys)
+                            if (day.Year >= 2000 && day < today && day.Day == DateTime.DaysInMonth(day.Year, day.Month))
+                                periods.Add(day.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+                    }
+                    catch (SqlException error) when (error.Number == 208 && Settings.DiscoverArchive) { }
                 }
                 if (!Settings.DiscoverArchive)
                     return periods.OrderByDescending(period => period, StringComparer.Ordinal).ToArray();
@@ -235,6 +241,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 }
 
                 phase = "CheckArchiveSelectPermission";
+                var hasReadableArchive = false;
                 foreach (var batch in candidates.Chunk(500))
                 {
                     await using var permission = connection.CreateCommand();
@@ -254,8 +261,27 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                         """;
                     await using var readable = await permission.ExecuteReaderAsync(ct);
                     while (await readable.ReadAsync(ct))
+                    {
+                        hasReadableArchive = true;
                         periods.Add(batch[readable.GetInt32(0)].Period);
+                    }
                 }
+                // Metadata is an optimization only. When it returns no archive objects,
+                // probe a bounded set of exact completed month-end names by direct SELECT.
+                if (!hasReadableArchive)
+                {
+                    phase = "ProbeRecentArchivePeriods";
+                    var currentMonth = new DateOnly(today.Year, today.Month, 1);
+                    for (var offset = 1; offset <= 12; offset++)
+                    {
+                        var month = currentMonth.AddMonths(-offset);
+                        var monthEnd = new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));
+                        var table = Identifier(Settings.ResolveMonthlyTable(monthEnd));
+                        if (await CanSelectTableAsync(connection, table, ct))
+                            periods.Add(month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+                    }
+                }
+
             }
             catch (Exception error) when (error is SqlException or InvalidOperationException or ArgumentException)
             {
@@ -270,14 +296,23 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         return periods.OrderByDescending(period => period, StringComparer.Ordinal).ToArray();
     }
 
-    internal static async Task EnsureMonthlyTableAsync(SqlConnection connection, string table, CancellationToken ct)
+    // Compile an actual SELECT against the configured exact identifier, not OBJECT_ID.
+    // A missing object is different from a permission, connectivity or schema failure.
+    internal static async Task<bool> CanSelectTableAsync(SqlConnection connection, string table, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
-        command.CommandTimeout = 10;
-        command.CommandText = "SELECT OBJECT_ID(@table, 'U'), OBJECT_ID(@table, 'V');";
-        command.Parameters.Add("@table", SqlDbType.NVarChar, 776).Value = table;
-        await using var result = await command.ExecuteReaderAsync(ct);
-        if (!await result.ReadAsync(ct) || (result.IsDBNull(0) && result.IsDBNull(1)))
+        command.CommandText = $"SELECT TOP (0) 1 FROM {table};";
+        try
+        {
+            await command.ExecuteScalarAsync(ct);
+            return true;
+        }
+        catch (SqlException error) when (error.Number == 208) { return false; }
+    }
+
+    internal static async Task EnsureMonthlyTableAsync(SqlConnection connection, string table, CancellationToken ct)
+    {
+        if (!await CanSelectTableAsync(connection, table, ct))
             throw new BusinessRuleException(409, "finance.period_not_configured");
     }
 

@@ -85,19 +85,21 @@ else if (_authenticated)
                     }
                     @T["reports.generate-daily"]
                 </RbiButton>
-                @if (_selectedPeriod is not null)
-                {
-                    <div class="registry-field reports-period-field">
-                        <label for="report-period">@T["reports.period"]</label>
-                        <RbiSelect TValue="string" Id="report-period" @bind-Value="_selectedPeriod" Disabled="@_busy">
-                            @foreach (var period in _periods)
-                            {
-                                <option value="@period.Value">@period.Date.ToString("Y", System.Globalization.CultureInfo.CurrentCulture)</option>
-                            }
-                        </RbiSelect>
-                    </div>
-                    <RbiButton Disabled="_busy" OnClick="() => GenerateAsync(true)">
-                        @if (_activeGeneration == "reports.generate-monthly")
+                <div class="registry-field reports-period-field">
+                    <label for="report-period">@T["reports.period"]</label>
+                    <RbiSelect TValue="string" Id="report-period" @bind-Value="_selectedPeriod" Disabled="@(_busy || _selectedPeriod is null)">
+                        @if (_selectedPeriod is null)
+                        {
+                            <option value="">@T["common.select"]</option>
+                        }
+                        @foreach (var period in _periods)
+                        {
+                            <option value="@period.Value">@period.Date.ToString("Y", System.Globalization.CultureInfo.CurrentCulture)</option>
+                        }
+                    </RbiSelect>
+                </div>
+                <RbiButton Disabled="@(_busy || _selectedPeriod is null)" OnClick="() => GenerateAsync(true)">
+                    @if (_activeGeneration == "reports.generate-monthly")
                     {
                         <span class="reports-spinner" aria-hidden="true"></span>
                     }
@@ -106,9 +108,9 @@ else if (_authenticated)
                         <RbiIcon Name="RbiIconName.FileText" />
                     }
                     @T["reports.generate-monthly"]
-                    </RbiButton>
-                    <RbiButton Disabled="_busy" OnClick="() => GenerateAsync(true, true)" Variant="RbiButtonVariant.Secondary">
-                        @if (_activeGeneration == "reports.generate-fba")
+                </RbiButton>
+                <RbiButton Disabled="@(_busy || _selectedPeriod is null)" OnClick="() => GenerateAsync(true, true)" Variant="RbiButtonVariant.Secondary">
+                    @if (_activeGeneration == "reports.generate-fba")
                     {
                         <span class="reports-spinner" aria-hidden="true"></span>
                     }
@@ -117,8 +119,7 @@ else if (_authenticated)
                         <RbiIcon Name="RbiIconName.FileText" />
                     }
                     @T["reports.generate-fba"]
-                    </RbiButton>
-                }
+                </RbiButton>
             </div>
             @if (!_loadingPeriods && _selectedPeriod is null)
             {
@@ -126,10 +127,7 @@ else if (_authenticated)
                     <RbiAlert Tone="@(_periodsLoadFailed ? RbiAlertTone.Warning : RbiAlertTone.Information)"
                               Title="@T[_periodsLoadFailed ? "reports.periods-load-error" : "reports.periods-unavailable"]"
                               Announcement="RbiAlertAnnouncement.Polite">
-                        @if (!_periodsLoadFailed)
-                        {
-                            @T[_periodsMessage]
-                        }
+                        @@T[_periodsMessage]
                     </RbiAlert>
                     <div><RbiButton Disabled="@(_busy || _loadingPeriods)" OnClick="LoadPeriodsAsync" Variant="RbiButtonVariant.Secondary">@T["state.retry"]</RbiButton></div>
                 </div>
@@ -160,11 +158,42 @@ else if (_authenticated)
     else
     {
         <div class="registry-surface"><RbiTable AccessibleLabel="@T["reports.title"]" Class="registry-table registry-reports-table">
-            <thead><tr><th scope="col">@T["reports.type"]</th><th scope="col">@T["reports.date"]</th><th scope="col">@T["reports.clients"]</th><th scope="col">@T["reports.breached"]</th><th scope="col">@T["reports.exposure"]</th><th scope="col">@T["reports.author"]</th><th scope="col">@T["reports.source"]</th><th scope="col">@T["reports.file"]</th></tr></thead>
-            <tbody>@foreach (var report in Records)
-            {
-                <tr @key="report.Id"><td>@TypeLabel(report)</td><td>@DateLabel(report)</td><td>@report.TotalClients</td><td>@report.ClientsWithBreachedLimit</td><td>@report.TotalExposure.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)</td><td>@report.CreatedBy</td><td data-authoritative="@(report.IsAuthoritative ? "true" : "false")">@SourceLabel(report)</td><td class="registry-center"><RbiButton Size="RbiButtonSize.Small" Disabled="_busy" OnClick="() => DownloadSnapshotAsync(report.Id)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.download"]</RbiButton></td></tr>
-            }</tbody>
+            <thead>
+                <tr>
+                    <th scope="col">@T["reports.type"]</th>
+                    <th scope="col">@T["reports.date"]</th>
+                    <th scope="col" class="reports-number">@T["reports.clients"]</th>
+                    <th scope="col" class="reports-number">@T["reports.breached"]</th>
+                    <th scope="col" class="reports-number">@T["reports.exposure"] (BAM)</th>
+                    <th scope="col">@T["audit.fields.createdat"]</th>
+                    <th scope="col">@T["common.actions"]</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var report in Records)
+                {
+                    <tr @key="report.Id">
+                        <td><RbiBadge Tone="RbiBadgeTone.Neutral">@TypeLabel(report)</RbiBadge></td>
+                        <td>@DateLabel(report)</td>
+                        <td class="reports-number">@report.TotalClients</td>
+                        <td class="reports-number">
+                            @if (report.ClientsWithBreachedLimit > 0)
+                            {
+                                <RbiBadge Tone="RbiBadgeTone.Warning">@report.ClientsWithBreachedLimit</RbiBadge>
+                            }
+                            else { <span>@report.ClientsWithBreachedLimit</span> }
+                        </td>
+                        <td class="reports-number reports-exposure">@report.TotalExposure.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)</td>
+                        <td><div class="reports-created"><time datetime="@report.CreatedAt.ToString("O")">@report.CreatedAt.ToString("g", System.Globalization.CultureInfo.CurrentCulture)</time><span>@report.CreatedBy</span></div></td>
+                        <td>
+                            <div class="reports-row-actions">
+                                <RbiButton Size="RbiButtonSize.Small" Variant="RbiButtonVariant.Secondary" Disabled="_busy" OnClick="() => OpenReportDetails(report)">@T["rolecatalog.details"]</RbiButton>
+                                <RbiButton Size="RbiButtonSize.Small" Disabled="_busy" OnClick="() => DownloadSnapshotAsync(report.Id)" Variant="RbiButtonVariant.Secondary"><RbiIcon Name="RbiIconName.Download" />@T["reports.download"]</RbiButton>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
         </RbiTable></div>
         @if (DailyPages > 1)
         {
@@ -200,6 +229,37 @@ else
     </div>
 }
 
+@if (_reportDetails is { } selectedReport)
+{
+    <RbiDialog Open Class="app-form-dialog" Title="@T["rolecatalog.details"]" CloseLabel="@T["common.close"]" OpenChanged="CloseReportDetails">
+        <DialogBody>
+            <div class="reports-detail">
+                <div class="reports-detail-heading">
+                    <RbiBadge Tone="RbiBadgeTone.Neutral">@TypeLabel(selectedReport)</RbiBadge>
+                    <strong>@DateLabel(selectedReport)</strong>
+                </div>
+                <div class="reports-metrics">
+                    <div><span>@T["reports.clients"]</span><strong>@selectedReport.TotalClients</strong></div>
+                    <div><span>@T["reports.breached"]</span><strong>@selectedReport.ClientsWithBreachedLimit</strong></div>
+                    <div><span>@T["reports.exposure"] (BAM)</span><strong>@selectedReport.TotalExposure.ToString("N2", System.Globalization.CultureInfo.CurrentCulture)</strong></div>
+                </div>
+                @if (selectedReport.RegistryClients is int registered && registered > selectedReport.TotalClients)
+                {
+                    <RbiAlert Tone="RbiAlertTone.Warning" Title="@T.Format("reports.partial-coverage", selectedReport.TotalClients, registered)" />
+                }
+                <dl class="reports-detail-meta">
+                    <dt>@T["reports.author"]</dt><dd>@selectedReport.CreatedBy</dd>
+                    <dt>@T["audit.fields.createdat"]</dt><dd>@selectedReport.CreatedAt.ToString("g", System.Globalization.CultureInfo.CurrentCulture)</dd>
+                    <dt>@T["reports.source"]</dt><dd data-authoritative="@(selectedReport.IsAuthoritative ? "true" : "false")">@SourceLabel(selectedReport)</dd>
+                </dl>
+            </div>
+        </DialogBody>
+        <DialogFooter>
+            <RbiButton Variant="RbiButtonVariant.Secondary" OnClick="() => CloseReportDetails(false)">@T["common.close"]</RbiButton>
+        </DialogFooter>
+    </RbiDialog>
+}
+
 @code {
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
@@ -207,7 +267,9 @@ else
     private ReportArchive _daily = new([], 0, 1, 100), _monthly = new([], 0, 1, 100);
     private int _dailyPage = 1, _monthlyPage = 1;
     private string? _identifier, _loadError, _actionError, _actionTitle, _selectedPeriod, _actionTraceId;
-    private ReportEntry? _generated;
+    private ReportEntry? _generated, _reportDetails;
+    private void OpenReportDetails(ReportEntry report) => _reportDetails = _generated?.Id == report.Id ? _generated : report;
+    private void CloseReportDetails(bool open) { if (!open) _reportDetails = null; }
     private string? _activeGeneration;
     private bool _downloadFailed, _loadingPeriods, _periodsLoadFailed;
     private bool _disposed, _authenticated, _canRead, _canGenerate, _busy, _refreshing = true;
@@ -322,7 +384,16 @@ else
             if (error.StatusCode == HttpStatusCode.Forbidden)
                 _periodsMessage = "errors.forbidden";
             else
+            {
                 _periodsLoadFailed = true;
+                _periodsMessage = error.Code switch
+                {
+                    "finance.source_not_configured" => "reports.source-disabled",
+                    "finance.source_unavailable" => "reports.finance-unreachable",
+                    "finance.query_timeout" => "reports.finance-timeout",
+                    _ => error.MessageKey
+                };
+            }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         finally
