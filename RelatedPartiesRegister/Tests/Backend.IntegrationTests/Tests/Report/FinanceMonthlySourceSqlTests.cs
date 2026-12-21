@@ -136,6 +136,14 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
 
         Assert.Equal(new FinanceExposure("001", 107, 23), rows[0]);
         Assert.Equal(new FinanceExposure("003", 0, 0), rows[1]);
+        var fba = await Source().ReadForFba(2026, 9, ["001", "999"], default);
+        Assert.Equal(new FinanceExposure("001", 107, 23), fba[0]);
+        Assert.Equal(new FinanceExposure("999", 0, 0), fba[1]);
+        var largeKeys = new[] { "001" }.Concat(Enumerable.Range(1000, 32).Select(i => i.ToString())).ToArray();
+        var large = await Source().ReadForFba(2026, 9, largeKeys, default);
+        Assert.Equal(fba[0], large[0]);
+        Assert.Equal(33, large.Count);
+        Assert.All(large.Skip(1), item => Assert.Equal(0m, item.TotalExposure));
         var amount = await Assert.ThrowsAsync<BusinessRuleException>(() => Source().Read(2026, 9, ["002"], default));
         Assert.Equal(503, amount.Status);
         Assert.Equal("finance.missing_amount", amount.Code);
@@ -147,6 +155,9 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
             Assert.Equal(503, classification.Status);
             Assert.Equal("finance.missing_classification", classification.Code);
         }
+        await _db.Database.ExecuteSqlRawAsync("CREATE INDEX IX_FinrepFixture_Client ON FinrepFixture(Maticni_broj)");
+        var indexed = await Source().ReadForFba(2026, 9, ["001", "999"], default);
+        Assert.Equal(fba.ToArray(), indexed.ToArray());
     }
 
     [SqlServerFact]
@@ -265,6 +276,56 @@ public sealed class FinanceMonthlySourceSqlTests : IAsyncLifetime
         command.CommandText = "ALTER INDEX IX_Client ON #BalancePath DISABLE;";
         await command.ExecuteNonQueryAsync();
         Assert.False(await SqlFinanceMonthlySource.HasLeadingClientIndexAsync(connection, "#BalancePath", "Maticni_broj", default));
+    }
+
+    [SqlServerFact]
+    public async Task DirectInFilterPreservesRegistryKeysTypesPeriodAndAmounts()
+    {
+        await using var connection = new SqlConnection(_options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        var scan = SqlFinanceMonthlySource.BindSmallClientScan(command,
+            new (string Customer, string? Type)[] { ("001", "PL"), ("1", "FL") })!;
+        command.Parameters.Add("@coreDate", System.Data.SqlDbType.VarChar, 10).Value = "2026-11-30";
+        command.CommandText = $"""
+            CREATE TABLE #Balances (Datum varchar(10), Maticni_broj nvarchar(8), Saldo int);
+            INSERT #Balances VALUES ('2026-11-30',N'001',2), ('2026-11-30',N' 001 ',3),
+                ('2026-11-30',N'1',7), ('2026-11-30',N'01',99),
+                ('2026-10-31',N'001',99), ('2026-11-30',NULL,99);
+            WITH Matched AS (
+                SELECT {scan.TypeSql} AS Tip, {scan.CustomerSql} AS Klijent, a.Saldo
+                FROM #Balances a WHERE {scan.FilterSql} AND a.Datum = @coreDate
+            )
+            SELECT Tip, Klijent, SUM(Saldo) FROM Matched GROUP BY Tip, Klijent ORDER BY Tip
+            OPTION (RECOMPILE);
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("FL", reader.GetString(0));
+        Assert.Equal("1", reader.GetString(1));
+        Assert.Equal(7, reader.GetInt32(2));
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal("PL", reader.GetString(0));
+        Assert.Equal("001", reader.GetString(1));
+        Assert.Equal(5, reader.GetInt32(2));
+        Assert.False(await reader.ReadAsync());
+    }
+
+    [Fact]
+    public void DirectInFilterUsesOnlyBoundParametersAndIsBounded()
+    {
+        using var command = new SqlCommand();
+        var scan = SqlFinanceMonthlySource.BindSmallClientScan(command,
+            new (string Customer, string? Type)[] { ("000123", null), ("000456", null) })!;
+        Assert.Contains("IN (@scanClient0, @scanClient1)", scan.FilterSql);
+        Assert.DoesNotContain("000123", scan.CustomerSql + scan.FilterSql);
+        Assert.Equal("000123", command.Parameters["@scanClient0"].Value);
+        Assert.Equal(System.Data.SqlDbType.VarChar, command.Parameters["@scanClient0"].SqlDbType);
+        Assert.Equal(2, command.Parameters.Count);
+        using var large = new SqlCommand();
+        Assert.Null(SqlFinanceMonthlySource.BindSmallClientScan(large,
+            Enumerable.Range(1, 33).Select(i => (i.ToString(), (string?)null)).ToArray()));
+        Assert.Empty(large.Parameters.Cast<SqlParameter>());
     }
 
     [SqlServerFact]
