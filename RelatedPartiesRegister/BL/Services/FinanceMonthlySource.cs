@@ -175,6 +175,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
     public bool Enabled => Settings.Enabled;
     public bool IsConfigured => Settings.IsConfigured;
     private static BusinessRuleException Unavailable() => new(503, "finance.source_unavailable");
+    internal const int MonthlyQueryTimeoutSeconds = 90;
     internal static bool IsQueryTimeout(SqlException? sql) =>
         sql is not null && sql.Errors.Cast<SqlError>().Any(error => error.Number == -2);
 
@@ -423,7 +424,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             """;
     }
 
-    private string BuildSelect(string table, string key, bool raw, (string Balance, string OffBalance) codes, string? period, string overlap)
+    private string BuildSelect(string table, string key, bool raw, (string Balance, string OffBalance) codes, string? period, string overlap, bool preferSingleScan)
     {
         var customer = $"LTRIM(RTRIM(CONVERT(nvarchar(50),{key})))";
         var where = $"WHERE {customer} IN (SELECT [value] FROM OPENJSON(@customers) WITH ([value] nvarchar(50) '$')) {period}";
@@ -435,8 +436,24 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         {
             var columns = string.Join(", ", new[] { Settings.AmountColumn, Settings.FinrepCodeColumn, Settings.FbaCodeColumn }
                 .Select(column => "a." + Identifier(column)));
-            setup = MatchBalancesSql(table, key, false, columns, period);
-            table = "#MatchedBalances";
+            if (preferSingleScan)
+            {
+                // Aggregate directly from a single source scan; no large tempdb staging table.
+                setup = $"""
+                    WITH MatchedBalances AS (
+                        SELECT c.Klijent, {columns}
+                        FROM OPENJSON(@customers) WITH (Klijent varchar(50) '$') AS c
+                        INNER HASH JOIN {table} AS a ON c.Klijent = LTRIM(a.{key}) COLLATE DATABASE_DEFAULT
+                        WHERE 1 = 1 {period}
+                    )
+                    """;
+                table = "MatchedBalances";
+            }
+            else
+            {
+                setup = MatchBalancesSql(table, key, false, columns, period);
+                table = "#MatchedBalances";
+            }
             customer = "Klijent";
             where = "";
         }
@@ -493,10 +510,14 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             var overlap = metrics is null ? "1 = 0" : ReportService.OverlapCondition(metrics, Identifier(Settings.FinrepCodeColumn));
             if (keys.Length > 0)
             {
-                // Use the connection's command budget and keep the caller's cancellation token.
+                phase = "InspectMonthlyAccessPath";
+                var preferSingleScan = raw && key.Equals("[Maticni_broj]", StringComparison.OrdinalIgnoreCase) &&
+                    (keys.Length > 32 || !await HasLeadingClientIndexAsync(connection, table, "Maticni_broj", ct));
+                // Keep a bounded SQL deadline and use the caller cancellation token.
                 await using var command = connection.CreateCommand();
                 command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(keys);
-                command.CommandText = BuildSelect(table, key, raw, codes, core?.DatePredicate, overlap);
+                command.CommandTimeout = MonthlyQueryTimeoutSeconds;
+                command.CommandText = BuildSelect(table, key, raw, codes, core?.DatePredicate, overlap, preferSingleScan);
                 core?.Bind(command);
                 phase = "ExecuteExposureQuery";
                 await using var reader = await command.ExecuteReaderAsync(ct);

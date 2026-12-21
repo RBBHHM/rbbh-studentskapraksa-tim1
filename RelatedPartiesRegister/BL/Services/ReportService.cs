@@ -489,7 +489,7 @@ public partial class ReportService : IReportService
                 await using var command = connection.CreateCommand();
                 // Allow a bounded SQL execution window and leave time for the portal
                 // to receive a real SQL timeout response rather than cancelling at 30s.
-                command.CommandTimeout = daily ? 30 : 60;
+                command.CommandTimeout = daily ? 30 : SqlFinanceMonthlySource.MonthlyQueryTimeoutSeconds;
                 command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value =
                     JsonSerializer.Serialize(keys.Select(k => new { k.Type, k.Customer }));
                 core?.Bind(command);
@@ -504,7 +504,18 @@ public partial class ReportService : IReportService
                 var outputColumns = string.Join(", ", directMetrics.Select(item => $"p.M{item.Index}"));
                 var rowLimit = MaximumFinanceRows + 1;
 
-                var source = analytical ? BuildDailyMetricSource(allCodes) : $"""
+                // On a heap, aggregate directly from the source scan instead of
+                // materializing every matched financial row in tempdb first.
+                var source = analytical ? BuildDailyMetricSource(allCodes) : preferSingleScan ? $"""
+                    Stavke AS (
+                        SELECT c.Tip, c.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
+                            a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
+                            TRY_CONVERT(decimal(38,12), a.saldo) AS Amount
+                        FROM Klijenti AS c
+                        INNER HASH JOIN {table} AS a ON c.Klijent = LTRIM(a.Maticni_broj) COLLATE DATABASE_DEFAULT
+                        WHERE 1 = 1 {core?.DatePredicate} AND a.Finrep_BS IN ({allCodes})
+                    )
+                    """ : $"""
                     Stavke AS (
                         SELECT a.Tip, a.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
                             a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
@@ -516,7 +527,7 @@ public partial class ReportService : IReportService
                     : $"a.Finrep_BS IN ({vbCodes}) AND a.FBA_BS IS NULL";
                 var included = analytical ? "" : $"WHERE a.Finrep_BS NOT IN ({vbCodes}) OR a.FBA_BS <> '720' OR a.FBA_BS IS NULL";
 
-                var prepare = analytical ? """
+                var prepare = analytical || preferSingleScan ? """
                     WITH Klijenti AS (
                         SELECT Tip, Klijent FROM OPENJSON(@customers)
                         WITH (Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer')

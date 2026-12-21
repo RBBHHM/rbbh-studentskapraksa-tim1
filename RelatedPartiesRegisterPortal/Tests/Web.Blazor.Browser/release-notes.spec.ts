@@ -12,6 +12,8 @@ test("release notes are available to every authenticated role with UAT and PROD 
   await expect(page.locator("aside a[href='/app/release-notes']")).toBeVisible();
   await page.goto("/app/release-notes"); await interactive(page);
   await expect(page.getByRole("heading", { name: "Novosti u verziji" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Repozitorij", exact: true })).toHaveAttribute("href", "https://code.rbi.tech/raiffeisen/rbbh-code-related-parties-register");
+  await expect(page.getByRole("link", { name: "Dokumentacija", exact: true })).toHaveAttribute("href", /\/docs\/RELATED-PARTIES-REGISTER-CONFLUENCE\.md$/);
   await expect(page.getByRole("heading", { name: "UAT v1.2.3", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "PROD " + "b".repeat(12), exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "PROD", exact: true }).click();

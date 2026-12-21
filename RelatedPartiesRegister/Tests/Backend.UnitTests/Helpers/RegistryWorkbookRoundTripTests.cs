@@ -230,7 +230,7 @@ public sealed class RegistryWorkbookRoundTripTests
         using var stream = FillTemplate(await controller.DownloadImportTemplate(target), new Dictionary<string, string>
         {
             ["Naziv"] = "Example Company", ["Tip"] = "Nerezident", ["FBA ID"] = "00012",
-            ["Matbroj"] = "00200", ["Osnov povezanosti"] = "VL", ["Pov. lice sa Bankom"] = "Da",
+            ["Matbroj"] = "00200", ["Osnov povezanosti"] = "VL", ["Povezano lice s Bankom"] = "Da",
             ["Datum od"] = "01.01.2026"
         });
 
@@ -259,7 +259,7 @@ public sealed class RegistryWorkbookRoundTripTests
             ["Ime"] = "Example", ["Prezime"] = "Person", ["Rezidentnost"] = "Nerezident",
             ["Broj pasoša"] = "BA123", ["FBA ID"] = "00012", ["Osnov povezanosti"] = "VL",
             ["Osnov posebnog odnosa"] = "UPRAVA", ["Datum od"] = "01.01.2026", ["Datum do"] = "31.12.2026",
-            ["Članovi porodice"] = answer, ["Pov. lice sa Bankom"] = "Da", ["Lice u posebnom odnosu sa Bankom"] = "Da",
+            ["Članovi porodice"] = answer, ["Povezano lice s Bankom"] = "Da", ["Lice u posebnom odnosu sa Bankom"] = "Da",
             ["Poseban ugovor"] = "Ne", ["Malus & Clawback"] = "Ne", ["Identifikovani zaposlenik"] = "Da"
         });
 

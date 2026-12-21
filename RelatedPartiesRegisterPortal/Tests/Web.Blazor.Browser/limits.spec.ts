@@ -84,7 +84,7 @@ test("filter and metadata search preserve scope and real XLSX download", async (
   const filter = page.getByRole("combobox", { name: "Filtriraj limite po pravnom licu", exact: true }); await filter.fill("Company 00");
   await page.getByRole("option", { name: "Existing Company 00", exact: true }).click();
   await expect(page.getByText("Klijent:", { exact: false })).toBeVisible(); await expect(row).toBeVisible();
-  const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Izvezi Excel", exact: true }).click();
+  const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Izvezi", exact: true }).click();
   const download = await pending; expect(download.suggestedFilename()).toMatch(/^limiti-.*\.xlsx$/);
   const target = info.outputPath("limits.xlsx"); await download.saveAs(target); expect((await readFile(target)).subarray(0, 2)).toEqual(Buffer.from([0x50, 0x4b]));
   await page.getByRole("button", { name: "Ukloni filter", exact: true }).click(); await expect(filter).toBeVisible(); await expect(row).toBeVisible();
@@ -153,7 +153,7 @@ test("workbook import rejects non-xlsx files locally and reports imported/failed
   await open(page);
   await page.locator("#limit-import").setInputFiles({ name: "limiti.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   await expect(page.getByRole("dialog")).toBeVisible(); await page.getByRole("dialog").getByRole("button", { name: "Zatvori", exact: true }).first().click();
-  const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Izvezi Excel", exact: true }).click();
+  const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Izvezi", exact: true }).click();
   const target = info.outputPath("roundtrip.xlsx"); await (await pending).saveAs(target);
   await page.locator("#limit-import").setInputFiles(target);
   const dialog = page.getByRole("dialog"); await expect(dialog).toBeVisible();

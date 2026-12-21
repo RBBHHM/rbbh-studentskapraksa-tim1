@@ -23,7 +23,7 @@ public partial class LegalEntityService
         new("Osnov povezanosti / Connection basis", "Osnov povezanosti", "Connection basis"),
         // Keep this output column for legacy workbooks; description is resolved from the codebook on read.
         new("Opis povezanosti / Connection description", "Opis povezanosti", "Connection description"),
-        new("Povezano lice s Bankom / Related to the Bank", "Pov. lice sa Bankom", "Povezano lice s Bankom", "Related to the Bank"),
+        new("Povezano lice s Bankom / Related to the Bank", "Povezano lice s Bankom", "Pov. lice sa Bankom", "Povezano lice sa Bankom", "Related to the Bank"),
         new("Datum od / Date from", "Datum od", "Date from"),
         new("Datum do / Date to", "Datum do", "Date to")
     ];

@@ -178,7 +178,7 @@ test("backend XLSX export delivers the attachment bytes and filename", async ({ 
   await openPhysical(page);
   await createNonresident(page, "Export", "EXP12345", "333444");
   const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Izvezi Excel", exact: true }).click();
+  await page.getByRole("button", { name: "Izvezi", exact: true }).click();
   const download = await pending;
   expect(download.suggestedFilename()).toMatch(/\.xlsx$/i);
   const target = info.outputPath("physical.xlsx");
@@ -189,11 +189,11 @@ test("backend XLSX export delivers the attachment bytes and filename", async ({ 
 test("valid backend workbook import refreshes list; invalid schema does not create records", async ({ page }) => {
   await openPhysical(page);
   const dialog = page.getByRole("dialog");
-  await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/invalid-physical.xlsx"));
+  await page.getByLabel("Uvezi", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/invalid-physical.xlsx"));
   await expect(dialog.getByText("Uvezeno: 0.", { exact: false })).toBeVisible();
-  await expect(dialog.getByText("Excel predložak mora sadržavati tačno 15 kolona, a pronađeno je 1. Nemojte dodavati, uklanjati niti premještati kolone.", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Predložak mora sadržavati tačno 15 kolona, a pronađeno je 1. Nemojte dodavati, uklanjati niti premještati kolone.", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Zatvori", exact: true }).first().click(); await expect(dialog).not.toBeVisible();
-  await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/valid-physical.xlsx"));
+  await page.getByLabel("Uvezi", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/valid-physical.xlsx"));
   await expect(dialog.getByText("Uvezeno: 1. Neuspješno: 0.")).toBeVisible();
   await dialog.getByRole("button", { name: "Zatvori", exact: true }).first().click(); await expect(dialog).not.toBeVisible();
   await expect(page.getByRole("row", { name: /Import Fixture/ })).toBeVisible();

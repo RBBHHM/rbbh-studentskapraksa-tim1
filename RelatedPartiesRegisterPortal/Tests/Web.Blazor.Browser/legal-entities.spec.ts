@@ -124,15 +124,15 @@ test("paged data remains reachable and metadata search covers all pages", async 
 });
 test("real backend XLSX download and import retain counts and safe schema guidance", async ({ page }, info) => {
   await open(page); await create(page, "Export Company");
-  const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Izvezi Excel", exact: true }).click();
+  const pending = page.waitForEvent("download"); await page.getByRole("button", { name: "Izvezi", exact: true }).click();
   const download = await pending; expect(download.suggestedFilename()).toMatch(/^pravna-lica-.*\.xlsx$/);
   const target = info.outputPath("legal.xlsx"); await download.saveAs(target);
   expect((await readFile(target)).subarray(0, 2)).toEqual(Buffer.from([0x50, 0x4b]));
   const dialog = page.getByRole("dialog");
-  await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/invalid-physical.xlsx"));
-  await expect(dialog.getByText("Excel predložak mora sadržavati tačno 10 kolona, a pronađeno je 1.", { exact: false })).toBeVisible();
+  await page.getByLabel("Uvezi", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/invalid-physical.xlsx"));
+  await expect(dialog.getByText("Predložak mora sadržavati tačno 10 kolona, a pronađeno je 1.", { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Zatvori", exact: true }).first().click(); await expect(dialog).not.toBeVisible();
-  await page.getByLabel("Uvezi Excel", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/valid-legal.xlsx"));
+  await page.getByLabel("Uvezi", { exact: true }).setInputFiles(path.resolve("../../artifacts/migration-browser-fixtures/valid-legal.xlsx"));
   await expect(dialog.getByText("Uvezeno: 1", { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Zatvori", exact: true }).first().click(); await expect(dialog).not.toBeVisible();
   await expect(page.getByRole("row", { name: /Imported Company/ })).toBeVisible();

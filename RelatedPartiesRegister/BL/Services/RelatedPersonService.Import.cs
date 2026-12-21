@@ -29,7 +29,7 @@ public partial class RelatedPersonService
         new("Datum od / Date from", "Datum od", "Date from"),
         new("Datum do / Date to", "Datum do", "Date to"),
         new("Izjava bez članova porodice / No family members", "Izjava bez članova porodice", "Izjava o nepostojanju članova porodice", "No family members"),
-        new("Povezano lice s Bankom / Related to the Bank", "Pov. lice sa Bankom", "Povezano lice s Bankom", "Related to the Bank"),
+        new("Povezano lice s Bankom / Related to the Bank", "Povezano lice s Bankom", "Pov. lice sa Bankom", "Povezano lice sa Bankom", "Related to the Bank"),
         new("Poseban odnos s Bankom / Special relationship with the Bank", "Lice u posebnom odnosu sa Bankom", "Poseban odnos s Bankom", "Special relationship with the Bank"),
         new("Poseban ugovor / Special contract", "Poseban ugovor", "Special contract"),
         new("Malus & Clawback", "Malus & Clawback")
@@ -173,7 +173,7 @@ public partial class RelatedPersonService
                     DeclarationNoFamilyMembers = isTemplate
                         ? !ReadFlag(noFamilyStr, "hasFamilyMembers", FamilyMembersHeader)
                         : ReadFlag(noFamilyStr, "declarationNoFamilyMembers", "Izjava o nepostojanju članova porodice"),
-                    ConnectedWithBank = ReadFlag(connBankStr, "connectedWithBank", "Povezano lice sa Bankom"),
+                    ConnectedWithBank = ReadFlag(connBankStr, "connectedWithBank", "Povezano lice s Bankom"),
                     SpecialRelationshipWithBank = ReadFlag(specialRelStr, "specialRelationshipWithBank", "Lice u posebnom odnosu sa Bankom"),
                     SpecialContract = ReadFlag(specContStr, "specialContract", "Poseban ugovor"),
                     MalusClawback = ReadFlag(malusStr, "malusClawback", "Malus & Clawback")

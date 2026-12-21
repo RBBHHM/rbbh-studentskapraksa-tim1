@@ -18,7 +18,6 @@ public static class WorkbookDropdowns
             ["Rezidentnost"] = Residency,
             ["Tip"] = Residency,
             ["Povezano lice s Bankom"] = YesNo,
-            ["Pov. lice sa Bankom"] = YesNo,
             ["Velika izloženost"] = YesNo,
             ["Izjava bez članova porodice"] = YesNo,
             ["Članovi porodice"] = YesNo,

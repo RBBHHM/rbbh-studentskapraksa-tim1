@@ -28,9 +28,9 @@ test("daily generation persists real snapshot and automatically downloads withou
 });
 test("FBA reports require a completed month and a configured source while internal monthly reports remain available", async ({ page }) => {
   await open(page);
-  const fba = page.getByRole("button", { name: "Generiši FBA Excel", exact: true });
+  const fba = page.getByRole("button", { name: "Generiši FBA izvještaj", exact: true });
   const internal = page.getByRole("button", { name: "Generiši mjesečni", exact: true });
-  const help = page.getByRole("status").filter({ hasText: "Izvještajni period za FBA Excel" });
+  const help = page.getByRole("status").filter({ hasText: "Izvještajni period za FBA izvještaj" });
   await expect(fba).toBeDisabled();
   await expect(internal).toBeEnabled();
   await expect(help).toContainText("Odaberite važeći, završeni izvještajni period.");
@@ -43,7 +43,7 @@ test("FBA reports require a completed month and a configured source while intern
   await month.blur();
   await expect(fba).toBeDisabled();
   await expect(internal).toBeEnabled();
-  await expect(help).toContainText("FinRep izvor za FBA Excel nije podešen.");
+  await expect(help).toContainText("FinRep izvor za FBA izvještaj nije podešen.");
 });
 test("monthly generation respects actual backend year bounds and persists the selected period", async ({ page, request }) => {
   await open(page); await page.getByLabel("Godina", { exact: true }).fill("2000"); await page.getByLabel("Mjesec", { exact: true }).fill("12");

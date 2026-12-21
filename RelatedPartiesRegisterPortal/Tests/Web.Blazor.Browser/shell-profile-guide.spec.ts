@@ -63,7 +63,7 @@ test("business guide is permission-aware, keyboard accessible and documents appr
   const reporting = page.locator("details").filter({ hasText: "Generisanje, preuzimanje i kontrola izvještajnog perioda." }); await reporting.locator("summary").click();
   await expect(reporting.getByText(/Za osnovni pregled izvještaja potrebna je prijava i aktivan pristup/)).toBeVisible();
   await expect(reporting.getByText(/Izvještajni mjesec prikazuje samo dostupne periode/)).toBeVisible();
-  await expect(reporting.getByText(/Generiši FBA Excel/)).toBeVisible();
+  await expect(reporting.getByText(/Generiši FBA izvještaj/)).toBeVisible();
   const general = page.locator("details").filter({ hasText: "Rad u aplikaciji" }); await general.locator("summary").click();
   await expect(general.getByText(/Zatraži rolu u zaglavlju ili na Moj profil/)).toBeVisible();
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);

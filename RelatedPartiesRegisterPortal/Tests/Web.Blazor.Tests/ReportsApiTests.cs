@@ -50,7 +50,7 @@ public sealed class ReportsApiTests
     }
 
     [Fact]
-    public async Task OnlyInternalRegulatoryMonthlyUsesDedicatedDeadlineClient()
+    public async Task RegulatoryMonthlyAndFbaUseDedicatedDeadlineClient()
     {
         var ordinaryCalls = new List<string>();
         var monthlyCalls = new List<string>();
@@ -65,7 +65,7 @@ public sealed class ReportsApiTests
                 return Json("{\"id\":\"1\"}");
             }));
         services.AddRbiApiClient<IInternalMonthlyReportApi, InternalMonthlyReportApi>("InternalMonthlyReports", options =>
-            { options.BaseUrl = new("https://api.example.test/"); options.Timeout = TimeSpan.FromSeconds(90); })
+            { options.BaseUrl = new("https://api.example.test/"); options.Timeout = TimeSpan.FromSeconds(180); })
             .ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
             {
                 monthlyCalls.Add(request.RequestUri!.PathAndQuery);
@@ -76,9 +76,9 @@ public sealed class ReportsApiTests
         var api = provider.GetRequiredService<IReportsApi>();
         Assert.Equal(2L, (await api.GenerateRegulatoryMonthlyAsync(2000, 1, default)).Id);
         await api.GenerateRegulatoryDailyAsync(default);
-        await api.GenerateFbaMonthlyAsync(2000, 1);
-        Assert.Equal(new[] { "/api/reports/monthly/2000/1?regulatory=true" }, monthlyCalls);
-        Assert.Equal(new[] { "/api/reports/daily?regulatory=true", "/api/reports/monthly/2000/1?format=fba" }, ordinaryCalls);
+        Assert.Equal(2L, (await api.GenerateFbaMonthlyAsync(2000, 1)).Id);
+        Assert.Equal(new[] { "/api/reports/monthly/2000/1?regulatory=true", "/api/reports/monthly/2000/1?format=fba" }, monthlyCalls);
+        Assert.Equal(new[] { "/api/reports/daily?regulatory=true" }, ordinaryCalls);
     }
 
     [Fact]

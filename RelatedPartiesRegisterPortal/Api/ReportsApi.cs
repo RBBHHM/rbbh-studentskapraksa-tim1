@@ -27,7 +27,7 @@ public interface IReportsApi
     Task<RbiApiFile> ExportAllAsync(CancellationToken token = default);
     Task<RbiApiFile> ExportClientAsync(string identifier, CancellationToken token = default);
 }
-// A dedicated client gives only internal regulatory monthly generation a longer
+// A dedicated client gives both regulatory monthly and FBA generation a longer
 // request deadline. All other report operations keep the original Reports client.
 public interface IInternalMonthlyReportApi
 {
@@ -76,7 +76,7 @@ public sealed class ReportsApi(IRbiApiFileTransport transport, IInternalMonthlyR
         var path = $"api/reports/monthly/{year}/{month}";
         if (fba) path += "?format=fba";
         else if (regulatory) path += "?regulatory=true";
-        if (regulatory && !fba && internalMonthly is not null)
+        if ((regulatory || fba) && internalMonthly is not null)
             return Value(await internalMonthly.GenerateAsync(path, token), token);
         return Value(await transport.SendAsync<ReportEntry>(HttpMethod.Post, path, cancellationToken: token), token);
     }

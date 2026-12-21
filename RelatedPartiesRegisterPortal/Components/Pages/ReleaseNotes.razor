@@ -10,9 +10,15 @@
 else
 {
     <section class="release-workspace" aria-label="@T["release.title"]">
-        <div class="release-environments" role="group" aria-label="@T["release.environment"]">
-            <RbiButton Variant="@(_environment == "uat" ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)" aria-pressed="@(_environment == "uat" ? "true" : "false")" OnClick="SelectUatAsync" Disabled="_refreshing">@T["release.uat"]</RbiButton>
-            <RbiButton Variant="@(_environment == "prod" ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)" aria-pressed="@(_environment == "prod" ? "true" : "false")" OnClick="SelectProdAsync" Disabled="_refreshing">@T["release.prod"]</RbiButton>
+        <div class="release-toolbar">
+            <div class="release-environments" role="group" aria-label="@T["release.environment"]">
+                <RbiButton Variant="@(_environment == "uat" ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)" aria-pressed="@(_environment == "uat" ? "true" : "false")" OnClick="SelectUatAsync" Disabled="_refreshing">@T["release.uat"]</RbiButton>
+                <RbiButton Variant="@(_environment == "prod" ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)" aria-pressed="@(_environment == "prod" ? "true" : "false")" OnClick="SelectProdAsync" Disabled="_refreshing">@T["release.prod"]</RbiButton>
+            </div>
+            <nav class="release-reference-links" aria-label="@T["release.references"]">
+                <a href="https://code.rbi.tech/raiffeisen/rbbh-code-related-parties-register" target="_blank" rel="noopener noreferrer">@T["release.repository"]</a>
+                <a href="https://code.rbi.tech/raiffeisen/rbbh-code-related-parties-register/blob/development/docs/RELATED-PARTIES-REGISTER-CONFLUENCE.md" target="_blank" rel="noopener noreferrer">@T["release.documentation"]</a>
+            </nav>
         </div>
         @if (_error is not null)
         {
