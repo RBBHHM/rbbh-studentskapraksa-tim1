@@ -179,6 +179,39 @@ Use `__` for nested environment keys. Secrets stay outside Git. The backend load
 | `AllowedHosts` | ASP.NET Core host filtering; use approved backend host names in deployed environments. No application-specific ReverseProxy configuration is required. |
 | `Cors__AllowedOrigins__N` | Approved browser origins only. |
 
+### Finance SQL login (daily, monthly, FINREP and FBA)
+
+The backend uses **SQL Server username/password authentication** for all finance
+sources (not Windows/AD integrated authentication). Supply the complete approved
+connection string through the existing OCP Secret environment variable
+`FinanceMonthly__ConnectionString` (local development: ignored `.env`):
+
+```text
+Server=<approved server>;Database=<approved database>;User ID=<SQL login>;Password=<secret>;Integrated Security=False;Encrypt=True
+```
+
+Do not commit or log credentials, and do not reuse the main registry login unless
+it is explicitly approved for these read-only finance sources. The checked-in
+finance server/database defaults do not contain credentials. An incomplete
+connection string fails before opening a SQL connection. Even a legacy
+`Integrated Security=True`/`Trusted_Connection=SSPI` flag is normalized to
+false when complete SQL credentials are supplied. Non-SQL authentication modes
+are rejected. The existing 5-second connection deadline and encrypted
+`TrustServerCertificate=True` compatibility policy remain unchanged; installing
+a trusted SQL Server certificate and enforcing identity validation is a separate
+security improvement.
+
+After deploying the backend, exercise period discovery, daily calendar and
+daily FINREP, monthly FINREP and FBA (exposure plus overdue-days source). If
+opening a connection fails, look for `Finance SQL connection failed` and use
+the operation, category, configuration reason, SQL error numbers, socket/native
+codes and trace ID. Categories are best-effort; an unclassified SQL error
+requires further investigation from the pod/DBA. Never log raw exception
+messages, connection strings, passwords, or token values. The existing report
+error codes and query deadlines are unchanged. No Dockerfile, DB migration or
+frontend change is required. SQL-backed finance integration tests require an
+approved disposable SQL Server connection using SQL login credentials.
+
 **Frontend**
 
 | Variable | Purpose |

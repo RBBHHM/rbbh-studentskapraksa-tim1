@@ -143,9 +143,7 @@ public partial class ReportService
         var phase = "OpenConnection";
         try
         {
-            var options = settings.ConnectionOptions();
-            await using var connection = new SqlConnection(options.ConnectionString);
-            await connection.OpenAsync(Cancellation);
+            await using var connection = await settings.OpenConnectionAsync(_logger, "FbaDpd", Cancellation);
             phase = "ReadDpdForRegistry";
             var hasSnapshot = false;
             {

@@ -120,17 +120,48 @@ public sealed class FinanceMonthlyOptions
 
     internal SqlConnectionStringBuilder ConnectionOptions(string? database = null)
     {
-        var options = new SqlConnectionStringBuilder(ConnectionString)
-        {
-            ConnectTimeout = 5,
-            Encrypt = true,
-            // Finance SQL sources use the bank's internal network; this explicit compatibility
-            // policy bypasses server certificate identity validation, not TLS encryption.
-            TrustServerCertificate = true
-        };
+        SqlConnectionStringBuilder options;
+        try { options = new SqlConnectionStringBuilder(ConnectionString); }
+        catch (ArgumentException) { throw new FinanceSqlConfigurationException("InvalidConnectionString"); }
+
+        // Finance sources use a dedicated SQL login, not the OCP process identity.
+        // Integrated Security would otherwise take precedence over the supplied SQL credentials.
+        if (options.Authentication is not (SqlAuthenticationMethod.NotSpecified or SqlAuthenticationMethod.SqlPassword))
+            throw new FinanceSqlConfigurationException("UnsupportedAuthentication");
+        if (string.IsNullOrWhiteSpace(options.UserID) || string.IsNullOrEmpty(options.Password))
+            throw new FinanceSqlConfigurationException("MissingSqlCredentials");
+        if (string.IsNullOrWhiteSpace(options.DataSource))
+            throw new FinanceSqlConfigurationException("MissingDataSource");
+
+        options.IntegratedSecurity = false;
+        options.PersistSecurityInfo = false;
+        options.ConnectTimeout = 5;
+        options.Encrypt = true;
+        // Preserve the existing finance compatibility policy; certificate trust is a separate concern.
+        options.TrustServerCertificate = true;
         if (!string.IsNullOrWhiteSpace(database))
             options.InitialCatalog = database;
         return options;
+    }
+
+    internal async Task<SqlConnection> OpenConnectionAsync(ILogger logger, string operation, CancellationToken ct,
+        string? database = null)
+    {
+        SqlConnection? connection = null;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            connection = new SqlConnection(ConnectionOptions(database).ConnectionString);
+            await connection.OpenAsync(ct);
+            return connection;
+        }
+        catch (Exception error)
+        {
+            if (connection is not null) await connection.DisposeAsync();
+            ct.ThrowIfCancellationRequested();
+            FinanceSqlDiagnostics.LogOpenFailure(logger, operation, error);
+            throw;
+        }
     }
 
     internal string ResolveMonthlyTable(DateOnly monthEnd)
@@ -201,9 +232,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             var phase = "OpenConnection";
             try
             {
-                var connectionOptions = Settings.ConnectionOptions();
-                await using var connection = new SqlConnection(connectionOptions.ConnectionString);
-                await connection.OpenAsync(ct);
+                await using var connection = await Settings.OpenConnectionAsync(logger, "PeriodDiscovery", ct);
                 if (!string.IsNullOrWhiteSpace(Settings.MonthlyCoreDateColumn))
                 {
                     phase = "ReadCorePeriods";
@@ -498,8 +527,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var phase = "OpenConnection";
         try
         {
-            var connectionOptions = Settings.ConnectionOptions();
-            await using var connection = new SqlConnection(connectionOptions.ConnectionString); await connection.OpenAsync(ct);
+            await using var connection = await Settings.OpenConnectionAsync(logger, "MonthlyExposure", ct);
             phase = "ResolveBalancePeriod";
             var core = raw ? await Settings.ResolveCoreAsync(connection, false, date, ct) : null;
             var table = core?.Table ?? Identifier(Settings.ResolveMonthlyTable(date));

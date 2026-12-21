@@ -299,9 +299,8 @@ public partial class ReportService : IReportService
 
         try
         {
-            var options = settings.ConnectionOptions(_configuration?["FinanceDaily:Database"]);
-            await using var connection = new SqlConnection(options.ConnectionString);
-            await connection.OpenAsync(Cancellation);
+            await using var connection = await settings.OpenConnectionAsync(_logger, "DailyCalendar", Cancellation,
+                _configuration?["FinanceDaily:Database"]);
             await using var command = connection.CreateCommand();
             command.CommandTimeout = 10;
             command.CommandText = """
@@ -456,9 +455,8 @@ public partial class ReportService : IReportService
         var phase = "OpenConnection";
         try
         {
-            var options = settings.ConnectionOptions(daily ? _configuration?["FinanceDaily:Database"] : null);
-            await using var connection = new SqlConnection(options.ConnectionString);
-            await connection.OpenAsync(Cancellation);
+            await using var connection = await settings.OpenConnectionAsync(_logger, daily ? "DailyFinRep" : "MonthlyFinRep",
+                Cancellation, daily ? _configuration?["FinanceDaily:Database"] : null);
             phase = "ReadRegisterFilters";
             var metrics = await ReadMetricsAsync(connection, settings, _logger, Cancellation);
             var directMetrics = metrics.Select((metric, index) => (Metric: metric, Index: index))
