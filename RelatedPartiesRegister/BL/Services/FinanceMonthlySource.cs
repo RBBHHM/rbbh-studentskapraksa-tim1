@@ -102,7 +102,6 @@ public sealed class FinanceMonthlyOptions
     }
 
     public string ConnectionString { get; set; } = "";
-    public bool? TrustServerCertificate { get; set; }
     public string ArchiveSchema { get; set; } = "";
     public string ArchiveTablePrefix { get; set; } = "";
     public Dictionary<string, string> MonthlyTables { get; set; } = new();
@@ -121,11 +120,16 @@ public sealed class FinanceMonthlyOptions
 
     internal SqlConnectionStringBuilder ConnectionOptions(string? database = null)
     {
-        var options = new SqlConnectionStringBuilder(ConnectionString) { ConnectTimeout = 5 };
+        var options = new SqlConnectionStringBuilder(ConnectionString)
+        {
+            ConnectTimeout = 5,
+            Encrypt = true,
+            // Finance SQL sources use the bank's internal network; this explicit compatibility
+            // policy bypasses server certificate identity validation, not TLS encryption.
+            TrustServerCertificate = true
+        };
         if (!string.IsNullOrWhiteSpace(database))
             options.InitialCatalog = database;
-        if (TrustServerCertificate is { } trustServerCertificate)
-            options.TrustServerCertificate = trustServerCertificate;
         return options;
     }
 
