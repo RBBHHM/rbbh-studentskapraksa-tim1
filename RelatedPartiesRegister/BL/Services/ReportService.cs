@@ -299,9 +299,8 @@ public partial class ReportService : IReportService
 
         try
         {
-            var options = settings.ConnectionOptions(_configuration?["FinanceDaily:Database"]);
-            await using var connection = new SqlConnection(options.ConnectionString);
-            await connection.OpenAsync(Cancellation);
+            await using var connection = await settings.OpenConnectionAsync(_logger, "DailyCalendar", Cancellation,
+                _configuration?["FinanceDaily:Database"]);
             await using var command = connection.CreateCommand();
             command.CommandTimeout = 10;
             command.CommandText = """
@@ -456,9 +455,8 @@ public partial class ReportService : IReportService
         var phase = "OpenConnection";
         try
         {
-            var options = settings.ConnectionOptions(daily ? _configuration?["FinanceDaily:Database"] : null);
-            await using var connection = new SqlConnection(options.ConnectionString);
-            await connection.OpenAsync(Cancellation);
+            await using var connection = await settings.OpenConnectionAsync(_logger, daily ? "DailyFinRep" : "MonthlyFinRep",
+                Cancellation, daily ? _configuration?["FinanceDaily:Database"] : null);
             phase = "ReadRegisterFilters";
             var metrics = await ReadMetricsAsync(connection, settings, _logger, Cancellation);
             var directMetrics = metrics.Select((metric, index) => (Metric: metric, Index: index))
@@ -478,10 +476,10 @@ public partial class ReportService : IReportService
                 phase = "InspectMonthlyAccessPath";
                 // For a small set, an index starting with the native customer key
                 // allows the optimizer to seek. Otherwise avoid repeated heap scans.
-                preferSingleScan = keys.Length > 32 ||
+                preferSingleScan = keys.Length > SqlFinanceMonthlySource.SmallClientScanLimit ||
                     !await SqlFinanceMonthlySource.HasLeadingClientIndexAsync(connection, table!, "Maticni_broj", Cancellation);
                 _logger.LogInformation("Internal monthly finance access path. ReportDate {ReportDate}, Strategy {Strategy}, Clients {Clients}, TraceId {TraceId}",
-                    date, preferSingleScan ? "SingleScan" : "IndexedLookup", keys.Length,
+                    date, preferSingleScan ? keys.Length <= SqlFinanceMonthlySource.SmallClientScanLimit ? "DirectInFilter" : "SingleScan" : "IndexedLookup", keys.Length,
                     System.Diagnostics.Activity.Current?.TraceId.ToString());
             }
             // Send identifiers once. A join per 500 clients would rescan the same balance repeatedly.
@@ -492,6 +490,9 @@ public partial class ReportService : IReportService
                 command.CommandTimeout = daily ? 30 : SqlFinanceMonthlySource.MonthlyQueryTimeoutSeconds;
                 command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value =
                     JsonSerializer.Serialize(keys.Select(k => new { k.Type, k.Customer }));
+                var smallScan = preferSingleScan
+                    ? SqlFinanceMonthlySource.BindSmallClientScan(command, keys.Select(k => (k.Customer, (string?)k.Type)).ToArray())
+                    : null;
                 core?.Bind(command);
                 if (dailySnapshot is { } snapshot)
                     command.Parameters.Add("@snapshot", SqlDbType.DateTime).Value = snapshot;
@@ -506,7 +507,16 @@ public partial class ReportService : IReportService
 
                 // On a heap, aggregate directly from the source scan instead of
                 // materializing every matched financial row in tempdb first.
-                var source = analytical ? BuildDailyMetricSource(allCodes) : preferSingleScan ? $"""
+                var source = analytical ? BuildDailyMetricSource(allCodes) : smallScan is not null ? $"""
+                    Stavke AS (
+                        SELECT {smallScan.TypeSql} AS Tip, {smallScan.CustomerSql} AS Klijent,
+                            NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
+                            a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
+                            TRY_CONVERT(decimal(38,12), a.saldo) AS Amount
+                        FROM {table} AS a
+                        WHERE {smallScan.FilterSql} {core?.DatePredicate} AND a.Finrep_BS IN ({allCodes})
+                    )
+                    """ : preferSingleScan ? $"""
                     Stavke AS (
                         SELECT c.Tip, c.Klijent, NULLIF(TRIM(CONVERT(varchar(128), a.Partija)), '') AS Partija,
                             a.Finrep_BS, NULLIF(TRIM(CONVERT(varchar(32), a.FBA_BS)), '') AS FBA_BS,
@@ -527,7 +537,7 @@ public partial class ReportService : IReportService
                     : $"a.Finrep_BS IN ({vbCodes}) AND a.FBA_BS IS NULL";
                 var included = analytical ? "" : $"WHERE a.Finrep_BS NOT IN ({vbCodes}) OR a.FBA_BS <> '720' OR a.FBA_BS IS NULL";
 
-                var prepare = analytical || preferSingleScan ? """
+                var prepare = smallScan is not null ? "WITH" : analytical || preferSingleScan ? """
                     WITH Klijenti AS (
                         SELECT Tip, Klijent FROM OPENJSON(@customers)
                         WITH (Tip varchar(2) '$.Type', Klijent varchar(50) '$.Customer')

@@ -120,17 +120,48 @@ public sealed class FinanceMonthlyOptions
 
     internal SqlConnectionStringBuilder ConnectionOptions(string? database = null)
     {
-        var options = new SqlConnectionStringBuilder(ConnectionString)
-        {
-            ConnectTimeout = 5,
-            Encrypt = true,
-            // Finance SQL sources use the bank's internal network; this explicit compatibility
-            // policy bypasses server certificate identity validation, not TLS encryption.
-            TrustServerCertificate = true
-        };
+        SqlConnectionStringBuilder options;
+        try { options = new SqlConnectionStringBuilder(ConnectionString); }
+        catch (ArgumentException) { throw new FinanceSqlConfigurationException("InvalidConnectionString"); }
+
+        // Finance sources use a dedicated SQL login, not the OCP process identity.
+        // Integrated Security would otherwise take precedence over the supplied SQL credentials.
+        if (options.Authentication is not (SqlAuthenticationMethod.NotSpecified or SqlAuthenticationMethod.SqlPassword))
+            throw new FinanceSqlConfigurationException("UnsupportedAuthentication");
+        if (string.IsNullOrWhiteSpace(options.UserID) || string.IsNullOrEmpty(options.Password))
+            throw new FinanceSqlConfigurationException("MissingSqlCredentials");
+        if (string.IsNullOrWhiteSpace(options.DataSource))
+            throw new FinanceSqlConfigurationException("MissingDataSource");
+
+        options.IntegratedSecurity = false;
+        options.PersistSecurityInfo = false;
+        options.ConnectTimeout = 5;
+        options.Encrypt = true;
+        // Preserve the existing finance compatibility policy; certificate trust is a separate concern.
+        options.TrustServerCertificate = true;
         if (!string.IsNullOrWhiteSpace(database))
             options.InitialCatalog = database;
         return options;
+    }
+
+    internal async Task<SqlConnection> OpenConnectionAsync(ILogger logger, string operation, CancellationToken ct,
+        string? database = null)
+    {
+        SqlConnection? connection = null;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            connection = new SqlConnection(ConnectionOptions(database).ConnectionString);
+            await connection.OpenAsync(ct);
+            return connection;
+        }
+        catch (Exception error)
+        {
+            if (connection is not null) await connection.DisposeAsync();
+            ct.ThrowIfCancellationRequested();
+            FinanceSqlDiagnostics.LogOpenFailure(logger, operation, error);
+            throw;
+        }
     }
 
     internal string ResolveMonthlyTable(DateOnly monthEnd)
@@ -201,9 +232,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             var phase = "OpenConnection";
             try
             {
-                var connectionOptions = Settings.ConnectionOptions();
-                await using var connection = new SqlConnection(connectionOptions.ConnectionString);
-                await connection.OpenAsync(ct);
+                await using var connection = await Settings.OpenConnectionAsync(logger, "PeriodDiscovery", ct);
                 if (!string.IsNullOrWhiteSpace(Settings.MonthlyCoreDateColumn))
                 {
                     phase = "ReadCorePeriods";
@@ -424,7 +453,43 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             """;
     }
 
-    private string BuildSelect(string table, string key, bool raw, (string Balance, string OffBalance) codes, string? period, string overlap, bool preferSingleScan)
+    internal const int SmallClientScanLimit = 32;
+    internal sealed record SmallClientScan(string CustomerSql, string TypeSql, string FilterSql);
+
+    // For small registries on unindexed sources, filter directly on the finance rows.
+    // CASE returns the original registry key/type, preserving the old join semantics
+    // for leading spaces, leading zeroes and the database's comparison collation.
+    // Only parameter names are generated; no customer identifiers enter the SQL text.
+    internal static SmallClientScan? BindSmallClientScan(SqlCommand command,
+        IReadOnlyList<(string Customer, string? Type)> clients)
+    {
+        if (clients.Count is 0 or > SmallClientScanLimit)
+            return null;
+
+        const string customer = "LTRIM(a.[Maticni_broj]) COLLATE DATABASE_DEFAULT";
+        var names = new List<string>(clients.Count);
+        var customerCases = new List<string>(clients.Count);
+        var typeCases = new List<string>(clients.Count);
+        for (var i = 0; i < clients.Count; i++)
+        {
+            var name = $"@scanClient{i}";
+            command.Parameters.Add(name, SqlDbType.VarChar, 50).Value = clients[i].Customer;
+            names.Add(name);
+            customerCases.Add($"WHEN {name} THEN {name}");
+            if (clients[i].Type is { } type)
+            {
+                var typeName = $"@scanType{i}";
+                command.Parameters.Add(typeName, SqlDbType.VarChar, 2).Value = type;
+                typeCases.Add($"WHEN {name} THEN {typeName}");
+            }
+        }
+
+        return new($"CASE {customer} {string.Join(" ", customerCases)} END",
+            typeCases.Count == 0 ? "CAST(NULL AS varchar(2))" : $"CASE {customer} {string.Join(" ", typeCases)} END",
+            $"{customer} IN ({string.Join(", ", names)})");
+    }
+
+    private string BuildSelect(string table, string key, bool raw, (string Balance, string OffBalance) codes, string? period, string overlap, bool preferSingleScan, SmallClientScan? smallScan)
     {
         var customer = $"LTRIM(RTRIM(CONVERT(nvarchar(50),{key})))";
         var where = $"WHERE {customer} IN (SELECT [value] FROM OPENJSON(@customers) WITH ([value] nvarchar(50) '$')) {period}";
@@ -438,8 +503,14 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
                 .Select(column => "a." + Identifier(column)));
             if (preferSingleScan)
             {
-                // Aggregate directly from a single source scan; no large tempdb staging table.
-                setup = $"""
+                // A bounded direct IN filter avoids hashing every financial row for small registries.
+                setup = smallScan is not null ? $"""
+                    WITH MatchedBalances AS (
+                        SELECT {smallScan.CustomerSql} AS Klijent, {columns}
+                        FROM {table} AS a
+                        WHERE {smallScan.FilterSql} {period}
+                    )
+                    """ : $"""
                     WITH MatchedBalances AS (
                         SELECT c.Klijent, {columns}
                         FROM OPENJSON(@customers) WITH (Klijent varchar(50) '$') AS c
@@ -498,8 +569,7 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
         var phase = "OpenConnection";
         try
         {
-            var connectionOptions = Settings.ConnectionOptions();
-            await using var connection = new SqlConnection(connectionOptions.ConnectionString); await connection.OpenAsync(ct);
+            await using var connection = await Settings.OpenConnectionAsync(logger, "MonthlyExposure", ct);
             phase = "ResolveBalancePeriod";
             var core = raw ? await Settings.ResolveCoreAsync(connection, false, date, ct) : null;
             var table = core?.Table ?? Identifier(Settings.ResolveMonthlyTable(date));
@@ -512,12 +582,18 @@ public sealed class SqlFinanceMonthlySource(IOptions<FinanceMonthlyOptions> opti
             {
                 phase = "InspectMonthlyAccessPath";
                 var preferSingleScan = raw && key.Equals("[Maticni_broj]", StringComparison.OrdinalIgnoreCase) &&
-                    (keys.Length > 32 || !await HasLeadingClientIndexAsync(connection, table, "Maticni_broj", ct));
+                    (keys.Length > SmallClientScanLimit || !await HasLeadingClientIndexAsync(connection, table, "Maticni_broj", ct));
                 // Keep a bounded SQL deadline and use the caller cancellation token.
                 await using var command = connection.CreateCommand();
                 command.Parameters.Add("@customers", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(keys);
                 command.CommandTimeout = MonthlyQueryTimeoutSeconds;
-                command.CommandText = BuildSelect(table, key, raw, codes, core?.DatePredicate, overlap, preferSingleScan);
+                var smallScan = preferSingleScan
+                    ? BindSmallClientScan(command, keys.Select(k => (k, (string?)null)).ToArray())
+                    : null;
+                logger.LogInformation("Monthly finance exposure access path. ReportDate {ReportDate}, Strategy {Strategy}, Clients {Clients}, TraceId {TraceId}",
+                    date, smallScan is not null ? "DirectInFilter" : preferSingleScan ? "SingleScan" : raw && key.Equals("[Maticni_broj]", StringComparison.OrdinalIgnoreCase) ? "IndexedLookup" : "ConfiguredSource",
+                    keys.Length, System.Diagnostics.Activity.Current?.TraceId.ToString());
+                command.CommandText = BuildSelect(table, key, raw, codes, core?.DatePredicate, overlap, preferSingleScan, smallScan);
                 core?.Bind(command);
                 phase = "ExecuteExposureQuery";
                 await using var reader = await command.ExecuteReaderAsync(ct);
