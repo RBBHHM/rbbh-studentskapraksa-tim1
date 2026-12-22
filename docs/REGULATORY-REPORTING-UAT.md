@@ -29,7 +29,7 @@ UAT Deployment / Environment, po potrebi postaviti ili provjeriti:
 
 Postojeća konfiguracija već ima BAM, FinanceMonthly:CustomerKeyColumn=Maticni_broj, AmountColumn=saldo, FinrepCodeColumn=Finrep_Bs, FbaCodeColumn=FBA_BS, ArchiveSchema=MonthlyHistory, ArchiveTablePrefix=Bilans_Stanja_Mjesecni_, UseRegisterFilters=true, DailyCoreDateColumn=Datum, MonthlyCoreDateColumn=Datum, SingleCoreSnapshot=true, FinanceDaily:Database=glava.
 
-Ako aplikacija ne koristi ispravan bankovni identitet, dodati/izmijeniti **samo u OCP Secretu** `FinanceMonthly__ConnectionString` prema odobrenom pristupu DataHub/FinRep (bez stvarnog passworda u kodu, tiketima ili logovima). Podrazumijevani integrated security nije potvrđen za Linux pod. Isti SQL identitet mora imati odobren SELECT i nad potrebnim glava/defaults objektima; ne dodjeljivati široke admin privilegije. Lokalno koristiti user secrets ako je potreban override. Po izmjeni varijabli/Secret-a rollout novog poda.
+Ako aplikacija ne koristi ispravan bankovni identitet, dodati/izmijeniti **samo u OCP Secretu** `FinanceMonthly__ConnectionString` prema odobrenom pristupu DataHub/FinRep (bez stvarnog passworda u kodu, tiketima ili logovima). Za ovo okruženje koristi se SQL username/password autentifikacija (Integrated Security=False), ne Kerberos. Finance builder zadržava izabrani auth, postavlja connect timeout 5 s, Encrypt=true i TrustServerCertificate=true; posljednje ne validira identitet servera. S DBA/InfoSec usaglasiti certifikat i sigurnosni exception; ne mijenjati TLS postavke bez odobrenja. Isti SQL identitet mora imati odobren SELECT i nad potrebnim glava/defaults objektima; ne dodjeljivati široke admin privilegije. Lokalno koristiti user secrets ako je potreban override. Po izmjeni varijabli/Secret-a rollout novog poda.
 
 ## Read-only provjera pod predviđenim runtime identitetom
 Primjeri ne vraćaju podatke o pojedinačnim klijentima. Prilagoditi datum stvarno raspoloživom presjeku. SELECT TOP(0) provjerava pristup i vezivanje kolona, ne dokazuje da postoje redovi; SELECT TOP(1) 1 ili Datum provjerava prisustvo zapisa.
@@ -44,7 +44,8 @@ SELECT DISTINCT c.FILTER_NAME
 FROM FinRep_db.Dimensions.FiltersCatalog c
 JOIN FinRep_db.Dimensions.DimensionFilters d ON d.Filter_Name = c.FILTER_NAME
 WHERE c.AliasDescription = 'Related Parties Register';
-SELECT TOP (1) 1 FROM glava.dbo.RBBH_Kalendar WHERE Izvjestavanje = 1;
+SELECT TOP (10) Datum, Izvjestavanje FROM glava.dbo.RBBH_Kalendar
+WHERE Datum >= CAST(GETDATE() AS date) AND Izvjestavanje = 1 ORDER BY Datum;
 SELECT TOP (1) 1 FROM defaults.dbo.KasnjenjaPL_Dnevna
 WHERE Datum >= '20260930' AND Datum < '20261001';
 ```
@@ -66,7 +67,11 @@ Prije PROD obavezno potvrditi finansijske iznose, pokrivenost izvještaja, kona�
 ## Lokalna dijagnostika performansi (20.12.2026)
 
 - `finance.calendar_closed` (409) je očekivani rezultat ako bankarski kalendar ne predviđa dnevnu obradu. Nije greška konekcije niti se smije zaobići.
-- `ExecuteFinanceQuery` / `ExecuteExposureQuery` oko 30 sekundi: provjeriti stvarni execution plan i SQL wait/IO. Broj 0 sam po sebi ne dokazuje SQL timeout; broj -2 u bilo kojoj stavci SqlException.Errors prepoznaje se kao timeout.
-- Mali skup klijenata koristi privremenu projekciju istog SQL tipa i kolacije kao Maticni_broj, sa normalizacijom razmaka na maloj strani JOIN-a. Ne forsira se hash plan. Ako postoji upotrebljiv indeks nad izvornim ključem, optimizer ga može koristiti; bez indeksa veliki izvor još uvijek zahtijeva skeniranje. Ne povećava se postojeći command timeout niti se uvode novi trajni objekti.
+- `ExecuteFinanceQuery` / `ExecuteExposureQuery` kod sporog izvršenja (mjesečni SQL command timeout 90 s; portal InternalMonthlyReports 180 s; Reports 30 s): provjeriti stvarni execution plan i SQL wait/IO. Broj 0 sam po sebi ne dokazuje SQL timeout; broj -2 u bilo kojoj stavci SqlException.Errors prepoznaje se kao timeout.
+- Mali skup klijenata koristi privremenu projekciju istog SQL tipa i kolacije kao Maticni_broj, sa normalizacijom razmaka na maloj strani JOIN-a. Metadata provjera traži upotrebljiv indeks s vodećim client key. Ako je dostupan i mali skup pogodan, koristi se native lookup; inače se preferira jedan scan s HASH JOIN. Bez odgovarajućeg indeksa veliki izvor još uvijek zahtijeva skeniranje. Ne uvode se novi trajni objekti.
 - FBA prvo čita obavezni DPD. SQL 923 na `ReadDpdForRegistry` označava restricted mode baze; provjeriti `defaults` s DBA timom. Ne dodjeljivati sysadmin niti mijenjati režim baze iz aplikacije. Dok DPD nije dostupan, FBA se ne generiše.
 - Ako i dalje sporo: DBA treba provjeriti postojeće indekse/statistike i blokade za tačan mjesečni Core/arhivski objekat. Kandidat za procjenu je indeks s vodećim Maticni_broj (odnosno Datum i Maticni_broj kod višestrukih presjeka), uz kolone potrebne za saldo, partiju i FinRep/FBA klasifikaciju. Ne kreirati ga automatski; DBA treba provjeriti tipove, veličinu, workload i plan. Za DPD provjeriti pristup i indeks date/client. Skripta `DBScripts/finrep-lookup-indexes.sql` vraća samo metadata i ne mijenja bazu.
+
+## Status provjere 21.12.2026
+
+Prema lokalnom testu korisnice (nije ponovljen iz repozitorija), mjesečni presjek 30.11.2026 generisan je s obuhvatom 1 od 3 lica; ne predstavlja finansijski sign-off. Dnevni je prvo odbijen zbog kalendara, a kasnije je glava bila RESTORING; defaults je bio ONLINE/RESTRICTED_USER bez pristupa i FBA DPD čitanje je odbijeno. DBA treba provjeriti raspoloživost i pristup pod runtime SQL identitetom. Ne mijenjati režime baza niti zaobilaziti kalendar. Ponoviti dnevni/FBA kada su izvori dostupni i izvršiti reconciliation prije PROD.
