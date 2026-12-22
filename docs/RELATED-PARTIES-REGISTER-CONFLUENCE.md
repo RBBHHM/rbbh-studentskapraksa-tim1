@@ -1493,7 +1493,7 @@ The exact source filters and aggregate operations remain subject to signed Finan
 |---|---|---|---|
 | Local | HTTPS localhost:5002 | HTTP localhost:5000/ | approved test realm/DB, user-secrets/local .env; no bypass |
 | UAT | https://rpregister.cbswebuat.mbdom.rbbh | https://related-parties-register-product-3scale-apicast-production.apps.ocp4test2.mbdom.rbbh/related-parties-register/ | checked-in non-secret UAT profile, approved client/secret, Development runtime, explicit security config |
-| PROD | https://rpregister.mbdom.rbbh | PROD gateway TBD | PROD realm/client/profile/approved secret TBD; Production runtime |
+| PROD | https://rpregister.mbdom.rbbh | PROD gateway TBD | PROD realm/client/approved secret TBD; Visual Studio PROD profile exists; Production runtime |
 
 Never reuse UAT client, DB or URLs on PROD. Gateway trailing slash critical: relative api/auth/profile must preserve path prefix. 3scale strip only prefix so API receives /api/auth/profile. No extra app key configured, clarify if product requires. TLS/enterprise CA, firewall, DNS, upload constraints and SignalR/WebSocket separately verified. Root path hosting assumed; virtual directory requires explicit testing.
 
@@ -1535,7 +1535,7 @@ dotnet test RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.slnx -p:Us
 2. Open RelatedPartiesRegisterPortal.slnx → right-click portal project → Publish → UAT profile. Release / framework-dependent .NET 10, Development runtime marker. Profile stamps UAT non-secret gateway, realm/client, AllowedHosts, Deployment:Target and SingleWorker. 
 3. Inspect bin/Publish/UAT contents for DATA_CORE.dll, web.config, appsettings.json, appsettings.Development.json and static assets. No source, tests, secret exposure in wwwroot. Zip **contents**, not outer publish folder. Private server config only through approved restricted IIS transfer.
 4. IIS administrator: .NET 10 Hosting Bundle/ANCM, HTTPS binding, WebSockets, one dedicated worker identity, Maximum Worker Processes=1, persistent protected keys (Load User Profile=True and setProfileEnvironment=true or approved registry), no unapproved overlap; correct environment overrides; exact public callbacks registered in Keycloak. Smoke after recycle.
-5. PROD profile is pending approved URL/realm/client; don't copy UAT. Verify Production flags, selected JWT validation mode, TLS and gateway routing. Backend does not register application-specific forwarded-header middleware. IIS uses standard RBI.Hosting defaults; direct backend OIDC redirects, if used outside the supported portal flow, require independent verification. For the existing UAT client without a dedicated API audience, coordinate the backend rollout with removal of `KeycloakSettings__Audience` from OCP Secret/Deployment, restart the workload and confirm signed access-token claims `azp=ClientId` and payload `typ=Bearer` locally without exposing credentials. Keycloak mapper and IIS redeployment are not required solely for this change if these claims match. Prefer explicit resource audience when enabled by IAM.
+5. PROD Visual Studio profile exists; copy Deployment/PROD/appsettings.example.json to ignored appsettings.PROD.local.json and configure approved non-secret URL/realm/client. Set Authentication__ClientSecret on IIS, not in ZIP. Don't copy UAT. Verify Production flags, selected JWT validation mode, TLS and gateway routing. Backend does not register application-specific forwarded-header middleware. IIS uses standard RBI.Hosting defaults; direct backend OIDC redirects, if used outside the supported portal flow, require independent verification. For the existing UAT client without a dedicated API audience, coordinate the backend rollout with removal of `KeycloakSettings__Audience` from OCP Secret/Deployment, restart the workload and confirm signed access-token claims `azp=ClientId` and payload `typ=Bearer` locally without exposing credentials. Keycloak mapper and IIS redeployment are not required solely for this change if these claims match. Prefer explicit resource audience when enabled by IAM.
 
 ### 15.5 Backend CI/CD and database deployment
 
@@ -1664,7 +1664,7 @@ RPR register povezanih lica; FL fizičko lice; PL pravno lice; GCC bank referenc
 |---|---|---|
 | RISK-01 | Blocker | Historical exposed Keycloak secret; IAM owner rotate and confirm purge; no value in docs |
 | RISK-02 | High | UAT real SSO/gateway/token validation/callback/CA not verified in this task; execute TC-18 |
-| RISK-03 | High | PROD gateway/realm/client/publish profile not supplied; obtain approval |
+| RISK-03 | High | PROD gateway/realm/client not supplied; profile exists; obtain approval |
 | RISK-04 | High | Normalized cutover state, both migration histories and grants not confirmed; DBA rehearsal |
 | RISK-05 | High | No custom procedures post-migration; verify existing objects, stop obsolete writers |
 | RISK-06 | High | Finance field mapping and reconciliation, approved regulator obligations/sign-off TBD |
