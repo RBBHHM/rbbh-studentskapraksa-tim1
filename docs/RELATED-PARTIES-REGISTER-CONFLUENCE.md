@@ -5,10 +5,10 @@
 | Document Information | Vrijednost |
 |---|---|
 | Document ID | RPR-DOC-001 |
-| Application baseline | v2.0.0; development, f144d447db367f5a4233929dbe911fc840c3e269 |
-| Document version | 1.3 — JWT compatibility, hosting simplification and directory username onboarding after the source baseline |
+| Application baseline | development; aplikativni commit `c4e18c56b7c89cb4f4c6ba838cded39343250a18`; dokumentacijski HEAD `67dbd84c24460f1657934c31c0c119b80f3ae8de` (nije potvrda deployanog taga) |
+| Document version | 1.4 — finance, verifikacija, release notes, HR backlog i korisnički vodič |
 | Status | Draft — za poslovnu, arhitektonsku, sigurnosnu i operativnu reviziju |
-| Datum | 17.12.2026. |
+| Datum | 22.12.2026. |
 | Organizacijska jedinica | Data Core Stream (prema izvornoj specifikaciji) |
 | Document Owner / Reviewer / Approver | TBD — imenovati odgovorne osobe |
 | Klasifikacija | Interno; konačnu klasifikaciju potvrđuje vlasnik informacija |
@@ -43,7 +43,8 @@ ID: BR (poslovni), FR (funkcionalni), UC (use case), RULE (poslovno pravilo), NF
 - S1: `requirements/[Related Parties Register] Prepravke.docx` (30.10.2026; finansijska komunikacija, logovi, guide, release notes). S2: `requirements/Registar povezanih lica - prepravke 20112026.docx` (sadržaj datiran 26.11.2026; DB, HR i uloge). S3: `requirements/regulatorno izvjestavanje fajlovi/` (mapping/workbooks i MSG). Stari PDF eksplicitno zanemariti.
 - Bankarska politika iz dogovora 17.12.2026: bez aplikativnih stored procedura, view i trigger dozvoljeni; jedan IIS worker po okruženju; centralni SPNEGO/Kerberos SSO.
 - Ovaj dokument predstavlja source pregled, ne potvrdu stvarnog stanja SQL servera, Keycloak/3scale konfiguracije, logova, pravnih obaveza ili izvršenih UAT testova. Finansijske formule potvrditi s odobrenim mappingom i Finance/Risk vlasnicima. Specifikacije i implementacija nisu automatski identične.
-- Historija dokumenta: 1.0 — inicijalni integrisani draft prema development baselineu.
+- Historija: 1.0 — inicijalni draft; 1.3 — JWT/hosting/onboarding; 1.4 (22.12.2026) — pregled izmjena od `f144d447db367f5a4233929dbe911fc840c3e269` do navedenog development HEAD-a. EF snapshot nije mijenjan u pregledanom rasponu; generisani data dictionary/DTO inventar zadržava izvornu bazu i nije regenerisan. Runtime provjere i deployment status ostaju odvojeni.
+- [Business user guide](BUSINESS-USER-GUIDE.md), [Confluence izdanje](BUSINESS-USER-GUIDE-CONFLUENCE.md), [Regulatory reporting UAT](REGULATORY-REPORTING-UAT.md).
 
 ## 01. Business Overview — BRD
 
@@ -97,7 +98,7 @@ Predložena RACI matrica (R izvršava, A odgovara, C konsultovan, I informisan):
 | IT_ADMIN | Release notes | RELEASE_NOTES_MANAGE uz baseline |
 | gost | Ograničeni baseline | Za podobnu aktivnu identitetu bez eksplicitne uloge; nije proizvoljno dodjeljiva |
  
-Runtime katalog uloga i grantova je baza, nazivi u kodu nisu fiksni allow-list. Uloge se kombinuju; efektivna prava čitati iz aktualnog profila i provjeravati na API-u. Ne poistovjećivati Keycloak tehničke uloge i aplikativne dozvole. Matrica akcija: VIEW → čitanje, CREATE → unos/import, EDIT → promjena, DELETE → brisanje gdje endpoint postoji; izvještaji imaju zaseban VIEW i EXPORT/generate policy, period VIEW/MANAGE, šifrarnici VIEW i administrativne kontrole izmjena, audit administrativnu kontrolu. Precizan policy po endpointu je u cjelini 12; stvarni role→permission export odobriti na UAT/PROD bez ličnih podataka. Separation of Duties: verifikator nije autor zapisa; admin ne uklanja sebe ili zadnjeg aktivnog admina; odvajanje DBA, release i poslovnog odobravanja.
+Runtime katalog uloga i grantova je baza, nazivi u kodu nisu fiksni allow-list. Uloge se kombinuju; efektivna prava čitati iz aktualnog profila i provjeravati na API-u. Ne poistovjećivati Keycloak tehničke uloge i aplikativne dozvole. Matrica akcija: VIEW → čitanje, CREATE → unos/import, EDIT → promjena, DELETE → brisanje gdje endpoint postoji; izvještaji imaju zaseban VIEW i EXPORT/generate policy, period VIEW/MANAGE, šifrarnici VIEW i administrativne kontrole izmjena, audit administrativnu kontrolu. Precizan policy po endpointu je u cjelini 12; stvarni role→permission export odobriti na UAT/PROD bez ličnih podataka. Separation of Duties: verifikator nije autor zapisa; autor i verifikator moraju imati istu aktivnu namjensku FL/PL ulogu, uz edit permission verifikatora; sam admin grant nije dovoljan. Autor mora biti jednoznačno utvrđen iz aktivnog korisničkog zapisa; admin ne uklanja sebe ili zadnjeg aktivnog admina; odvajanje DBA, release i poslovnog odobravanja.
 
 ## 03. Business Process Documentation
 
@@ -221,7 +222,7 @@ flowchart LR
 | RULE-05 | UZA_PORODICA primjenjuje server-side ImmediateFamilyPolicy; za drugi osnov čisti RelatedToPersonId | Decision table ispod |
 | RULE-06 | Import ne zaobilazi iste validacije; neispravan red i polje moraju biti prijavljeni | RelatedPersonService.Import, LegalEntityService.Import, LimitService |
 | RULE-07 | Brisanje fizičkih zapisa hard-delete tamo gdje servis dopušta; PL provjera zavisnih zapisa. Bez proizvoljnog direktnog SQL brisanja | Delete metode i FK/graph pravila |
-| RULE-08 | Verifikator različit od autora; provjera prava, perioda i konkurentnosti na serveru | VerificationController, registry services |
+| RULE-08 | Različiti autor/verifikator, zajednička aktivna FL/PL uloga i edit permission verifikatora; jednoznačna provenijencija autora | VerificationController, registry services |
 | RULE-09 | Period lock blokira nedozvoljene mutacije; pregled ostaje po grantovima | PeriodLockMiddleware, PeriodLockService |
 | RULE-10 | DATUM kapitala omogućava trenutni/historijski/as-of prikaz, dopunski kapital ulazi u izvještaje prema mappingu | CapitalService, CapitalHistory |
 | RULE-11 | Limit referencira legal entity/klijenta i aktivni tip iz codebooka | LimitService |
@@ -246,6 +247,13 @@ Decision Table — ImmediateFamilyPolicy (Apply na Create/Update DTO):
 | RelatedToPersonId | Veza prema validaciji | null |
 
 Import mora provjeriti fiksne vrijednosti i prijaviti neslaganje; Excel dropdown nije sigurnosna kontrola. Prazne DA/NE vrijednosti i tačne import kolone provjeravati prema trenutnom templateu i import parseru; nije univerzalno pravilo za sve boolean kolone. Validacije na UI su UX, konačna odluka je API. Statusni model verifikacije, rok važenja i ponovna verifikacija provjeravaju se prema servisima, ne po pretpostavljenoj kalendarskoj politici.
+
+### 06.1 Trenutna validacija i otvoreni HR zahtjevi (22.12.2026)
+
+- Datum do je opciono polje; ako postoji, ne može prethoditi datumu od. FL forma za osnov koji nije UZA_PORODICA trenutno zahtijeva Identifikovani zaposlenik = DA i eksplicitne boolean vrijednosti; porodica koristi gornju fiksnu politiku. Uvoz provodi serverske validacije.
+- HR prijedlog (septembar + sastanak 18/21.12): Identifikovani zaposlenik DA/NE, Poseban ugovor i Malus & Clawback DA/NE/prazno; dodati B2/B3/Employee, razdvojiti CEO/Exe i usaglasiti matricu za sve osnove (uključujući NKF, prokuristu i NO). Potrebna potvrda relevantnih jedinica. Postojeći kod za UZA_PORODICA postavlja ConnectedWithBank=true, dok HR matrica predlaže NE; ne mijenjati bez odluke.
+- Više osnova povezanosti po licu, nedostajući JMBG i naknadno povezivanje s klijentom, velika izloženost kao automatika (formula/denominator/threshold prema odobrenom zahtjevu), JMBG masking i pravila obavijesti: otvoreno; nije isporučeno kao usaglašen zahtjev. Jedno lice ne duplirati radi workarounda. FBA ID nije broj pasoša.
+- Vineto (HR aplikacija): buduća integracija, nije runtime dependency. S HR-om, Borisom i vlasnicima registra dogovoriti source of truth, identitet i šifrarnike, inicijalni/delta feed, status/efektivne datume, porodične veze, duplikate, PII/prava, reconciliation, audit, retry i UAT. Nema usvojenog API ugovora ni potvrđenog datuma isporuke.
 
 ## 07. Functional Module Documentation
 
@@ -282,7 +290,7 @@ Excel: export koristi Amalia, naslov iznad zaglavlja, codebook kodove, hidden dr
 | NFR-01 Security | Sve zaštićene operacije zahtijevaju validan identitet, grant i TLS izvan lokalnog rada | Kod + UAT provjera |
 | NFR-02 Privacy | Nema tokena, lozinki, raw request patha, mail primatelja/subjecta niti registra PII u operativnim logovima | Kod/CodeQL, pregled svih sinks |
 | NFR-03 Integrity | Constraints, graph, konkurentnost, audit, migracije i reconciliation | SQL rehearsal obavezan |
-| NFR-04 Performance | Paginacija i razumni deadline; 15 s većina klijenata, 30 s reports/codelists (postojeći) | Cilj odziva, throughput, p95 TBD |
+| NFR-04 Performance | Paginacija i razumni deadline; 15 s default, 30 s Reports, 180 s InternalMonthlyReports (portal deadline; SQL command timeout mjesečnog izvora 90 s) | Cilj odziva, throughput, p95 TBD |
 | NFR-05 Availability | Process liveness i DB/schema readiness, zaseban E2E gateway/SSO probe | SLA/SLO TBD |
 | NFR-06 Scalability | Jedan IIS worker po okruženju; scale-out traži shared store i affinity | Potvrđeni topology, capacity TBD |
 | NFR-07 Reliability | Greške izvora i mail backlog vidljivi; bez tihog prikaza lažnih rezultata | Failure testovi TBD |
@@ -1047,14 +1055,16 @@ Primjer, sintetički (bez tajni): GET https://gateway.example.test/related-parti
 | 3scale APIcast | HTTPS user bearer | gateway prefix + api route, strip prefix, original bearer; Gateway owner mapira sve metode i upload/download; 404/401/403/timeout razdvojiti |
 | RelatedPartiesRegDB | EF/SQL encrypted connection, approved account | domain CRUD, audit, migrations; DBA; readiness 503 kad schema/SQL nije spreman |
 | DataHub | SQL read-only approved credential | customer search/GCC; no result, ambiguous, unavailable; Data Owner odobrava mapping |
-| FinanceMonthly | SQL approved finance source | period, customer key, balances, off-balance, source provenance; finance owner; neautoritativni snapshot kad disabled |
+| FinanceMonthly / FinanceDaily / FBA DPD | SQL Server; odobreni SQL login (username/password) | FinRep_db, glava, defaults; odvojeno od Keycloak SSO i bank reference konekcije; Finance/DBA |
 | Mail | HTTP HTML mail endpoint, bank approved config | recipient/content samo u mail requestu; delivery state/backlog, ne operativni raw log; mail owner |
-| GitHub release | configured release retrieval/payload | commit metadata, version; optional worker validates env; no public event endpoint |
+| Release metadata | CI build payload → deployment worker → aplikativna DB | Git metadata iz checkouta; nema runtime GitHub API poziva ni GitHub tokena u OCP-u; legacy GET čita DB |
 | IIS / OCP | HTTPS/SignalR i container API | hosting/probes, trust/network; infra owner |
 
 ### 12.2 API endpoint katalog
 
 #### AuditLogController
+
+Audit response prikazuje čitljive/lokalizovane promjene i kodove dozvola za referencirane ID-eve gdje su dostupni. Audit nije operativni log; pristup je AdministrationRead, a prikaz i retention osjetljivih vrijednosti zahtijeva poslovnu/security kontrolu.
 
 Base: `api/audit-logs`; class authorization: AdministrationRead.
 
@@ -1350,7 +1360,7 @@ Security acceptance: test 401/403, expired token, unsafe correlation inputs, inv
 
 ### 14.1 Poslovni i tehnički ugovor
 
-Daily/monthly registry reporting, FBA/FINREP, per-client/all-client exports and generated report download. Input: period/presjek, registry identities/links, capital/limits, finance source. Generate persists snapshot with provenance; read/download separate authorization. Backend ReportService and partials Fba/Finrep/Workbooks, SqlFinanceMonthlySource, ReportController. FinanceMonthly disabled means non-authoritative snapshot; never submit as confirmed regulatory report. Failure scenarios: source table missing, id ambiguous/missing, duplicated rows, currency/period mismatch, source unavailable, invalid calculation, unauthorized generate, locked write. Reconcile totals vs approved source before external use.
+Daily/monthly registry reporting, FBA/FINREP, per-client/all-client exports and generated report download. Input: period/presjek, registry identities/links, capital/limits, finance source. Generate persists snapshot with provenance; read/download separate authorization. Backend ReportService and partials Fba/Finrep/Workbooks, SqlFinanceMonthlySource, ReportController. Legacy lokalni izvještaj nije zamjenski regulatorni izvor; regulatorne putanje zahtijevaju konfigurisan i dostupan bankarski presjek. Isključeni prekidači ne predstavljaju odobrenje za finansijski fallback. Failure scenarios: source table missing, id ambiguous/missing, duplicated rows, currency/period mismatch, source unavailable, invalid calculation, unauthorized generate, locked write. Reconcile totals vs approved source before external use.
 
 S1 confirmed FINREP mapping source `Finrep_db.Monthlyhistory.Bilans_stanja_mjesecni_xx` (xx evolving report-date suffix); final registry exposure requirement = `Bilans_exponiranost_bez_Ulaganja_sredstava_poreza + VB_Ukupno`. Original XLSX includes mappings and GL adjustments. Exact runtime table and formula controlled by FinanceMonthly options and ReportService implementation; confirm approved date-specific mappings, no claim all code calculations equal spec. Distinguish exposure, capital base, limits and percentages; avoid dividing by missing/zero capital, validate rounding and unit with Finance/Risk. Include entries without partija following approved per-person grouping and totals; WCV historical SQL files are not evidence of an active report feature.
 
@@ -1365,6 +1375,31 @@ flowchart LR
  SNAP --> REC[Finance reconciliation]
  REC --> APPROVAL[Business approval before reporting]
 ```
+
+### 14.1.1 Runtime finansijski izvori i konfiguracija
+
+| Izvor | Namjena | Uslov |
+|---|---|---|
+| FinRep_db.Core.Bilans_Stanja_Mjesecni i MonthlyHistory.Bilans_Stanja_Mjesecni_* | Interni mjesečni/FINREP i FBA exposure | Tačan završeni mjesec, konfiguracija i dostupni redovi |
+| FinRep_db.Core.Bilans_Stanja_Dnevni i DailyHistory | Dnevni interni presjek | Tačan datum, ne proizvoljno zadnji presjek |
+| FinRep_db.Dimensions.FiltersCatalog / DimensionFilters | Dinamički mapping registra | AliasDescription = Related Parties Register; validan katalog |
+| glava.dbo.RBBH_Kalendar | Bankarski kalendar | Dan obrade mora imati Izvjestavanje=1; izvještaj za prethodni dan |
+| defaults.dbo.KasnjenjaPL_Dnevna | FBA DPD (Dani za FL / DaniPrag za PL) | Čitljiv i prisutan odgovarajući presjek |
+| Bank reference (DataHub, zasebna konekcija) | Porezni/customer/GCC lookup | Ne poistovjećivati s finance connection stringom |
+
+UAT Development profil: FinanceMonthly:Enabled, FinanceMonthly:InternalByParty, FinanceDaily:Enabled uključeni; Production default isključen do odobrene aktivacije. FinanceMonthly__ConnectionString je tajna kroz odobreni Secret / lokalni user-secrets. Koristi se SQL username/password, ne Kerberos; SQL string mora odabrati SQL autentifikaciju bez integrated security. Builder zadržava odabrani auth, postavlja ConnectTimeout=5, Encrypt=true, TrustServerCertificate=true. Posljednje šifrira transport, ali ne provjerava identitet servera; evidentirati sigurnosni exception i s DBA/InfoSec planirati validaciju certifikata. Ne stavljati stvarne connection stringove, korisnike ili lozinke u dokument/log. FinanceDaily:Database=glava. Keycloak SPNEGO/Kerberos ostaje odvojena autentifikacija korisnika portala.
+
+Period discovery koristi katalog i direktne provjere do 12 završenih mjeseci kad katalog ne daje objekte; stariji periodi preko vidljivog kataloga ili eksplicitnog MonthlyTables. SELECT TOP(0) ne dokazuje prisutnost podataka. Generisanje provjerava odabrani datum i stvarne redove; FBA prvo učitava DPD, zatim exposure. Nema zamjene traženog datuma drugim datumom niti pretvaranja nedostupnog presjeka u nule. Nula je legitimna samo za dostupne podatke i odobrenu transformaciju.
+
+### 14.1.2 Performance, mapping i dijagnostika
+
+- SQL mjesečni command timeout 90 s; portal InternalMonthlyReports deadline 180 s, obični Reports 30 s. 3scale/OCP timeout provjeriti odvojeno. DPD pojedinačni command timeout 30 s. Ne produžavati timeout bez mjerenja.
+- SqlFinanceMonthlySource provjerava upotrebljiv indeks s vodećim client key (metadata timeout 5 s). Mali skup i odgovarajući tip/kolacija mogu koristiti native key lookup; kad nema odgovarajućeg indeksa ili skup zahtijeva drugačiji plan, preferira se jedan scan s HASH JOIN i parametriziranim skupom klijenata. Ne kreiraju se trajni indeksi niti stored procedure u izvornim bazama. DBA procjenjuje plan, IO, statistike, blokade i prikladan indeks; testirati vodeće nule, razmake i više klijenata.
+- Interni obračun i FBA UIKR nisu ista metrika; FBA isključuje FBA_BS 720; DPD null nije automatski 0. Preklapanje 1120101/1120103 za relevantne iznose zaustavlja obradu. Odobreni mapping i workbook reconciliation ostaju obavezni.
+- Dijagnostika: 409 finance.calendar_closed (legitimna zabrana dnevnog), 503 finance.query_timeout (SQL -2 u execution/read fazi), 503 finance.source_unavailable (npr. SQL 923 restricted mode ili 4060 nedostupna baza). Log Phase, SqlNumber/SqlErrors, broj klijenata/redova, ElapsedMs i TraceId prema dostupnosti. Bez raw SQL s identifikatorima, tajni ili klijentskih podataka. Razlikovati command timeout, otvaranje konekcije i gateway timeout.
+- Evidencija korisnice 21.12.2026 (lokalni test; nije ponovljen u dokumentacijskom pregledu): kalendar nema naredni označeni dan u momentu provjere; kasnije glava = RESTORING, defaults = ONLINE / RESTRICTED_USER bez pristupa; FinRep_db = ONLINE / MULTI_USER s pristupom. Mjesečni izvještaj sačuvan za 30.11.2026, obuhvat 1 od 3 lica. Potvrđuje parcijalno izvršenje, ne tačnost svih iznosa niti kompletnost registra. Dnevni/FBA ostaju blokirani dok odgovarajući izvor nije dostupan i usaglašen. DBA treba potvrditi raspored restore/restricted windows i pristup pod stvarnim runtime SQL loginom; ne mijenjati režim baze iz aplikacije.
+
+Detaljni read-only upiti i prihvatni testovi: [Regulatory reporting UAT](REGULATORY-REPORTING-UAT.md).
 
 ### 14.2 Field lineage review matrix
 
@@ -1398,7 +1433,7 @@ FBA monthly: period valid year/month, month end must precede current UTC date; c
 | Column | Source / mapping |
 |---|---|
 | Redni broj | row index + 1 |
-| ID / FBA | person.FbaId or blank |
+| ID / FBA | FBA identifikator nerezidenta; za rezidenta prazno (ne broj pasoša) |
 | Identifikacijski/matični broj | person.Identifier or blank |
 | Naziv / Ime i prezime | person.Name |
 | Regulatorno izvještavanje | item.Exposure from finance ReadForFba.TotalExposure |
@@ -1487,7 +1522,7 @@ dotnet test RelatedPartiesRegisterPortal/RelatedPartiesRegisterPortal.slnx -p:Us
 | Database__ApplyMigrations / UseNormalizedRegistry | default false; no auto shared migrations; normalized only approved cutover |
 | KeycloakSettings__Issuer/PublicIssuer/ClientId/ClientSecret/Audience | backend JWT and client contract; Audience optional (remove legacy variable in compatibility mode); no admin client credentials or service-account lookup required |
 | BankReference__Enabled/ServerName/Database/User/Password | DataHub, read-only approved override; partial credentials invalid |
-| FinanceMonthly__Enabled/ConnectionString/CustomerKeyColumn/Currency/BalanceColumn/OffBalanceColumn | approved finance source; MonthlyTables mappings |
+| FinanceMonthly__Enabled/ConnectionString/CustomerKeyColumn/Currency/BalanceColumn/OffBalanceColumn | approved SQL login via Secret; MonthlyTables mappings; InternalByParty and FinanceDaily__Enabled/Database; see 14.1.1 |
 | Email__From/SendEmailWithHtmlBodyUrl | backend HTTP mail |
 | Localization__LanguagesCodebook/LanguagePacksCodebook/DefaultLanguage | canonical LANGUAGES/LANGUAGE_PACKS and default BS |
 | Cors__AllowedOrigins, AllowedHosts | Approved origins and hosts. Backend requires no custom ReverseProxy settings, matching Data Products. |
@@ -1543,6 +1578,8 @@ Traceability Matrix: BR-01 → FR-03/04/05 → UC-03/04/05 → RULE-01..07 → r
 
 Execution commands in 15, backend SQL integration RBBH_TEST_SQLSERVER disposable server without initial catalog; creates/drops test DBs; never use production. BrowserHost synthetic loopback only, BROWSER_FIXTURE_ROLE admin/gost/kapital/PL/limiti/FL; npm ci, npx playwright install chromium, npm test under Tests/Web.Blazor.Browser. UseDistinctBrowserHostAssemblyName=true to avoid assembly collision. Lighthouse test fixture mobile/desktop budgets and populated dataset separately; actual UAT latency must be measured. CodeQL new run per branch and findings triage. Defect: title, env/commit, steps/data masked, expected/actual, impact, trace, severity and fix/retest. Test Summary: counts pass/fail/blocked/not run, open defects, exclusions, sign-off; not generated without execution.
 
+Dodatne regresije nakon source baselinea (Not run u dokumentacijskom zadatku): SQL username/password i odabrani auth nisu zamijenjeni integrated security; TLS/connection timeout opcije; period discovery bez vidljivog kataloga; exact-date daily/monthly; nedostajući DPD ili restricted/restoring source ne smije kreirati snapshot; indeksirani lookup vs bounded scan daje isti rezultat; djelimičan obuhvat, FBA nonresident ID, null DPD, overlap filtera, safe Phase/SqlNumber logovi; logout lifecycle i progress bez izmišljenog procenta. Postojeći testovi: FinanceConnectionOptionsTests, FinanceMonthlySourceSqlTests, ReportGenerationStatusTests, LogoutStateTests. Prije PROD usporediti SQL i workbook rezultate sa Finance/Risk; ne tretirati postojanje testova kao prolaz.
+
 ## 17. Operations & Application Support
 
 ### 17.1 Responsibilities/runbook
@@ -1556,6 +1593,7 @@ Application Support intake → classify business, permissions, infra or data →
 | 403 | current role/perms, actor constraints | Business/admin; no self-grant |
 | 404/HTML through gateway | prefix slash, relative route, method mapping, upstream redirects | Gateway |
 | 423 | period state and workflow | Period owner |
+| Report 409 / 503 | Calendar closed vs finance timeout/unavailable; SQL phase/number, source state i runtime login, gateway deadline | Finance/DBA/Gateway; bez bypassa |
 | DataHub search failure | read-only login, mapping, network vs missing/ambiguous customer | DBA/DataHub |
 | Readiness 503 | SQL connection, migration histories, normalized flag, schema grants | DBA/API; stop rollout |
 | Notifications not delivered | queued delivery, endpoint/config/identity, transient error; compare timestamps; mobile notification delay ≠ resend | Mail/API support |
@@ -1572,10 +1610,12 @@ Review roles/least privilege, renew TLS/rotate secrets, review security/dependen
 
 ### 18.1 Business users
 
+Zasebni vodič za Confluence: [Korisnički vodič](BUSINESS-USER-GUIDE-CONFLUENCE.md) i [Markdown s lokalnim vizualima](BUSINESS-USER-GUIDE.md). Ovdje je sažetak.
+
 1. Open approved environment URL with corporate browser after HIID login. SSO should open permitted home when central ticket/session valid. If prompt/loop persist, contact support; don't share credentials.
-2. Select module based on granted role. Search/filter lists; select record → detail. FL: choose residency, valid identifiers, relationship basis; if UZA_PORODICA choose valid existing related person and respect fixed fields. PL: use DataHub lookup, verify matched record and GCC before save. Missing data or unavailable service report separately.
+2. Select module based on granted role. Search/filter lists; select record in list → available actions. FL: choose residency, valid identifiers, relationship basis; if UZA_PORODICA choose valid existing related person and respect fixed fields. PL: use DataHub lookup, verify matched record and GCC before save. Missing data or unavailable service report separately.
 3. For edit/delete choose record, confirm change and review validation. Do not bypass locked period or dependent record warning. Review audit where authorized.
-4. Verifier opens eligible record, checks information and confirms as distinct user; creator cannot verify own record.
+4. Verifier opens eligible record, checks information and confirms as distinct user with the shared named FL/PL role and edit permission; creator cannot verify own record.
 5. Limits: select correct client/PL and active code, validate amount/date; capital: enter dated regular and supplementary value; review history/as-of.
 6. Import: download latest module template, preserve headers and code values, fill using approved data, upload, review row/field errors, correct and reimport rejected records according to outcome. Do not assume file success means all rows accepted. Export current list or report only with permission; sensitivity label and storage policy apply.
 7. Reports: choose date/month, generate if permitted, inspect source/provenance, reconcile and download. Not authoritative = do not submit.
@@ -1590,7 +1630,7 @@ Verify authorization before administration. Users: check unique username/email, 
 
 development is integration target; main approved stable baseline according to repo governance; release-vX.Y.Z branch and vX.Y.Z tag represent approved commit. Semantic versioning: major incompatible, minor feature, patch fix; decide against actual bank release rules. Prefer immutable published tags; moving existing tag requires explicit owners/consumer agreement and audit, not routine. Change request captures reason, FR/UC/RULE, affected modules/schema/API/permissions, risk, test/rollback, approvals and target. PR review including tests/code scan, build version, DB deploy order, exact gateway config, secret handling and smoke acceptance. CodeQL rerun main when release merged/promoted; don't dismiss alerts based only on old date. CI builds backend release image; independent IIS ZIP and DB delivery. 
 v1→v2 summary (source observed, exact release-to-release diff requires tag baselines): refactored .NET/RBI portal, authorization/identity linkage, DB normalization with compatible path, DB-only localization, import and validation, report/source provenance, read/delivery notices, controlled period/role workflow, no custom stored procedures, safe log corrections. Do not equate development commit with published tag without checking tag SHA. 
-Release notes: apply migration 20261128170000_TrackReleaseNotes. Build workflow packages Git commit metadata from the actual checkout; startup worker records it in the database according to the OCP environment. Deployment revisions are identified by version and immutable commit, and no OCP GitHub token or outbound GitHub API access is needed.
+Release notes: apply migration 20261128170000_TrackReleaseNotes. CI generiše metadata payload (RelatedPartiesRegister/Tools/release-notes/image_metadata.py); DB je izvor prikaza, uključujući compatibility GET /api/release-notes. Tracked endpoints podržavaju pregled i edit poslovnog komentara uz ReleaseNotesWrite; provjera environmenta i konkurentnosti promjene ostaju obavezne. Build workflow packages Git commit metadata from the actual checkout; startup worker records it in the database according to the OCP environment. Deployment revisions are identified by version and immutable commit, and no OCP GitHub token or outbound GitHub API access is needed.
 
 ## 20. Architecture Decision Records
 
@@ -1788,6 +1828,9 @@ The following test source files are reference evidence of intended coverage, not
 - `RelatedPartiesRegister/Tests/Backend.IntegrationTests/Tests/Registry/RegistryIntegrityTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.IntegrationTests/Tests/Registry/RegistryModelConfigurationTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.IntegrationTests/Tests/Report/FinanceMonthlySourceSqlTests.cs`
+- `RelatedPartiesRegister/Tests/Backend.UnitTests/Services/FinanceConnectionOptionsTests.cs`
+- `RelatedPartiesRegisterPortal/Tests/Web.Blazor.Tests/LogoutStateTests.cs`
+- `RelatedPartiesRegisterPortal/Tests/Web.Blazor.Tests/ReportGenerationStatusTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.IntegrationTests/Tests/Report/RegisterFiltersTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.IntegrationTests/Tests/Report/ReportAuthorizationTests.cs`
 - `RelatedPartiesRegister/Tests/Backend.IntegrationTests/Tests/Report/ReportExportIntegrationTests.cs`
