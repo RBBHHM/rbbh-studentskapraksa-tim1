@@ -1,0 +1,278 @@
+@page "/app/release-notes"
+@implements IDisposable
+@inject AuthenticationStateProvider AuthenticationState
+@inject IReleaseNotesApi Api
+@inject IProfileApi Profile
+
+<PageTitle>@T["release.title"]</PageTitle>
+<HeroBar Title="@T["release.title"]" Eyebrow="@T["nav.area.work"]" />
+@if (_loading) { <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div> }
+else
+{
+    <section class="release-workspace" aria-label="@T["release.title"]">
+        <div class="release-toolbar">
+            <div class="release-environments" role="group" aria-label="@T["release.environment"]">
+                <RbiButton Variant="@(_environment == "uat" ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)" aria-pressed="@(_environment == "uat" ? "true" : "false")" OnClick="SelectUatAsync" Disabled="_refreshing">@T["release.uat"]</RbiButton>
+                <RbiButton Variant="@(_environment == "prod" ? RbiButtonVariant.Primary : RbiButtonVariant.Secondary)" aria-pressed="@(_environment == "prod" ? "true" : "false")" OnClick="SelectProdAsync" Disabled="_refreshing">@T["release.prod"]</RbiButton>
+            </div>
+            <nav class="release-reference-links" aria-label="@T["release.references"]">
+                <a href="https://code.rbi.tech/raiffeisen/rbbh-code-related-parties-register" target="_blank" rel="noopener noreferrer">@T["release.repository"]</a>
+                <a href="https://code.rbi.tech/raiffeisen/rbbh-code-related-parties-register/blob/development/docs/RELATED-PARTIES-REGISTER-CONFLUENCE.md" target="_blank" rel="noopener noreferrer">@T["release.documentation"]</a>
+            </nav>
+        </div>
+        @if (_error is not null)
+        {
+            <RbiAlert Tone="RbiAlertTone.Danger" Title="@T[_error]" />
+            <div><RbiButton OnClick="LoadAsync" Disabled="_refreshing">@T["state.retry"]</RbiButton></div>
+        }
+        else if (_refreshing && _tracked.Items.Count == 0)
+        {
+            <div role="status"><RbiText>@T["state.loading"]</RbiText><RbiSkeleton /></div>
+        }
+        else if (_tracked.Items.Count == 0)
+        {
+            <div class="registry-surface"><RegistryEmpty /></div>
+        }
+        @if (_tracked.Items.Count > 0)
+        {
+            <div class="release-list">
+                @foreach (var release in _tracked.Items)
+                {
+                    <article @key="release.Id" class="release-card">
+                        <div class="release-card__content">
+                            <div class="release-card__heading">
+                                <h2>@T[_environment == "uat" ? "release.uat" : "release.prod"] @DisplayVersion(release.Version, release.Head)</h2>
+                                <RbiBadge Tone="RbiBadgeTone.Neutral">@T["release.commits"] (@release.CommitCount)</RbiBadge>
+                                @if (release.ModifiedAt is null)
+                                {
+                                    <RbiBadge Tone="RbiBadgeTone.Warning">@T["release.pending"]</RbiBadge>
+                                }
+                            </div>
+                            <div class="release-card__meta">
+                                <time datetime="@release.CreatedAt.ToString("O")">@release.CreatedAt.ToLocalTime().ToString("g")</time>
+                                <code class="release-hash">@ShortHash(release.Head)</code>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(release.Comment))
+                            {
+                                <p class="release-card__comment">@release.Comment</p>
+                            }
+                        </div>
+                        <RbiButton Variant="RbiButtonVariant.Secondary" Disabled="_refreshing" OnClick="() => OpenAsync(release)">@T["rolecatalog.details"]</RbiButton>
+                    </article>
+                }
+            </div>
+            @if (TotalPages > 1)
+            {
+                <RbiPagination CurrentPage="_page" CurrentPageChanged="ChangePageAsync" TotalPages="TotalPages"
+                    AccessibleLabel="@T["release.title"]" PreviousLabel="@T["common.back"]" PreviousAccessibleLabel="@T["legal.previous"]"
+                    NextLabel="@T["common.actions.continue"]" NextAccessibleLabel="@T["legal.next"]" PageAccessibleLabel="@(number => T.Format("legal.page", number))" />
+            }
+        }
+    </section>
+}
+@if (_details is { } details)
+{
+    <RbiDialog Open Class="app-form-dialog release-dialog" Title="@DisplayVersion(_selectedVersion ?? details.Head, details.Head)" CloseLabel="@T["common.close"]"
+        Dismissible="@(!_saving)" OpenChanged="CloseDetails">
+        <DialogBody>
+            <div class="release-detail">
+                <div class="release-detail__meta">
+                    <RbiBadge Tone="RbiBadgeTone.Neutral">@T[_environment == "uat" ? "release.uat" : "release.prod"]</RbiBadge>
+                    @if (_selectedDate is { } date)
+                    {
+                        <time datetime="@date.ToString("O")">@date.ToLocalTime().ToString("g")</time>
+                    }
+                    <code class="release-hash">@(details.PreviousHead is null ? ShortHash(details.Head) : $"{ShortHash(details.PreviousHead)} → {ShortHash(details.Head)}")</code>
+                </div>
+                <section class="release-comment" aria-labelledby="release-comment-title">
+                    <h3 id="release-comment-title">@T["release.comment"]</h3>
+                    @if (_detailNotice is not null)
+                    {
+                        <RbiAlert Tone="@(_saved ? RbiAlertTone.Success : RbiAlertTone.Danger)" Title="@T[_detailNotice]" />
+                        @if (_saveStatus is int status)
+                        {
+                            <p class="app-hint" role="status">HTTP @status</p>
+                        }
+                    }
+                    @if (_canEdit)
+                    {
+                        <label class="release-comment__label" for="release-comment">@T["release.edit-comment"]</label>
+                        <RbiTextArea Id="release-comment" Rows="4" maxlength="12000" Disabled="_saving" @bind-Value="_comment" UpdateMode="RbiInputUpdateMode.Input" />
+                        <div class="release-comment__actions">
+                            <RbiButton Disabled="@(_saving || _comment.Trim() == details.Comment)" Loading="_saving" LoadingLabel="@T["state.loading"]" OnClick="SaveAsync">@T["common.save"]</RbiButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="release-comment__text">@(string.IsNullOrWhiteSpace(details.Comment) ? T["release.pending"] : details.Comment)</p>
+                    }
+                </section>
+                <section class="release-changes" aria-labelledby="release-changes-title">
+                    <h3 id="release-changes-title">@T["release.commits"] (@details.Commits.Count)</h3>
+                    <div class="release-commit-list">
+                        @foreach (var commit in details.Commits.Skip((_commitPage - 1) * CommitPageSize).Take(CommitPageSize))
+                        {
+                            <article @key="commit.Sha" class="release-commit">
+                                <div class="release-commit__heading">
+                                    <h4>@CommitTitle(commit.Message)</h4>
+                                    <code class="release-hash">@ShortHash(commit.Sha)</code>
+                                </div>
+                                @if (CommitBody(commit.Message) is { Length: > 0 } body)
+                                {
+                                    <p class="release-commit__body">@body</p>
+                                }
+                            </article>
+                        }
+                    </div>
+                    @if (details.Commits.Count > CommitPageSize)
+                    {
+                        <RbiPagination @bind-CurrentPage="_commitPage" TotalPages="@((details.Commits.Count + CommitPageSize - 1) / CommitPageSize)"
+                            AccessibleLabel="@T["release.commits"]" PreviousLabel="@T["common.back"]" PreviousAccessibleLabel="@T["legal.previous"]"
+                            NextLabel="@T["common.actions.continue"]" NextAccessibleLabel="@T["legal.next"]" PageAccessibleLabel="@(number => T.Format("legal.page", number))" />
+                    }
+                </section>
+            </div>
+        </DialogBody>
+        <DialogFooter>
+            <RbiButton Variant="RbiButtonVariant.Secondary" Disabled="_saving" OnClick="() => CloseDetails(false)">@T["common.close"]</RbiButton>
+        </DialogFooter>
+    </RbiDialog>
+}
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _token;
+    public ReleaseNotes() => _token = _lifetime.Token;
+    [SupplyParameterFromQuery(Name = "environment")] public string? RequestedEnvironment { get; set; }
+    [SupplyParameterFromQuery(Name = "version")] public string? RequestedVersion { get; set; }
+    private string _environment = "uat";
+    private string? _openedVersion;
+    private const int CommitPageSize = 10;
+    private int _page = 1, _commitPage = 1;
+    private int? _saveStatus;
+    private string? _selectedVersion;
+    private DateTimeOffset? _selectedDate;
+    private int TotalPages => Math.Max(_page, _tracked.TotalPages ?? (_page + (_tracked.HasNext ? 1 : 0)));
+    private static string ShortHash(string hash) => hash[..Math.Min(12, hash.Length)];
+    private static string DisplayVersion(string version, string head) => version == head ? ShortHash(head) : version.Split('+', 2)[0];
+    private static string CommitTitle(string message) => message.Split('\n', 2)[0].Trim();
+    private static string CommitBody(string message) => message.Split('\n', 2) is { Length: 2 } parts ? parts[1].Trim() : "";
+    private TrackedReleasePage _tracked = new([], false);
+    private TrackedReleaseDetails? _details;
+    private string _comment = "";
+    private string? _error, _detailNotice;
+    private bool _canEdit, _loading = true, _refreshing, _disposed, _saving, _saved;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var environment = RequestedEnvironment == "prod" ? "prod" : "uat";
+        if (_loading || RequestedEnvironment is not null && _environment != environment)
+        {
+            _environment = environment;
+            _page = 1;
+            await LoadAsync();
+        }
+        if (RequestedVersion is { Length: > 0 and <= 50 } version && _openedVersion != version)
+        {
+            _openedVersion = version;
+            _selectedVersion = version;
+            _selectedDate = _tracked.Items.FirstOrDefault(row => row.Version == version)?.CreatedAt;
+            await OpenAsync(() => Api.FindAsync(environment, version, _token));
+        }
+    }
+
+    private Task SelectUatAsync() => ChangeEnvironmentAsync("uat");
+    private Task SelectProdAsync() => ChangeEnvironmentAsync("prod");
+
+    private async Task ChangeEnvironmentAsync(string environment)
+    {
+        if (_refreshing || _environment == environment) return;
+        _environment = environment;
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int page)
+    {
+        if (_refreshing || page < 1 || page > TotalPages) return;
+        _page = page;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_disposed || _refreshing) return;
+        _refreshing = true;
+        _error = null;
+        _tracked = new([], false);
+        try
+        {
+            if ((await AuthenticationState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated != true) return;
+            _tracked = await Api.TrackedAsync(_environment, _page, _token);
+        }
+        catch (RegistryApiException exception) { _error = exception.MessageKey; }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        finally { _loading = false; _refreshing = false; }
+    }
+
+    private Task OpenAsync(TrackedReleaseRow release)
+    {
+        _selectedVersion = release.Version;
+        _selectedDate = release.CreatedAt;
+        return OpenAsync(() => Api.DetailsAsync(release.Id, _token));
+    }
+
+    private async Task OpenAsync(Func<Task<TrackedReleaseDetails>> load)
+    {
+        _refreshing = true;
+        _error = _detailNotice = null;
+        _commitPage = 1;
+        _saveStatus = null;
+        _saved = false;
+        try
+        {
+            var detailTask = load();
+            var profileTask = Profile.GetAsync(_token);
+            await Task.WhenAll(detailTask, profileTask);
+            _canEdit = (await profileTask).Permissions.Contains("RELEASE_NOTES_MANAGE", StringComparer.Ordinal);
+            _details = await detailTask;
+            _comment = _details.Comment;
+        }
+        catch (RegistryApiException exception) { _error = exception.MessageKey; }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        finally { _refreshing = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || !_canEdit || _details is null || _comment.Trim() == _details.Comment) return;
+        _saving = true;
+        _detailNotice = null;
+        _saveStatus = null;
+        try
+        {
+            _details = await Api.SaveAsync(_details.Id, _comment, _details.ModifiedAt, _token);
+            _comment = _details.Comment;
+            _tracked = _tracked with
+            {
+                Items = _tracked.Items.Select(row => row.Id == _details.Id ? row with { ModifiedAt = _details.ModifiedAt, Comment = _details.Comment[..Math.Min(240, _details.Comment.Length)] } : row).ToArray()
+            };
+            _saved = true;
+            _detailNotice = "release.saved";
+        }
+        catch (RegistryApiException exception)
+        {
+            _saved = false;
+            _detailNotice = exception.MessageKey;
+            _saveStatus = (int?)exception.StatusCode;
+        }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        finally { _saving = false; }
+    }
+
+    private void CloseDetails(bool open)
+    {
+        if (!open && !_saving) _details = null;
+    }
+
+    public void Dispose() { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); }
+}

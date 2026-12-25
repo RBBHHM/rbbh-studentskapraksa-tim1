@@ -1,0 +1,40 @@
+@using System.Globalization
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+
+<!DOCTYPE html>
+<html lang="@CultureInfo.CurrentUICulture.Name" data-theme="light" data-theme-preference="system" data-display-density="@DisplayDensity">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <link rel="icon" type="image/png" href="_content/RBI.DesignSystem/assets/logos/rbi-bank-squared-col.png" />
+    <script src="@Assets["_content/RBI.DesignSystem/rbi-theme.js"]"></script>
+    <link rel="stylesheet" href="@Assets["_content/RBI.DesignSystem/rbi-design-system.css"]" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <HeadOutlet @rendermode="PageRenderMode" />
+</head>
+
+<body>
+    <Routes @rendermode="PageRenderMode" />
+    <script src="@Assets["app.js"]"></script>
+    @if (PageRenderMode is not null)
+    {
+        <script src="_framework/blazor.web.js"></script>
+    }
+</body>
+
+</html>
+
+@code {
+    // The UAT folder-publish profile already sets this target; local debugging stays standard.
+    private string DisplayDensity => string.Equals(Configuration["Deployment:Target"], "UAT", StringComparison.OrdinalIgnoreCase)
+        ? "compact" : "standard";
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    // Start interactive pages once. Static authentication routes still render on the server.
+    private static readonly IComponentRenderMode Interactive = new Microsoft.AspNetCore.Components.Web.InteractiveServerRenderMode(prerender: false);
+    private IComponentRenderMode? PageRenderMode => !HttpContext.AcceptsInteractiveRouting() ? null
+        : HttpContext.User.Identity?.IsAuthenticated == true && HttpContext.Request.Path.StartsWithSegments("/app")
+            ? Interactive : InteractiveServer;
+}

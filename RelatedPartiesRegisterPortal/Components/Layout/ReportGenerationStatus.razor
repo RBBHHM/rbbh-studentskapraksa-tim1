@@ -1,0 +1,22 @@
+<div class="reports-generation-status" role="status" data-testid="report-generating">
+    <div class="reports-generation-status__header">
+        <div class="reports-generation-status__copy">
+            <strong>@LoadingLabel</strong>
+            <span>@ReportLabel
+                @if (!string.IsNullOrWhiteSpace(PeriodLabel))
+                {
+                    <span class="reports-generation-status__period">@PeriodLabel</span>
+                }
+            </span>
+        </div>
+    </div>
+    @* Native indeterminate progress: the backend does not report a percentage.
+       Use the RBI progress styling without modifying the shared design system. *@
+    <progress class="rbi-progress reports-progress-track" aria-label="@LoadingLabel"></progress>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string LoadingLabel { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string ReportLabel { get; set; } = string.Empty;
+    [Parameter] public string? PeriodLabel { get; set; }
+}

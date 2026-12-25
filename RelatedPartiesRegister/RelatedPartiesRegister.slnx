@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="RelatedPartiesRegister.csproj" />
+  <Project Path="Tests/Backend.UnitTests/UnitTests.csproj" />
+  <Project Path="Tests/Backend.IntegrationTests/IntegrationTests.csproj" />
+</Solution>

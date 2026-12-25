@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+This file is used by the publish/package process of your Web project. You can customize the behavior of this process
+by editing this MSBuild file. In order to learn more about this please visit https://go.microsoft.com/fwlink/?LinkID=208121. 
+-->
+<Project>
+  <PropertyGroup>
+    <_PublishTargetUrl>C:\Users\hana.mahmutovic\source\repos\rbbh-studentskapraksa-tim1\RelatedPartiesRegisterPortal\bin/Publish/UAT/</_PublishTargetUrl>
+    <History>True|2026-12-17T08:08:56.2713938Z||;False|2026-12-17T09:08:14.6629367+01:00||;False|2026-12-17T09:07:06.9012512+01:00||;</History>
+    <LastFailureDetails />
+  </PropertyGroup>
+</Project>
