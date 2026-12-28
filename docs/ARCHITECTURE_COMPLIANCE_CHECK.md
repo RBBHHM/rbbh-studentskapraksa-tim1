@@ -21,8 +21,8 @@
 - Hana Mahmutović — solution design, development, QA i koordinacija projekta.
 - Anisa Ljumanović — Business Analyst.
 - Minela Ćorić Husić — Računovodstvo i finansijsko izvještavanje, koordinator.
-- Business Owner: TBD.
-- Application Owner: TBD.
+- Business Owner: Samra Hadzialagic Merzic.
+- Application Owner: Elvira Muratovic.
 - Architecture standard list (iz templatea; učešće i odobrenje nisu potvrđeni): Natasa Galijasevic (IT/enterprise architect), Adnan Nuhic (application architect), Ahmed Hasanagic (IT architect), Enis Hrnjic, Mirza Zukanovic, Anel Coko (technology architects), Biljana Pejic (data architect), Gordana Kovacevic (business architect), Emir Erkocevic (Card system architect), Bojan Ninic i Nadir Zuko (Development and maintenance of application and services), Zeljko Djakovic (Development and maintenance of Central system), Fedja Bogdanovic (IT Operations and support), Amela Rudalija (IT Controlling), Dragana Mandic (Informacijska Sigurnost), Kerim Sabljica (IT Governance), Fedja Koluder (head of IT).
 - Business Owner, Delivery Manager, Data Governance/Data Owner, Finance/Risk, IAM, DBA, OCP/3scale, IIS i Application Support — imenovanje i odgovornosti za formalni sign-off potvrditi.
 
@@ -41,19 +41,19 @@ Registar povezanih lica je interna RBBH aplikacija za centralizovano upravljanje
 |---|---|
 | Official application name | Registar povezanih lica |
 | Application type | Internal business web application |
-| Business Owner | TBD |
-| Application Owner | TBD |
+| Business Owner | Samra Hadzialagic Merzic |
+| Application Owner | Elvira Muratovic |
 | Business Analyst | Anisa Ljumanović |
 | Accounting and financial reporting coordinator | Minela Ćorić Husić |
 | IT Development and Database maintenance | Enis Bašagić |
 | Solution design | Completed |
 | Implementation | In progress |
-| UAT | Deployed |
-| PROD | Deployed; business testing in progress |
+| UAT | Deployed — https://rpregister.cbwebuat.mbdom.rbbh |
+| PROD | Deployed; business testing in progress — https://rpregister.mbdom.rbbh |
 | Business Go-Live | Nakon završetka svih poslovnih zahtjeva, uključujući regulatorno izvještavanje |
 | Target completion | March 2027 — tentative |
 | AdoIT application ID / CM service | TBD |
-| Deployment identifiers (IIS, OCP, gateway, SQL) | TBD |
+| Physical deployment identifiers (IIS servers, OCP namespace, gateway API, SQL) | TBD |
 | Architecture approvals | TBD |
 
 ### Remaining implementation activities
@@ -80,7 +80,7 @@ Rokovi su predloženi gate-ovi, ne dogovoreni datumi; vlasnike i datume potvrdit
 | C4 | Security review, IAM/gateway/TLS, rotacija ranije izloženog credentiala, privacy/retention, role i four-eyes testovi | Security / IAM / development | Prije narednog relevantnog PROD releasea |
 | C5 | UAT evidence, backup/restore, RTO/RPO, stress/performance, monitoring, rollback i immutable artifact promotion | QA / Operations | Prije narednog relevantnog PROD releasea |
 | C6 | Potvrditi AdoIT/CMDB nazive, EA domains, Business Capability Map, endpoint i interface inventory | EA / Operations | Prije formalnog ACC |
-| C7 | Dokumentovati legacy/EUC baseline, migraciju i eventualno gašenje prethodnog procesa | Business Owner | Prije cutover |
+| C7 | Kvantificirati EUC baseline, potvrditi migraciju i plan prestanka prethodnog XLS procesa | Business Owner | Prije cutover |
 | C8 | Pregled arhitekturnog uticaja planirane Vineto integracije | HR / Data Owner / EA | Prije aktivacije integracije |
 
 ### CIG + RBBH ADR pregled po tehnologiji
@@ -107,7 +107,7 @@ Referentni ACC Kreditnog kalkulatora navodi CIG/ADR nalaze iz 2026-12-03. To je 
 | Modernization of IT architecture | New technologies | Yes (design) — .NET 10, Blazor, container API, centralni IAM, reusable RBI libraries; CIG status C1. |
 | Reduce Complexity — Use of Data HUB | Near real time ODS/ODL | Partially — read-only DataHub customer/GCC; near-real-time SLA i ODS/ODL klasifikacija nisu potvrđeni. |
 | Modern integration platforms | REST, AMQ Broker/Streams | Partially — REST/3scale; SQL izvori; AMQ nije implementiran niti zahtijevan u dokumentovanom scope-u. |
-| Reduce technical debt | Legacy replacement | Partially — centralizacija, reusable platform, odvojeni slojevi; legacy baseline i mjerljiva redukcija TBD C7. |
+| Reduce technical debt | Legacy replacement | Partially — centralizacija, reusable platform, odvojeni slojevi; prethodni XLS proces potvrđen; mjerljiva redukcija TBD C7. |
 | Re-use first principle | Group components | Partially — centralni IAM/gateway i lokalne RBI runtime libraries; formalni group component status TBD. |
 | Shared applications and consolidations | Shared application | Partially — zajednički interni registar za više poslovnih uloga; group-wide shared status nije potvrđen. |
 | Data is shared, easily accessible Asset | Consistency, completeness, lineage | Partially — centralni SQL, validacije, role-based pristup, snapshots; potpuni lineage i Data Owner potvrda C2/C3. |
@@ -121,7 +121,7 @@ Referentni ACC Kreditnog kalkulatora navodi CIG/ADR nalaze iz 2026-12-03. To je 
 | Kriterij | Pitanje / objašnjenje | Usklađeno / Compliant |
 |---|---|---|
 | BCBS239/RDAR | Aggregation, integrity, lineage, automation, normal/stress reporting, BDL L1 | Partially — relevantno za exposure/limits/reporting; validacije, snapshots, audit i source checks postoje; formalni scope, potpunost, lineage, stress i reconciliation C2/C3/C5. |
-| EUC reduction | IT Strategy targets | Partially — centralni workflow i automatizovani obračuni smanjuju potrebu za ručnim radom; Excel ostaje za kontrolisani import/export. Baseline i target C7. |
+| EUC reduction | IT Strategy targets | Partially — centralni workflow i automatizovani obračuni smanjuju potrebu za ručnim radom; Excel ostaje za kontrolisani import/export. Prethodni XLS proces potvrđen; kvantitativni baseline i target C7. |
 | Other requirements | FBA, PCI DSS, GDPR | Partially — FBA/FINREP funkcionalnost, RBAC, audit i four-eyes; regulatorni mapping i privacy review obavezni. PCI DSS nije identificiran kao relevantan (nema dokumentovanog cardholder data); potvrditi scope. GDPR/lokalni propisi: lawful basis, retention, masking, recipients i prava subjekata potvrditi. |
 
 ### Data Architecture and Integrity
@@ -161,7 +161,7 @@ Formalni alignment Delivery Managera i Business Ownera s Data Governance nije po
 
 ### As-Is
 
-Prethodni poslovni proces, sistemi i EUC baseline: TBD (C7). Trenutni tehnički baseline je implementirano rješenje na development commit-u navedenom u Sources; UAT i PROD verzije postoje; u PROD okruženju se provodi poslovno testiranje. Aktivna poslovna upotreba počinje nakon završetka svih zahtjeva, uključujući regulatorno izvještavanje. Solution design je završen, implementacija je u toku. Preostale aktivnosti uključuju integraciju NuGet paketa, refaktoring, dovršetak regulatornog izvještavanja i integraciju s HR aplikacijom Vineto. Planirani završetak implementacije je mart 2027. (indikativno).
+Po osnovu dostavljenih finansijskih i nefinansijskih podataka iz različitih organizacionih jedinica (HR, Retail, NRT Risk, Sekretarijat, Odjel pravnih poslova, Finansije i dr.), podaci su se objedinjavali u XLS formatu u skladu sa zahtjevima FBA. Cilj novog rješenja je centralizacija evidencije i obrada podataka u aplikaciji, uz kontrolisani Excel import/export. Kvantitativni EUC baseline i plan prestanka prethodnog procesa: TBD (C7). Trenutni tehnički baseline je implementirano rješenje na development commit-u navedenom u Sources; UAT i PROD verzije postoje; u PROD okruženju se provodi poslovno testiranje. Aktivna poslovna upotreba počinje nakon završetka svih zahtjeva, uključujući regulatorno izvještavanje. Solution design je završen, implementacija je u toku. Preostale aktivnosti uključuju integraciju NuGet paketa, refaktoring, dovršetak regulatornog izvještavanja i integraciju s HR aplikacijom Vineto. Planirani završetak implementacije je mart 2027. (indikativno).
 
 ### To-Be
 
@@ -191,7 +191,7 @@ flowchart LR
 
 | App name (logical) | New/Existing/Retired | Description | External/Internal | Deployment info | Vendor | CM service |
 |---|---|---|---|---|---|---|
-| RelatedPartiesRegisterPortal | Existing — implementation in progress | UI, server-side auth session, REST client | Internal | Windows IIS, single worker; hostname TBD | Interno | TBD |
+| RelatedPartiesRegisterPortal | Existing — implementation in progress | UI, server-side auth session, REST client | Internal | Windows IIS, single worker; UAT: rpregister.cbwebuat.mbdom.rbbh; PROD: rpregister.mbdom.rbbh; fizički server TBD | Interno | TBD |
 | RelatedPartiesRegister API | New solution / implemented | Business logic, reporting, authorization | Internal | OCP container, .NET 10; namespace/host TBD | Interno | TBD |
 | Registry SQL database | New solution / implemented | Registry, permissions, audit, snapshots | Internal | SQL Server; DB/server/OS TBD | Microsoft / interno schema | TBD |
 | Keycloak | Existing dependency | IAM/SSO | Internal | Central IAM; host TBD | Keycloak | TBD |
