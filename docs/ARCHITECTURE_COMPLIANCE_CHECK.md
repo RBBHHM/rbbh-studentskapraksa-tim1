@@ -13,7 +13,7 @@
 
 | Date of change | Changes | Author | Type | Architecture Check Performed on | Result | Next check |
 |---|---|---|---|---|---|---|
-| 2026-12-25 | Self-assessment prema tehničkoj dokumentaciji i baseline commit-u | Hana Mahmutović (project team; draft pripremljen uz AI) | Design review draft | Pending EA review | Proposed compliant with conditions | Prije PROD Go/NoGo |
+| 2026-12-28 | Design-Check i Application Registration; pregled implementacije i otvorenih aktivnosti | Hana Mahmutović | Design review draft | Pending EA review | Proposed compliant with conditions | Prije narednog relevantnog PROD releasea |
 
 **Involved persons/roles**
 
@@ -37,11 +37,11 @@ Rokovi su predloženi gate-ovi, ne dogovoreni datumi; vlasnike i datume potvrdit
 
 | ID | Condition / evidence required | Proposed owner | Gate |
 |---|---|---|---|
-| C1 | Aktuelna CIG i lokalna ADR provjera, formalne exceptions/approvals za .NET, IIS, SQL, OCP i gateway; plan 3scale lifecycle | EA / platform | Prije PROD Go/NoGo |
+| C1 | Aktuelna CIG i lokalna ADR provjera, formalne exceptions/approvals za .NET, IIS, SQL, OCP i gateway; plan 3scale lifecycle | EA / platform | Prije narednog relevantnog PROD releasea |
 | C2 | Data lineage source-to-report, BDL Level 1, BCBS239/RDAR scope i Data Governance alignment | Data Governance / Finance / Risk | Prije regulatorne upotrebe |
 | C3 | Potvrditi dostupnost tačnih presjeka, read-only runtime pristup, FBA/FINREP mapping, obuhvat i reconciliation | Finance / DBA / Business Owner | Prije regulatorne upotrebe |
-| C4 | Security review, IAM/gateway/TLS, rotacija ranije izloženog credentiala, privacy/retention, role i four-eyes testovi | Security / IAM / development | Prije PROD |
-| C5 | UAT evidence, backup/restore, RTO/RPO, stress/performance, monitoring, rollback i immutable artifact promotion | QA / Operations | Prije PROD |
+| C4 | Security review, IAM/gateway/TLS, rotacija ranije izloženog credentiala, privacy/retention, role i four-eyes testovi | Security / IAM / development | Prije narednog relevantnog PROD releasea |
+| C5 | UAT evidence, backup/restore, RTO/RPO, stress/performance, monitoring, rollback i immutable artifact promotion | QA / Operations | Prije narednog relevantnog PROD releasea |
 | C6 | Potvrditi AdoIT/CMDB nazive, EA domains, Business Capability Map, endpoint i interface inventory | EA / Operations | Prije formalnog ACC |
 | C7 | Dokumentovati legacy/EUC baseline, migraciju i eventualno gašenje prethodnog procesa | Business Owner | Prije cutover |
 | C8 | HR/Vineto integraciju tretirati kao zasebnu buduću promjenu; odobriti mapping i security prije implementacije | HR / Data Owner | Prije HR integracije |
@@ -124,7 +124,7 @@ Formalni alignment Delivery Managera i Business Ownera s Data Governance nije po
 
 ### As-Is
 
-Postojeći poslovni proces i prethodni sistemi/EUC nisu dovoljno dokumentovani za pouzdanu rekonstrukciju. Ne pretpostavlja se da su svi prethodni procesi Excel-based. Potvrditi legacy inventory, izvore, ručne kontrole, migraciju i cutover (C7). Trenutni tehnički baseline je implementirano rješenje na development commit-u navedenom u Sources; UAT/PROD stanje i formalni acceptance nisu izvedeni iz source code-a.
+Postojeći poslovni proces i prethodni sistemi/EUC nisu dovoljno dokumentovani za pouzdanu rekonstrukciju. Ne pretpostavlja se da su svi prethodni procesi Excel-based. Potvrditi legacy inventory, izvore, ručne kontrole, migraciju i cutover (C7). Trenutni tehnički baseline je implementirano rješenje na development commit-u navedenom u Sources; UAT i PROD verzije postoje. Solution design je završen, implementacija je u toku. Preostale aktivnosti uključuju integraciju NuGet paketa, refaktoring, dovršetak regulatornog izvještavanja i integraciju s HR aplikacijom Vineto. Formalni acceptance pojedinačnih funkcionalnosti potrebno je potvrditi.
 
 ### To-Be
 
@@ -154,7 +154,7 @@ flowchart LR
 
 | App name (logical) | New/Existing/Retired | Description | External/Internal | Deployment info | Vendor | CM service |
 |---|---|---|---|---|---|---|
-| RelatedPartiesRegisterPortal | New solution / implemented | UI, server-side auth session, REST client | Internal | Windows IIS, single worker; hostname TBD | Interno | TBD |
+| RelatedPartiesRegisterPortal | Existing — implementation in progress | UI, server-side auth session, REST client | Internal | Windows IIS, single worker; hostname TBD | Interno | TBD |
 | RelatedPartiesRegister API | New solution / implemented | Business logic, reporting, authorization | Internal | OCP container, .NET 10; namespace/host TBD | Interno | TBD |
 | Registry SQL database | New solution / implemented | Registry, permissions, audit, snapshots | Internal | SQL Server; DB/server/OS TBD | Microsoft / interno schema | TBD |
 | Keycloak | Existing dependency | IAM/SSO | Internal | Central IAM; host TBD | Keycloak | TBD |
