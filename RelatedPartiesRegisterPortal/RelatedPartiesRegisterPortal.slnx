@@ -1,0 +1,12 @@
+<Solution>
+  <Project Path="RelatedPartiesRegisterPortal.csproj" />
+  <Project Path="Tests/Web.Blazor.Tests/Web.Blazor.Tests.csproj" />
+  <Project Path="Tests/Web.Blazor.BrowserHost/Web.Blazor.BrowserHost.csproj" />
+  <Project Path="Platform/RBI.DesignSystem/RBI.DesignSystem.csproj" />
+  <Project Path="Platform/RBI.Hosting/RBI.Hosting.csproj" />
+  <Project Path="Platform/RBI.Forms/RBI.Forms.csproj" />
+  <Project Path="Platform/RBI.Authorization/RBI.Authorization.csproj" />
+  <Project Path="Platform/RBI.Localization/RBI.Localization.csproj" />
+  <Project Path="Platform/RBI.ApiCore/RBI.ApiCore.csproj" />
+  <Project Path="Platform/RBI.Authentication/RBI.Authentication.csproj" />
+</Solution>

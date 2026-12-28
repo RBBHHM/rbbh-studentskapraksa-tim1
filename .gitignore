@@ -80,3 +80,4 @@ nunit-*.xml
 node_modules/
 
 **/.vs/
+*.csproj.user
