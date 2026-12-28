@@ -9,16 +9,20 @@
 **Check type:**
 - [ ] Quick-Check
 - [ ] Solution-Check (base for Go / NoGo decision)
-- [x] Design-Check (draft)
+- [x] Design-Check
 
 | Date of change | Changes | Author | Type | Architecture Check Performed on | Result | Next check |
 |---|---|---|---|---|---|---|
-| 2026-12-28 | Design-Check i Application Registration; pregled implementacije i otvorenih aktivnosti | Hana Mahmutović | Design review draft | Pending EA review | Proposed compliant with conditions | Prije narednog relevantnog PROD releasea |
+| 2026-12-28 | Design-Check i Application Registration; pregled implementacije i otvorenih aktivnosti | Hana Mahmutović | Design review | Pending EA review | Proposed compliant with conditions | Prije narednog relevantnog PROD releasea |
 
 **Involved persons/roles**
 
 - Enis Bašagić — IT Development and Database maintenance (potvrđeno učešće).
-- Hana Mahmutović — project team, development, QA i koordinacija.
+- Hana Mahmutović — solution design, development, QA i koordinacija projekta.
+- Anisa Ljumanović — Business Analyst.
+- Minela Ćorić Husić — Računovodstvo i finansijsko izvještavanje, koordinator.
+- Business Owner: TBD.
+- Application Owner: TBD.
 - Architecture standard list (iz templatea; učešće i odobrenje nisu potvrđeni): Natasa Galijasevic (IT/enterprise architect), Adnan Nuhic (application architect), Ahmed Hasanagic (IT architect), Enis Hrnjic, Mirza Zukanovic, Anel Coko (technology architects), Biljana Pejic (data architect), Gordana Kovacevic (business architect), Emir Erkocevic (Card system architect), Bojan Ninic i Nadir Zuko (Development and maintenance of application and services), Zeljko Djakovic (Development and maintenance of Central system), Fedja Bogdanovic (IT Operations and support), Amela Rudalija (IT Controlling), Dragana Mandic (Informacijska Sigurnost), Kerim Sabljica (IT Governance), Fedja Koluder (head of IT).
 - Business Owner, Delivery Manager, Data Governance/Data Owner, Finance/Risk, IAM, DBA, OCP/3scale, IIS i Application Support — imenovanje i odgovornosti za formalni sign-off potvrditi.
 
@@ -30,6 +34,39 @@
 - [ ] Not architecture compliant
 
 Registar povezanih lica je interna RBBH aplikacija za centralizovano upravljanje fizičkim i pravnim licima povezanim s Bankom, kapitalom, limitima izloženosti i regulatornim izvještavanjem. Podržava verifikaciju po principu četiri oka, audit trail, kontrolu pristupa i perioda, import/export i generisanje dnevnih, mjesečnih, FBA i FINREP izvještaja. Rješenje razdvaja Blazor Interactive Server portal na IIS-u, ASP.NET Core 10 REST API na OCP-u iza 3scale gatewaya i SQL Server persistence. Centralni Keycloak omogućava OIDC/SSO; DataHub i finansijski izvori koriste se za referentne i izvještajne podatke. Portal nema direktan DB pristup. Aplikacija ne podnosi automatski regulatorne izvještaje.
+
+### Application Registration and implementation status
+
+| Registration attribute | Value |
+|---|---|
+| Official application name | Registar povezanih lica |
+| Application type | Internal business web application |
+| Business Owner | TBD |
+| Application Owner | TBD |
+| Business Analyst | Anisa Ljumanović |
+| Accounting and financial reporting coordinator | Minela Ćorić Husić |
+| IT Development and Database maintenance | Enis Bašagić |
+| Solution design | Completed |
+| Implementation | In progress |
+| UAT | Deployed |
+| PROD | Deployed; business testing in progress |
+| Business Go-Live | Nakon završetka svih poslovnih zahtjeva, uključujući regulatorno izvještavanje |
+| Target completion | March 2027 — tentative |
+| AdoIT application ID / CM service | TBD |
+| Deployment identifiers (IIS, OCP, gateway, SQL) | TBD |
+| Architecture approvals | TBD |
+
+### Remaining implementation activities
+
+| Activity | Status |
+|---|---|
+| Integracija RBI Design NuGet paketa umjesto trenutnih source references | Pending |
+| Refaktoring aplikativnog koda | Pending |
+| Dovršetak regulatornog izvještavanja | In progress |
+| Integracija s HR aplikacijom Vineto | Pending |
+| Završno poslovno testiranje i aktivacija poslovne upotrebe | Pending |
+
+Planirani završetak: mart 2027. (indikativno). Postojanje PROD deploymenta ne predstavlja poslovni Go-Live. Preostale razvojne aktivnosti nisu same po sebi odstupanja od arhitekturnih standarda.
 
 ### Conditions and follow-up activities
 
@@ -44,7 +81,7 @@ Rokovi su predloženi gate-ovi, ne dogovoreni datumi; vlasnike i datume potvrdit
 | C5 | UAT evidence, backup/restore, RTO/RPO, stress/performance, monitoring, rollback i immutable artifact promotion | QA / Operations | Prije narednog relevantnog PROD releasea |
 | C6 | Potvrditi AdoIT/CMDB nazive, EA domains, Business Capability Map, endpoint i interface inventory | EA / Operations | Prije formalnog ACC |
 | C7 | Dokumentovati legacy/EUC baseline, migraciju i eventualno gašenje prethodnog procesa | Business Owner | Prije cutover |
-| C8 | HR/Vineto integraciju tretirati kao zasebnu buduću promjenu; odobriti mapping i security prije implementacije | HR / Data Owner | Prije HR integracije |
+| C8 | Pregled arhitekturnog uticaja planirane Vineto integracije | HR / Data Owner / EA | Prije aktivacije integracije |
 
 ### CIG + RBBH ADR pregled po tehnologiji
 
@@ -62,7 +99,7 @@ Referentni ACC Kreditnog kalkulatora navodi CIG/ADR nalaze iz 2026-12-03. To je 
 
 ### Agilna ciljana arhitektura / Agile target architecture
 
-| Princip | Pitanje / objašnjenje | Usklađeno / Compliant (self-assessment) |
+| Princip | Pitanje / objašnjenje | Usklađeno / Compliant (architecture assessment) |
 |---|---|---|
 | Minimize dependencies | Microservices, REST | Partially — modularni backend, REST preko gatewaya; nije skup nezavisnih microservices; SQL source coupling ostaje. |
 | Omnichannel architecture | API GW, IAM, Feedzai, Countly | Partially — 3scale, Keycloak OAuth2/OIDC; interni alat, nema customer channel; Feedzai/Countly N/A prema trenutnom scope-u; direktni CBS API nije potvrđen. |
@@ -116,7 +153,7 @@ Formalni alignment Delivery Managera i Business Ownera s Data Governance nije po
 
 ### Documentation and Oversight
 
-- [x] Architecture documentation is up-to-date and accessible — repository baseline i Confluence draft; formalna objava TBD.
+- [x] Architecture documentation is up-to-date and accessible — repository baseline i Confluence documentation; formalna objava TBD.
 - [ ] Impact on BCBS 239 assessed and documented — preliminarna procjena ovdje, formalni C2.
 - [ ] Solution complies with current architecture principles — formalni CIG/EA review C1.
 
@@ -124,13 +161,13 @@ Formalni alignment Delivery Managera i Business Ownera s Data Governance nije po
 
 ### As-Is
 
-Postojeći poslovni proces i prethodni sistemi/EUC nisu dovoljno dokumentovani za pouzdanu rekonstrukciju. Ne pretpostavlja se da su svi prethodni procesi Excel-based. Potvrditi legacy inventory, izvore, ručne kontrole, migraciju i cutover (C7). Trenutni tehnički baseline je implementirano rješenje na development commit-u navedenom u Sources; UAT i PROD verzije postoje. Solution design je završen, implementacija je u toku. Preostale aktivnosti uključuju integraciju NuGet paketa, refaktoring, dovršetak regulatornog izvještavanja i integraciju s HR aplikacijom Vineto. Formalni acceptance pojedinačnih funkcionalnosti potrebno je potvrditi.
+Prethodni poslovni proces, sistemi i EUC baseline: TBD (C7). Trenutni tehnički baseline je implementirano rješenje na development commit-u navedenom u Sources; UAT i PROD verzije postoje; u PROD okruženju se provodi poslovno testiranje. Aktivna poslovna upotreba počinje nakon završetka svih zahtjeva, uključujući regulatorno izvještavanje. Solution design je završen, implementacija je u toku. Preostale aktivnosti uključuju integraciju NuGet paketa, refaktoring, dovršetak regulatornog izvještavanja i integraciju s HR aplikacijom Vineto. Planirani završetak implementacije je mart 2027. (indikativno).
 
 ### To-Be
 
 Interni portal na IIS-u koristi Blazor Interactive Server i RBI Design runtime libraries. Browser komunicira HTTPS/SignalR; portal izvršava OIDC Authorization Code + PKCE prema centralnom Keycloak-u, uz centralni HIID/YubiKey/SPNEGO/Kerberos gdje je konfigurisan. Tokeni ostaju server-side; Secure/HttpOnly cookie i single IIS worker sa in-memory token sessions; recycle zahtijeva reauthentication. Portal šalje bearer token preko 3scale do ASP.NET Core API na OCP-u. API validira token i lokalne DB grants; identity mapping koristi IAM-managed preferred_username i subject link. Backend jedini pristupa registry DB-u, čita odobrene DataHub/finance izvore i koristi HTTP email service. EF Core, Mapster, ClosedXML, Serilog i Prometheus podržavaju persistence, mapping, workbooks i observability. Swagger je non-production. Nema application-owned stored procedures niti startup DDL na OCP-u; DB promjene su zasebno pregledane.
 
-**Scope:** FL/PL, povezane osobe, kapital, limiti, verifikacija, period lock, daily/monthly/FBA/FINREP, korisnici/role/role requests, codebooks, localization, audit, notifications, release notes. HR/Vineto je buduća integracija; automatsko regulatorno podnošenje nije u scope-u.
+**Scope:** FL/PL, povezane osobe, kapital, limiti, verifikacija, period lock, daily/monthly/FBA/FINREP, korisnici/role/role requests, codebooks, localization, audit, notifications, release notes. Vineto HR integracija je preostala implementacijska aktivnost; automatsko regulatorno podnošenje nije u scope-u.
 
 **What is being retired:** TBD; C7. **Design considerations:** C1–C8; posebno source availability, token session recycle, data privacy, gateway lifecycle i izvještajni sign-off.
 
@@ -225,14 +262,14 @@ Proposed mapping: Business Architecture — related-party management, exposure/l
 | No formal lineage/reconciliation or stress evidence | Regulatory reliability | Data Governance alignment, BDL, completeness, approved mapping, stress tests | C2/C3/C5 open |
 | Privacy/security evidence incomplete | Sensitive personal and financial data | Security review, credential rotation, retention, access review, audit | C4 open |
 
-No formal escalation decision, MB approval or Go/NoGo is claimed. This is Design-Check self-assessment; EA determines alternatives and escalation requirements.
+No formal escalation decision, MB approval or Go/NoGo is claimed. This is Design-Check architecture assessment; EA determines alternatives and escalation requirements.
 
 ## 4. Need for additional check?
 
 - [x] yes
 - [ ] no
 
-Formal EA/CIG review and Data Governance/Finance/Risk assessment; security and operational readiness review before PROD; repeat ACC for material HR integration or gateway/platform changes. Production promotion only after UAT approval and confirmed immutable artifact/release controls.
+Formal EA/CIG review and Data Governance/Finance/Risk assessment; security and operational readiness review before business Go-Live; repeat ACC for material HR integration or gateway/platform changes. Production promotion only after UAT approval and confirmed immutable artifact/release controls.
 
 ## Sources
 
@@ -241,6 +278,6 @@ Formal EA/CIG review and Data Governance/Finance/Risk assessment; security and o
 - [Repository README at baseline](https://github.com/RBBHHM/rbbh-studentskapraksa-tim1/blob/eec4bdfba63f2f017eaa29b58b1207159a52ad7e/README.md).
 - [Related Parties Register Confluence technical documentation at baseline](https://github.com/RBBHHM/rbbh-studentskapraksa-tim1/blob/eec4bdfba63f2f017eaa29b58b1207159a52ad7e/docs/RELATED-PARTIES-REGISTER-CONFLUENCE.md), especially sections 06–16, API inventory and reporting evidence.
 - [Editable architecture diagrams](ARCHITECTURE_COMPLIANCE_CHECK.drawio).
-- CIG, RBBH ADR register, AdoIT, CMDB, approved business capability map and signed UAT/EA/Data Governance evidence: not directly available for this assessment; obtain before formal approval.
+- CIG, RBBH ADR register, AdoIT, CMDB, approved Business Capability Map and formal EA/Data Governance approvals: TBD.
 
-Baseline: `eec4bdfba63f2f017eaa29b58b1207159a52ad7e`. Documentation-only assessment; no runtime tests executed, no infrastructure or production changes.
+Baseline: `eec4bdfba63f2f017eaa29b58b1207159a52ad7e`. Architecture assessment scope: solution design and implementation status. Formal EA approval: TBD.
