@@ -423,6 +423,11 @@
     "legal.gcc-name": "GCC-Name",
     "legal.gcc-unavailable": "Die GCC-Datenquelle ist derzeit nicht verfügbar oder nicht eingerichtet. Das Feld bleibt leer, bis die Quelle verfügbar ist.",
     "legal.large-exposure": "Großkreditengagement",
+    "legal.exposure.large": "Groß",
+    "legal.exposure.date": "Meldestichtag",
+    "legal.exposure.capital": "Kernkapital",
+    "legal.exposure.share": "Anteil an GCC",
+    "legal.exposure.unavailable": "Berechnung nicht verfügbar",
     "legal.validation.gcc": "Die GCC-Nummer darf nur Ziffern enthalten.",
     "legal.validation.name": "Geben Sie einen Namen mit höchstens 100 Zeichen ein.",
     "legal.validation.tax": "Prüfen Sie die Steuernummer: Erforderlich sind 13 Ziffern mit gültiger Prüfziffer.",
@@ -789,3 +794,4 @@
     "errors.verification-provenance-required": "Verifizierung nicht möglich, da die ursprüngliche erstellende Person des Eintrags nicht zuverlässig festgestellt werden kann. Wenden Sie sich an einen Administrator."
   }
 }
+

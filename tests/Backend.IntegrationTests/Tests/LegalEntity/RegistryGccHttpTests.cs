@@ -42,13 +42,13 @@ public sealed class RegistryGccHttpTests : AuthenticatedApiFixture
     }
 
     [Fact]
-    public async Task GccNameIsServerResolvedAndOmittedFieldsPreserveStoredValues()
+    public async Task GccNameIsServerResolvedAndManualExposureIsIgnored()
     {
         var response = await Client.PostAsJsonAsync("/api/legal-entities", Legal("123")); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(); var id = body.GetProperty("id").GetInt64();
-        Assert.Equal("Authoritative fixture group", body.GetProperty("gccName").GetString()); Assert.True(body.GetProperty("isLargeExposure").GetBoolean());
+        Assert.Equal("Authoritative fixture group", body.GetProperty("gccName").GetString()); Assert.Equal(JsonValueKind.Null, body.GetProperty("isLargeExposure").ValueKind);
         var update = await Client.PutAsJsonAsync($"/api/legal-entities/{id}", Legal(null, null)); Assert.Equal(HttpStatusCode.OK, update.StatusCode);
-        body = await update.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal("123", body.GetProperty("gccNumber").GetString()); Assert.True(body.GetProperty("isLargeExposure").GetBoolean());
+        body = await update.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal("123", body.GetProperty("gccNumber").GetString()); Assert.Equal(JsonValueKind.Null, body.GetProperty("isLargeExposure").ValueKind);
         _source.Verify(source => source.Group("123", It.IsAny<CancellationToken>()), Times.Once);
     }
     [Theory]
@@ -121,7 +121,7 @@ public sealed class RegistryGccHttpTests : AuthenticatedApiFixture
     public async Task LegacyCreateWithoutGccDoesNotInventSourceValuesAndPagedLookupIsStable()
     {
         var response = await Client.PostAsJsonAsync("/api/legal-entities", Legal(null, null)); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal(JsonValueKind.Null, body.GetProperty("gccName").ValueKind); Assert.False(body.GetProperty("isLargeExposure").GetBoolean());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(); Assert.Equal(JsonValueKind.Null, body.GetProperty("gccName").ValueKind); Assert.Equal(JsonValueKind.Null, body.GetProperty("isLargeExposure").ValueKind);
         await InDatabase(async db =>
         {
             for (var index = 0; index < 25; index++) db.LegalEntities.Add(new() { Name = "Lookup " + index.ToString("D2"), CreatedBy = "fixture" });
@@ -132,3 +132,4 @@ public sealed class RegistryGccHttpTests : AuthenticatedApiFixture
         Assert.Equal("Lookup 20", page.GetProperty("items")[0].GetProperty("name").GetString());
     }
 }
+

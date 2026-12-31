@@ -43,7 +43,23 @@ else
                         <thead><tr><th scope="col">@T["legal.name"]</th><th scope="col" class="registry-center">@T["person.residency"]</th><th scope="col">@T["legal.tax"]</th><th scope="col">@T["legal.registration"]</th><th scope="col">@T["person.fba"]</th><th scope="col">@T["legal.gcc"]</th><th scope="col" class="registry-center">@T["legal.large-exposure"]</th><th scope="col">@T["person.basis"]</th><th scope="col" class="registry-center">@T["common.status"]</th>@if (_canEdit || _canDelete) { <th scope="col" class="registry-center registry-actions-cell">@T["common.actions"]</th> }</tr></thead>
             <tbody>@foreach (var entity in _entities)
             {
-                <tr @key="entity.Id"><td>@entity.Name</td><td class="registry-center"><Indicator Kind="@(entity.IsResident ? "yes" : "no")" Label="@T[entity.IsResident ? "person.resident" : "person.nonresident"]" /></td><td>@Dash(entity.TaxNumber)</td><td>@Dash(entity.MaticniBroj)</td><td>@Dash(entity.FbaId)</td><td>@Dash(entity.GccNumber is { Length: > 0 } ? $"{entity.GccNumber} — {entity.GccName}" : null)</td><td class="registry-center">@(entity.IsLargeExposure is { } large ? (large ? T["common.yes"] : T["common.no"]) : "—")</td><td>@Dash(entity.BasisOfConnection)</td><td class="registry-center"><Indicator Kind="@entity.Status.ToLowerInvariant()" Label="@T[$"status.{entity.Status.ToLowerInvariant()}"]" /></td>
+                <tr @key="entity.Id"><td>@entity.Name</td><td class="registry-center"><Indicator Kind="@(entity.IsResident ? "yes" : "no")" Label="@T[entity.IsResident ? "person.resident" : "person.nonresident"]" /></td><td>@Dash(entity.TaxNumber)</td><td>@Dash(entity.MaticniBroj)</td><td>@Dash(entity.FbaId)</td><td>@Dash(entity.GccNumber is { Length: > 0 } ? $"{entity.GccNumber} — {entity.GccName}" : null)</td><td class="registry-center">@if (entity.LargeExposure is { } exposure)
+                    {
+                        <details class="registry-exposure">
+                            <summary><strong>@(exposure.Percentage.ToString("N2"))%</strong> @if (exposure.IsLargeExposure) { <span>@T["legal.exposure.large"]</span> }</summary>
+                            <div>@T["legal.exposure.date"]: @exposure.ReportDate.ToString("dd.MM.yyyy")</div>
+                            <div>40007: @exposure.GrossExposure.ToString("N2") BAM</div>
+                            <div>40008: @exposure.ValueAdjustments.ToString("N2") BAM</div>
+                            <div>40009: @exposure.NetExposure.ToString("N2") BAM</div>
+                            <div>@T["legal.exposure.capital"]: @exposure.CoreCapital.ToString("N2") BAM</div>
+                            @if (exposure.GroupPercentage is { } groupPercentage)
+                            {
+                                <div>GCC: @(exposure.GroupNetExposure?.ToString("N2")) BAM (@(groupPercentage.ToString("N2"))%)</div>
+                                <div>@T["legal.exposure.share"]: @(exposure.MemberShare is { } share ? share.ToString("N2") + "%" : "—")</div>
+                            }
+                        </details>
+                    }
+                    else { <span>@T["legal.exposure.unavailable"]</span> }</td><td>@Dash(entity.BasisOfConnection)</td><td class="registry-center"><Indicator Kind="@entity.Status.ToLowerInvariant()" Label="@T[$"status.{entity.Status.ToLowerInvariant()}"]" /></td>
                     @if (_canEdit || _canDelete)
                     {
                         <td class="registry-actions-cell"><div class="registry-row-actions">
@@ -281,3 +297,4 @@ else
     }
     public void Dispose() { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); }
 }
+

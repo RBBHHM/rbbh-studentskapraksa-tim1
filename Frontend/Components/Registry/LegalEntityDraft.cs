@@ -19,8 +19,6 @@ public sealed class LegalEntityDraft
     /// <summary>Bank GCC number chosen from the lookup; the server resolves and stores the name. Null keeps the optional link empty.</summary>
     public string? GccNumber { get; set; }
     public string? GccName { get; set; }
-    /// <summary>Unknown (null) for historical records; the backend defaults new records to false.</summary>
-    public bool? IsLargeExposure { get; set; }
     // Preserve the legacy column for API and workbook compatibility.
     private string? LegacyMatbroj { get; set; }
     public static LegalEntityDraft From(LegalEntity entity) => new()
@@ -37,7 +35,6 @@ public sealed class LegalEntityDraft
         DateTo = entity.DateTo,
         GccNumber = entity.GccNumber,
         GccName = entity.GccName,
-        IsLargeExposure = entity.IsLargeExposure,
         LegacyMatbroj = entity.Matbroj
     };
     /// <summary>Copies the fields mapped to the authoritative customer record.</summary>
@@ -74,7 +71,7 @@ public sealed class LegalEntityDraft
         static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         return new(IsResident!.Value, IsResident == true ? Clean(TaxNumber) : null, Clean(MaticniBroj),
             IsResident == false ? Clean(FbaId) : null, Name!.Trim(), Clean(LegacyMatbroj), BasisOfConnection!,
-            ConnectedWithBank, DateFrom, DateTo, Clean(GccNumber), IsLargeExposure);
+            ConnectedWithBank, DateFrom, DateTo, Clean(GccNumber));
     }
     public static bool ValidTaxNumber(string? value)
     {
@@ -84,3 +81,4 @@ public sealed class LegalEntityDraft
         return (check >= 10 ? 0 : check) == value[12] - '0';
     }
 }
+

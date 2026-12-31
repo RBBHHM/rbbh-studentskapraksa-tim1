@@ -6,7 +6,7 @@ public sealed record LegalEntity(long Id, bool IsResident, string? TaxNumber, st
     string? FbaId, string Name, string? Matbroj, string BasisOfConnection, string? ConnectionDescription,
     bool? ConnectedWithBank, DateTime? DateFrom, DateTime? DateTo, string Status,
     string CreatedBy, DateTime CreatedAt, string? ModifiedBy, DateTime? ModifiedAt,
-    string? VerifiedBy, DateTime? VerifiedAt, string? GccNumber = null, string? GccName = null, bool? IsLargeExposure = null)
+    string? VerifiedBy, DateTime? VerifiedAt, string? GccNumber = null, string? GccName = null, bool? IsLargeExposure = null, LargeExposureDetails? LargeExposure = null)
 {
     // Existing UI searches scalar response metadata too. Keep that behavior
     // explicit; the narrower server search is not a drop-in replacement.
@@ -20,6 +20,12 @@ public sealed record LegalEntity(long Id, bool IsResident, string? TaxNumber, st
             ModifiedAt?.ToString("O"), VerifiedBy, VerifiedAt?.ToString("O")];
         return values.Any(value => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)?.Contains(term, StringComparison.OrdinalIgnoreCase) == true);
     }
+}
+public sealed record LargeExposureDetails(DateTime ReportDate, decimal CoreCapital, decimal GrossExposure,
+    decimal ValueAdjustments, decimal NetExposure, decimal Percentage, bool IndividualLarge,
+    decimal? GroupNetExposure, decimal? GroupPercentage, bool? GroupLarge, decimal? MemberShare, string? GccNumber)
+{
+    public bool IsLargeExposure => IndividualLarge || GroupLarge == true;
 }
 public sealed record LegalEntityPage(IReadOnlyList<LegalEntity> Items, int Total, int Page, int PageSize, bool RequiresGcc = false);
 public sealed record LegalEntityRequest(bool IsResident, string? TaxNumber, string? MaticniBroj,
@@ -104,3 +110,4 @@ internal sealed class UnconfiguredLegalEntitiesApi : ILegalEntitiesApi
     public Task<GccPage> GccAsync(string search = "", CancellationToken token = default) => Unavailable<GccPage>();
     public Task<BankCustomerPage> CustomersAsync(string search = "", CancellationToken token = default) => Unavailable<BankCustomerPage>();
 }
+

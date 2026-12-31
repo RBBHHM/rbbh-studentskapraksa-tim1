@@ -12,7 +12,7 @@ public sealed class ReportFinalizationSqlTests : ReportFinalizationFixture
 {
     protected override bool UseSql => true;
     [SqlServerFact]
-    public async Task NewSnapshotRetainsRegistryGccAndExposureMetadataAfterSourceEditsWithoutChangingAmounts()
+    public async Task NewSnapshotRetainsRegistryGccButDoesNotTrustManualExposure()
     {
         await SeedExposure();
         await InDatabase(async db =>
@@ -27,7 +27,7 @@ public sealed class ReportFinalizationSqlTests : ReportFinalizationFixture
             var report = await db.Reports.SingleAsync(); saved = report.DataSnapshot!; reportId = report.Id;
             using var snapshot = System.Text.Json.JsonDocument.Parse(saved); var row = snapshot.RootElement[0];
             Assert.Equal("42", row.GetProperty("GccNumber").GetString()); Assert.Equal("Fixture GCC", row.GetProperty("GccName").GetString());
-            Assert.True(row.GetProperty("IsLargeExposure").GetBoolean()); Assert.Equal(1m, row.GetProperty("CurrentExposure").GetDecimal());
+            Assert.Equal(JsonValueKind.Null, row.GetProperty("IsLargeExposure").ValueKind); Assert.Equal(1m, row.GetProperty("CurrentExposure").GetDecimal());
             Assert.False(row.GetProperty("IsLimitBreached").GetBoolean()); Assert.Equal(0, report.ClientsWithBreachedLimit);
             Assert.Equal(1m, report.TotalExposure); Assert.Equal("local.clientlimits", report.DataSource);
             var entity = await db.LegalEntities.SingleAsync(); entity.GccNumber = "99"; entity.GccName = "Changed source"; entity.IsLargeExposure = false;
@@ -62,3 +62,4 @@ public sealed class ReportFinalizationSqlTests : ReportFinalizationFixture
         finally { await db.Database.EnsureDeletedAsync(); }
     }
 }
+

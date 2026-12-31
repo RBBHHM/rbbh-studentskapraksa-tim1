@@ -67,6 +67,9 @@ namespace RBBH.ConnectedParties.IoC
             services.AddScoped<ILegalEntityService, LegalEntityService>();
             services.AddOptions<FinanceMonthlyOptions>().Bind(configuration.GetSection("FinanceMonthly"));
             services.AddScoped<IFinanceMonthlySource, SqlFinanceMonthlySource>();
+            services.AddOptions<LargeExposureOptions>().Bind(configuration.GetSection("LargeExposure"));
+            services.AddScoped<ILargeExposureSource, SqlLargeExposureSource>();
+            services.AddScoped<LargeExposureService>();
             services.AddScoped<IReportService, ReportService>();
             services.AddScoped<ILimitService, LimitService>();
             services.AddScoped<ICapitalService, CapitalService>();
@@ -88,3 +91,4 @@ namespace RBBH.ConnectedParties.IoC
         }
     }
 }
+

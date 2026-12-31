@@ -46,6 +46,7 @@ public class LegalEntity
     public string? Matbroj { get; set; }
     [StringLength(50)] public string? GccNumber { get; set; }
     [StringLength(200)] public string? GccName { get; set; }
+    // Legacy database column retained for rolling deployment only; never used for classification.
     public bool? IsLargeExposure { get; set; }
 
     // ── Osnov i opis povezanosti ──────────────────────────────────────────────
@@ -102,3 +103,4 @@ public class LegalEntity
      
     public bool IsActive { get; set; } = true;
 }
+

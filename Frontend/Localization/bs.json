@@ -423,6 +423,11 @@
     "legal.gcc-name": "GCC naziv",
     "legal.gcc-unavailable": "Izvor GCC podataka trenutno nije dostupan ili nije podešen. Polje ostaje prazno dok izvor ne postane dostupan.",
     "legal.large-exposure": "Velika izloženost",
+    "legal.exposure.large": "Velika",
+    "legal.exposure.date": "Izvještajni datum",
+    "legal.exposure.capital": "Osnovni kapital",
+    "legal.exposure.share": "Učešće u GCC-u",
+    "legal.exposure.unavailable": "Nema obračuna",
     "legal.validation.gcc": "GCC broj mora sadržavati samo cifre.",
     "legal.validation.name": "Unesite naziv do 100 znakova.",
     "legal.validation.tax": "Provjerite porezni broj: obavezno je 13 cifara s ispravnom kontrolnom cifrom.",
@@ -789,3 +794,4 @@
     "errors.verification-provenance-required": "Verifikacija nije moguća jer nije pouzdano poznato ko je kreirao ovaj zapis. Obratite se administratoru."
   }
 }
+

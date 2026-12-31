@@ -225,11 +225,11 @@ test("GCC lookup: unavailable source is stated honestly; an available source off
   await gcc.focus();
   await dialog.getByRole("option", { name: /1001/ }).click();
   await expect(required).toHaveCount(0);
-  await dialog.getByRole("radiogroup", { name: "Velika izloženost", exact: false }).getByRole("radio", { name: "Da", exact: true }).check();
+  await expect(dialog.getByRole("radiogroup", { name: "Velika izloženost", exact: false })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
   await dialog.getByRole("button", { name: "Sačuvaj", exact: true }).click(); await expect(dialog).not.toBeVisible();
   const row = page.getByRole("row", { name: /Gcc Company/ });
-  await expect(row).toContainText("1001 — Fixture Group A"); await expect(row.getByRole("cell", { name: "Da", exact: true })).toBeVisible();
+  await expect(row).toContainText("1001 — Fixture Group A"); await expect(row.getByRole("cell", { name: "Nema obračuna", exact: true })).toBeVisible();
 });
 
 test("bank customer lookup never invents data and can fill the legal form from an available source", async ({ page, request }) => {
@@ -254,3 +254,4 @@ test("bank customer lookup never invents data and can fill the legal form from a
   }
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
+

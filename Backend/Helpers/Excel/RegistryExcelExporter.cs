@@ -8,7 +8,7 @@ public static class RegistryExcelExporter
     public static byte[] Create(
         string sheetName,
         IReadOnlyList<string> headers,
-        IEnumerable<IReadOnlyList<object?>> rows)
+        IEnumerable<IReadOnlyList<object?>> rows, IReadOnlyCollection<LargeExposureReportRow>? exposure = null)
     {
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add(SafeSheetName(sheetName));
@@ -36,6 +36,7 @@ public static class RegistryExcelExporter
         sheet.Style.Font.FontName = "Arial";
         sheet.Style.Font.FontSize = 10;
 
+        if (exposure is not null) LargeExposureWorksheet.Add(workbook, exposure);
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
@@ -79,3 +80,4 @@ public static class RegistryExcelExporter
         return safe.Length > 31 ? safe[..31] : safe;
     }
 }
+
