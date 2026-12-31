@@ -60,9 +60,10 @@ public class LegalEntityController : ControllerBase
         var items = await _legalEntityService.GetAllForExportAsync();
         var bytes = RegistryExcelExporter.Create(
             "Pravna lica",
-            ["Naziv", "Rezidentnost", "Porezni broj", "FBA ID", "Matbroj", "Osnov povezanosti", "Opis povezanosti", "Povezano lice s Bankom", "Datum od", "Datum do", "Matični broj registracije", "GCC broj", "GCC naziv", "Velika izloženost", "Status", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno"],
+            ["Naziv", "Rezidentnost", "Porezni broj", "FBA ID", "Matbroj", "Osnov povezanosti", "Opis povezanosti", "Povezano lice s Bankom", "Datum od", "Datum do", "Matični broj registracije", "GCC broj", "GCC naziv", "Velika izloženost (%)", "Status", "Kreirao", "Kreirano", "Izmijenio", "Izmijenjeno"],
             items.Select(item => (IReadOnlyList<object?>)
-            [item.Name, item.IsResident ? "Rezident" : "Nerezident", item.TaxNumber, item.FbaId, item.Matbroj, item.BasisOfConnection, item.ConnectionDescription, item.ConnectedWithBank, item.DateFrom, item.DateTo, item.MaticniBroj, item.GccNumber, item.GccName, item.IsLargeExposure, item.Status, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt]));
+            [item.Name, item.IsResident ? "Rezident" : "Nerezident", item.TaxNumber, item.FbaId, item.Matbroj, item.BasisOfConnection, item.ConnectionDescription, item.ConnectedWithBank, item.DateFrom, item.DateTo, item.MaticniBroj, item.GccNumber, item.GccName, item.LargeExposure?.Percentage, item.Status, item.CreatedBy, item.CreatedAt, item.ModifiedBy, item.ModifiedAt]),
+            items.Select(item => new LargeExposureReportRow(item.Name, item.Matbroj ?? item.MaticniBroj, item.GccNumber, item.LargeExposure)).ToArray());
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"pravna-lica-{DateTime.UtcNow:yyyyMMdd-HHmm}.xlsx");
     }
 
@@ -237,3 +238,4 @@ public class LegalEntityController : ControllerBase
     private static object Err(string message, string? field = null) =>
         new { errors = new[] { new { field, message } } };
 }
+

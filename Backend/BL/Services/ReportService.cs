@@ -16,12 +16,13 @@ public class ReportService : IReportService
     private readonly ILogger<ReportService> _logger;
     private readonly IHttpContextAccessor? _actor;
     private readonly IFinanceMonthlySource? _finance;
+    private readonly LargeExposureService? _largeExposure;
     private CancellationToken Cancellation => _actor?.HttpContext?.RequestAborted ?? default;
 
-    public ReportService(ConnectedPartiesDbContext context, ILogger<ReportService> logger, IHttpContextAccessor? actor = null, IFinanceMonthlySource? finance = null)
+    public ReportService(ConnectedPartiesDbContext context, ILogger<ReportService> logger, IHttpContextAccessor? actor = null, IFinanceMonthlySource? finance = null, LargeExposureService? largeExposure = null)
     {
         _context = context;
-        _logger = logger; _actor = actor; _finance = finance;
+        _logger = logger; _actor = actor; _finance = finance; _largeExposure = largeExposure;
     }
 
     public async Task<ReportDTO> GenerateDailyReportAsync(string createdBy)
@@ -57,6 +58,8 @@ public class ReportService : IReportService
         if (month is < 1 or > 12) throw new ValidationException("month", BackendMessages.Message("errors.report.month.range"));
         var reportDate = new DateTime(year, month, 1);
         var snapshot = await BuildExposureSnapshotAsync(year, month);
+        var largeExposure = _largeExposure?.Enabled == true
+            ? await BuildLargeExposureReport(new DateTime(year, month, DateTime.DaysInMonth(year, month))) : null;
 
         var report = new Report
         {
@@ -65,7 +68,7 @@ public class ReportService : IReportService
             TotalClients = snapshot.Count,
             ClientsWithBreachedLimit = snapshot.Count(s => s.IsLimitBreached),
             TotalExposure = SnapshotTotal(snapshot),
-            DataSnapshot = JsonSerializer.Serialize(snapshot),
+            DataSnapshot = largeExposure is null ? JsonSerializer.Serialize(snapshot) : JsonSerializer.Serialize(new MonthlySnapshot(snapshot, largeExposure)),
             DataSource = _finance?.Enabled == true ? "finance.monthlyhistory" : "local.clientlimits",
             CreatedBy = createdBy,
             CreatedAt = DateTime.UtcNow,
@@ -144,10 +147,32 @@ public class ReportService : IReportService
     {
         var report = await _context.Reports.AsNoTracking().FirstOrDefaultAsync(item => item.Id == reportId && item.IsActive)
             ?? throw new ValidationException("reportId", BackendMessages.Message("validation.report.missing"));
-        var snapshot = string.IsNullOrWhiteSpace(report.DataSnapshot)
-            ? []
-            : JsonSerializer.Deserialize<List<ExposureSnapshotRow>>(report.DataSnapshot) ?? [];
-        return GenerateExposureExcel(snapshot, BackendMessages.Message("workbook.report.title", BackendMessages.Message(report.ReportType == "DAILY" ? "labels.report.daily" : "labels.report.monthly"), report.ReportDate));
+        List<ExposureSnapshotRow> snapshot = [];
+        List<LargeExposureReportRow>? largeExposure = null;
+        if (!string.IsNullOrWhiteSpace(report.DataSnapshot))
+        {
+            if (report.DataSnapshot.TrimStart().StartsWith("{"))
+            {
+                var monthly = JsonSerializer.Deserialize<MonthlySnapshot>(report.DataSnapshot);
+                snapshot = monthly?.Rows ?? [];
+                largeExposure = monthly?.LargeExposure;
+            }
+            else snapshot = JsonSerializer.Deserialize<List<ExposureSnapshotRow>>(report.DataSnapshot) ?? [];
+        }
+        return GenerateExposureExcel(snapshot, BackendMessages.Message("workbook.report.title", BackendMessages.Message(report.ReportType == "DAILY" ? "labels.report.daily" : "labels.report.monthly"), report.ReportDate), largeExposure);
+    }
+
+    private sealed record MonthlySnapshot(List<ExposureSnapshotRow> Rows, List<LargeExposureReportRow> LargeExposure);
+
+    private async Task<List<LargeExposureReportRow>> BuildLargeExposureReport(DateTime date)
+    {
+        var entities = await _context.LegalEntities.AsNoTracking().Where(e => e.IsActive && (e.DateFrom == null || e.DateFrom <= date) && (e.DateTo == null || e.DateTo >= date))
+            .Select(e => new { e.Name, Key = e.Matbroj ?? e.MaticniBroj, e.GccNumber }).Take(20001).ToListAsync(Cancellation);
+        if (entities.Count > 20000 || entities.Any(e => string.IsNullOrWhiteSpace(e.Key)) || entities.GroupBy(e => e.Key).Any(g => g.Count() > 1))
+            throw new BusinessRuleException(409, "finance.registry_reconciliation");
+        var values = await _largeExposure!.Calculate(entities.Select(e => new ExposureTarget(e.Key, e.GccNumber)).ToArray(), date, Cancellation);
+        if (entities.Any(e => !values.ContainsKey(e.Key!))) throw new BusinessRuleException(503, "finance.incomplete_period");
+        return entities.Select(e => new LargeExposureReportRow(e.Name, e.Key, e.GccNumber, values[e.Key!])).ToList();
     }
 
     // ─── Privatne metode ────────────────────────────────────────────────────
@@ -167,7 +192,7 @@ public class ReportService : IReportService
             orderby entity.Name, entity.Id
             select new { Metadata = limit.TipLimita == DL.Entities.Limiti.Limit.LegacyExposureType ? limit.Komentar : null,
             Row = new ExposureSnapshotRow { Naziv = entity.Name, Matbroj = entity.Matbroj,
-                GccNumber = entity.GccNumber, GccName = entity.GccName, IsLargeExposure = entity.IsLargeExposure,
+                GccNumber = entity.GccNumber, GccName = entity.GccName,
                 ExposureLimit = limit.OdobreniLimit ?? 0,
                 CurrentExposure = limit.TipLimita == DL.Entities.Limiti.Limit.LegacyExposureType
                     ? limit.MaksimalnaOcekivanaUtilizacija ?? 0 : 0,
@@ -273,7 +298,7 @@ public class ReportService : IReportService
             rows.Select(r => (IReadOnlyList<object?>)
             [r.Naziv, r.IsResident ? "Rezident" : "Nerezident", r.FbaId, r.TaxNumber, r.MaticniBroj, r.Matbroj, r.TipLimita, r.OdobreniLimit, r.MaksimalnaOcekivanaUtilizacija, r.RokOcekivaneUtilizacije, r.Komentar, r.RegulatorniKapital, r.OsnovniKapital]));
 
-    private static byte[] GenerateExposureExcel(List<ExposureSnapshotRow> rows, string sheetTitle)
+    private static byte[] GenerateExposureExcel(List<ExposureSnapshotRow> rows, string sheetTitle, IReadOnlyCollection<LargeExposureReportRow>? largeExposure = null)
     {
         using var workbook = new XLWorkbook();
         var ws = workbook.Worksheets.Add("Izvještaj");
@@ -345,6 +370,7 @@ public class ReportService : IReportService
         ws.Column(1).Width = Math.Max(ws.Column(1).Width, 28);
         ws.SheetView.FreezeRows(3);
 
+        if (largeExposure is not null) LargeExposureWorksheet.Add(workbook, largeExposure);
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
@@ -379,7 +405,7 @@ public class ReportService : IReportService
     /// <summary>Snapshot reda izloženosti/kapitala klijenta — koristi se za DataSnapshot izvještaja (Kapital modul).</summary>
     private sealed class ExposureSnapshotRow
     {
-        // Registry metadata captured at generation, not a new finance classification rule.
+        // Legacy report shape; new monthly classification is stored separately.
         public string? GccNumber { get; set; }
         public string? GccName { get; set; }
         public bool? IsLargeExposure { get; set; }
@@ -412,3 +438,4 @@ public class ReportService : IReportService
         public decimal? OsnovniKapital { get; set; }
     }
 }
+

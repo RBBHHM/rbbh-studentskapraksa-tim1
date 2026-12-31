@@ -22,13 +22,15 @@ public partial class LegalEntityService : ILegalEntityService
     private readonly ILogger<LegalEntityService> _logger;
     private readonly IHttpContextAccessor? _actor;
     private readonly IBankReferenceSource? _bank;
+    private readonly LargeExposureService? _largeExposure;
 
-    public LegalEntityService(ConnectedPartiesDbContext context, ILogger<LegalEntityService> logger, IHttpContextAccessor? actor = null, IBankReferenceSource? bank = null)
+    public LegalEntityService(ConnectedPartiesDbContext context, ILogger<LegalEntityService> logger, IHttpContextAccessor? actor = null, IBankReferenceSource? bank = null, LargeExposureService? largeExposure = null)
     {
         _context = context;
         _logger = logger;
         _actor = actor;
         _bank = bank;
+        _largeExposure = largeExposure;
     }
 
     /// <inheritdoc />
@@ -65,6 +67,7 @@ public partial class LegalEntityService : ILegalEntityService
         var total = page == 1 && items.Count < pageSize ? items.Count : await query.CountAsync(cancellation);
 
         await FillConnectionDescriptions(items, cancellation);
+        await FillLargeExposure(items, cancellation);
 
         return new LegalEntityListDTO
         {
@@ -82,6 +85,7 @@ public partial class LegalEntityService : ILegalEntityService
             .Select(DtoProjection).ToListAsync(_actor?.HttpContext?.RequestAborted ?? default);
         if (items.Count > 5000) throw new ValidationException("file", BackendMessages.Message("errors.workbook.export.limit"));
         await FillConnectionDescriptions(items, _actor?.HttpContext?.RequestAborted ?? default);
+        await FillLargeExposure(items, _actor?.HttpContext?.RequestAborted ?? default);
         return items;
     }
 
@@ -93,7 +97,7 @@ public partial class LegalEntityService : ILegalEntityService
             .Where(e => e.Id == id && e.IsActive)
             .Select(DtoProjection)
             .FirstOrDefaultAsync(cancellation);
-        if (item is not null) await FillConnectionDescriptions([item], cancellation);
+        if (item is not null) { await FillConnectionDescriptions([item], cancellation); await FillLargeExposure([item], cancellation); }
         return item;
     }
 
@@ -119,7 +123,7 @@ public partial class LegalEntityService : ILegalEntityService
             Name = dto.Name.Trim(),
             GccNumber = gcc?.Number,
             GccName = gcc?.Name,
-            IsLargeExposure = dto.IsLargeExposure ?? false,
+            IsLargeExposure = null,
             Matbroj = ResolveRegistrationNumber(bankCustomer, dto.Matbroj),
             BasisOfConnection = dto.BasisOfConnection.Trim(),
             ConnectedWithBank = dto.ConnectedWithBank,
@@ -168,7 +172,7 @@ public partial class LegalEntityService : ILegalEntityService
 
         var before = MapToDto(entity);
         if (dto.GccNumber is not null) { entity.GccNumber = gcc?.Number; entity.GccName = gcc?.Name; }
-        if (dto.IsLargeExposure.HasValue) entity.IsLargeExposure = dto.IsLargeExposure.Value;
+        entity.IsLargeExposure = null;
         entity.IsResident = dto.IsResident;
         entity.TaxNumber = dto.IsResident ? dto.TaxNumber?.Trim() : null;
         entity.FbaId = dto.IsResident ? null : dto.FbaId?.Trim();
@@ -449,6 +453,26 @@ public partial class LegalEntityService : ILegalEntityService
         return item;
     }
 
+    private async Task FillLargeExposure(IReadOnlyCollection<LegalEntityDTO> items, CancellationToken ct)
+    {
+        if (_largeExposure?.Enabled != true || items.Count == 0) return;
+        try
+        {
+            var values = await _largeExposure.Calculate(items.Select(i => new ExposureTarget(i.Matbroj ?? i.MaticniBroj, i.GccNumber)).ToArray(), null, ct);
+            foreach (var item in items)
+                if ((item.Matbroj ?? item.MaticniBroj) is { } key && values.TryGetValue(key, out var value) && value.GccNumber == item.GccNumber &&
+                    (item.DateFrom == null || item.DateFrom.Value.Date <= value.ReportDate) && (item.DateTo == null || item.DateTo.Value.Date >= value.ReportDate))
+                {
+                    item.LargeExposure = value; item.IsLargeExposure = value.IsLargeExposure;
+                }
+        }
+        catch (BusinessRuleException error) when (error.Status is 409 or 503)
+        {
+            // Missing source/capital is unknown, never a negative classification.
+            _logger.LogWarning("Large exposure calculation unavailable. Code {Code}", error.Code);
+        }
+    }
+
     private async Task FillConnectionDescriptions(IReadOnlyCollection<LegalEntityDTO> items, CancellationToken ct)
     {
         if (items.Count == 0) return;
@@ -483,7 +507,7 @@ public partial class LegalEntityService : ILegalEntityService
         MaticniBroj = e.MaticniBroj,
         FbaId = e.FbaId,
         Name = e.Name,
-        GccNumber = e.GccNumber, GccName = e.GccName, IsLargeExposure = e.IsLargeExposure,
+        GccNumber = e.GccNumber, GccName = e.GccName,
         Matbroj = e.Matbroj,
         BasisOfConnection = e.BasisOfConnection,
         ConnectedWithBank = e.ConnectedWithBank,
@@ -501,3 +525,4 @@ public partial class LegalEntityService : ILegalEntityService
     private static readonly Func<LegalEntity, LegalEntityDTO> DtoMapper = DtoProjection.Compile();
     private static LegalEntityDTO MapToDto(LegalEntity entity) => DtoMapper(entity);
 }
+

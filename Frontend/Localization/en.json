@@ -423,6 +423,11 @@
     "legal.gcc-name": "GCC name",
     "legal.gcc-unavailable": "The GCC data source is currently unavailable or not configured. The field stays empty until the source is available.",
     "legal.large-exposure": "Large exposure",
+    "legal.exposure.large": "Large",
+    "legal.exposure.date": "Reporting date",
+    "legal.exposure.capital": "Core capital",
+    "legal.exposure.share": "Share of GCC",
+    "legal.exposure.unavailable": "Calculation unavailable",
     "legal.validation.gcc": "The GCC number must contain digits only.",
     "legal.validation.name": "Enter a name of up to 100 characters.",
     "legal.validation.tax": "Check the tax number: 13 digits with a valid check digit are required.",
@@ -789,3 +794,4 @@
     "errors.verification-provenance-required": "Verification is unavailable because the original record creator cannot be verified. Contact an administrator."
   }
 }
+

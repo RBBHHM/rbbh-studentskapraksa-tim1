@@ -33,7 +33,7 @@ public partial class LegalEntityService
         .. ImportColumns,
         new("Matični broj registracije", "Matični broj registracije", "Registration number"),
         new("GCC broj", "GCC broj", "GCC number"), new("GCC naziv", "GCC naziv", "GCC name"),
-        new("Velika izloženost", "Velika izloženost", "Large exposure"),
+        new("Velika izloženost", "Velika izloženost", "Large exposure", "Velika izloženost (%)"),
         new("Status", "Status"), new("Kreirao", "Kreirao", "Created by"), new("Kreirano", "Kreirano", "Created at"),
         new("Izmijenio", "Izmijenio", "Modified by"), new("Izmijenjeno", "Izmijenjeno", "Modified at")
     ];
@@ -123,8 +123,7 @@ public partial class LegalEntityService
                     DateFrom           = dateFrom,
                     DateTo             = dateTo,
                     MaticniBroj = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, 11)) : null,
-                    GccNumber = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, 12)) : null,
-                    IsLargeExposure = isV2 ? ParseExposure(ExcelImportSchema.CellText(ws.Cell(row, 14))) : null
+                    GccNumber = isV2 ? ExcelImportSchema.CellText(ws.Cell(row, 12)) : null
                 };
                 ValidateCreateDto(dto);
                 choices.Check("OSNOV_POVEZANOSTI", dto.BasisOfConnection, "basisOfConnection");
@@ -147,7 +146,7 @@ public partial class LegalEntityService
                     Name = dto.Name,
                     Matbroj = ResolveRegistrationNumber(bankCustomer, dto.Matbroj),
                     MaticniBroj = ResolveRegistrationNumber(bankCustomer, dto.MaticniBroj),
-                    GccNumber = gcc?.Number, GccName = gcc?.Name, IsLargeExposure = dto.IsLargeExposure ?? false,
+                    GccNumber = gcc?.Number, GccName = gcc?.Name, IsLargeExposure = null,
                     BasisOfConnection = dto.BasisOfConnection,
                     ConnectedWithBank = dto.ConnectedWithBank,
                     DateFrom = dto.DateFrom,
@@ -197,11 +196,6 @@ public partial class LegalEntityService
         return result;
     }
 
-    private static bool? ParseExposure(string value) => string.IsNullOrWhiteSpace(value) ? null
-        : value.Equals("DA", StringComparison.OrdinalIgnoreCase) || value.Equals("YES", StringComparison.OrdinalIgnoreCase) ? true
-        : value.Equals("NE", StringComparison.OrdinalIgnoreCase) || value.Equals("NO", StringComparison.OrdinalIgnoreCase) ? false
-        : throw new ValidationException("isLargeExposure", BackendMessages.Message("validation.registry.exposure.import"));
-
     private static DateTime? ParseOptionalDate(string value, string field)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -212,3 +206,4 @@ public partial class LegalEntityService
     }
 
 }
+

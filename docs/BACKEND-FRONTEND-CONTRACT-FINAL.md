@@ -114,7 +114,7 @@ Legal CRUD uses Create/UpdateLegalEntityDTO; explicitly send isResident true/fal
 
 Legal lists `{items,total,page,pageSize}`, search name/tax/FBA, case-insensitive, page1–1000000,size1–200, createdAt desc/id. Limits lookup `/limits/search` remains a20-item array; `/limits/lookup` is paged max 100 name/id. `/{id}/limit-form-data` returns registry fields and nullable today's capital.
 
-`gccNumber` nullable numeric string<=50; gccName is server-resolved read-only<=200. New/unlinked records require GCC when the bank adapter is configured. Omitted/null GCC on old updates preserves existing value; explicit blank attempts clear and is rejected in configured required mode. isLargeExposure nullable boolean: omitted preserves on update, new creates default false, historical null stays unknown. No invented threshold/calculation. `/api/bank-reference/customers` items `{taxNumber,matbroj,name}` and `/gcc` items `{number,name}`, each paged search,max 100. No `/api/lookups/gcc/{number}` route. Unconfigured/unavailable source 503, unknown GCC400, ambiguous source409; no fake fallback.
+`gccNumber` nullable numeric string<=50; gccName is server-resolved read-only<=200. New/unlinked records require GCC when the bank adapter is configured. Omitted/null GCC on old updates preserves existing value; explicit blank attempts clear and is rejected in configured required mode. isLargeExposure is read-only, derived from the FINREP monthly calculation; legacy writes are ignored. Null means not calculated. See [Large exposure integration](configuration/LARGE-EXPOSURE.md). `/api/bank-reference/customers` items `{taxNumber,matbroj,name}` and `/gcc` items `{number,name}`, each paged search,max 100. No `/api/lookups/gcc/{number}` route. Unconfigured/unavailable source 503, unknown GCC400, ambiguous source409; no fake fallback.
 
 Physical create/update uses numeric residency1/2, names required100, JMBG<=13/checksum for resident; main nonresident requires both passport (service5–20 alphanumeric/hyphen, despite DTO max 50) and numeric FBA ID (1–10). Legacy family-member identification accepts passport or FBA; any supplied JMBG must validate. Names must be 2–100 Unicode-letter-led characters (letters/spaces/apostrophe/hyphen). RelationBasis/SpecialRelationBasis required max 500, description required1000, both dateFrom/dateTo required by service and end>=start; immediate-family basis requires relatedToPersonId, otherwise isIdentifiedStaff=true; booleans default false; optional relatedToPersonId; immutable server creator/status. Duplicate check accepts jmbg,passportNumber,fbaId,excludeId and returns `{exists,field,message}`. Preserve family parent/cycle/declaration restrictions; family endpoints return separate FamilyMemberResponseDTO (children populated on tree). New related-person linkage is not interchangeable with the legacy family-member row ID. Full array routes remain; page route returns summary DTO with search first/last/JMBG,max 100. Server response labels may be display-only; enums are canonical.
 
@@ -193,7 +193,7 @@ Administrative profile update (PUT `/api/users/{userId}`):
 Legal nonresident create (GCC omitted only during unconfigured rollout):
 
 ```json
-{"isResident":false,"taxNumber":null,"fbaId":"1234567890","name":"Example Entity","maticniBroj":null,"matbroj":null,"gccNumber":null,"isLargeExposure":false,"basisOfConnection":"<active catalog code>","connectionDescription":"Documented basis description","connectedWithBank":true,"dateFrom":"2026-11-01T00:00:00","dateTo":null}
+{"isResident":false,"taxNumber":null,"fbaId":"1234567890","name":"Example Entity","maticniBroj":null,"matbroj":null,"gccNumber":null,"basisOfConnection":"<active catalog code>","connectionDescription":"Documented basis description","connectedWithBank":true,"dateFrom":"2026-11-01T00:00:00","dateTo":null}
 ```
 
 Limits create:
@@ -1293,3 +1293,4 @@ Source: [GetUsersResponseDTO.cs](../Backend/DL/DTO/Users/GetUsersResponseDTO.cs)
 | `effectivePermissions` | string[] or null | not explicitly required by schema |
 | `identityConfirmed` | boolean | not explicitly required by schema |
 | `isActive` | boolean | not explicitly required by schema |
+

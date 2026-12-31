@@ -31,6 +31,7 @@ public class CreateLegalEntityDTO
     [StringLength(50)]
     public string? Matbroj { get; set; }
     [StringLength(50)] public string? GccNumber { get; set; }
+    // Legacy client input is ignored; classification is derived from FINREP.
     public bool? IsLargeExposure { get; set; }
 
     [Required(ErrorMessageResourceType = typeof(BackendValidationMessages), ErrorMessageResourceName = nameof(BackendValidationMessages.ConnectionRequired))]
@@ -67,6 +68,7 @@ public class UpdateLegalEntityDTO
     [StringLength(50)]
     public string? Matbroj { get; set; }
     [StringLength(50)] public string? GccNumber { get; set; }
+    // Legacy client input is ignored; classification is derived from FINREP.
     public bool? IsLargeExposure { get; set; }
 
     [Required(ErrorMessageResourceType = typeof(BackendValidationMessages), ErrorMessageResourceName = nameof(BackendValidationMessages.ConnectionRequired))]
@@ -96,6 +98,7 @@ public class LegalEntityDTO
     public string? Matbroj { get; set; }
     [StringLength(50)] public string? GccNumber { get; set; }
     public bool? IsLargeExposure { get; set; }
+    public RBBH.ConnectedParties.BL.Services.LargeExposureResult? LargeExposure { get; set; }
     public string BasisOfConnection { get; set; } = string.Empty;
     public string? ConnectionDescription { get; set; }
     public bool? ConnectedWithBank { get; set; }
@@ -148,3 +151,4 @@ public class LegalEntityLimitFormDataDTO
     public decimal? RegulatoryCapital { get; set; }
     public decimal? CoreCapital { get; set; }
 }
+
